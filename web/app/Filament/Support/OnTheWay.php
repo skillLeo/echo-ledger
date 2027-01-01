@@ -16,9 +16,11 @@ use App\Models\CaptureSession;
 use App\Models\Recording;
 use App\Models\Transcript;
 use App\Services\ConsoleUploads;
+use App\Services\Library\LibraryFacets;
 use App\Services\SettingsRepository;
 use App\Services\Usage\UsagePeriod;
 use App\Services\Views\TranscriptViews;
+use App\Services\Workspaces\CurrentWorkspace;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Cache;
@@ -134,7 +136,7 @@ final class OnTheWay
      * a moment ago. Not ready are also uploads that stopped: what is here of them stays at least a week, and goes on when
      * the same file is chosen again.
      *
-     * @return array{items: list<array<string, mixed>>, ended: list<array<string, mixed>>, took: list<array{sound: float, words: float, views: float}>}
+     * @return array{items: list<array<string, mixed>>, ended: list<array<string, mixed>>, asks: list<string>, took: list<array{sound: float, words: float, views: float}>}
      */
     public static function importing(int $workspaceId, int $userId): array
     {
@@ -145,31 +147,116 @@ final class OnTheWay
             // What a row of the Library reads of a transcript, never its lines.
             ->with(['finalTranscript' => fn ($final) => CaptureSessionsTable::rowTranscriptColumns($final), 'recordings', 'client'])
             ->orderBy('id')->limit(self::MOST)->get();
+        $marks = self::marks($workspaceId, $userId);
         $items = [];
         $ended = [];
         foreach ($sessions as $session) {
             if ($session->status === SessionStatus::Uploading || CaptureSessionsTable::isMoving($session)) {
-                $items[] = self::item($session);
+                $items[] = self::item($session, $marks);
             } elseif ($session->finalTranscript?->updated_at?->gte(now()->subSeconds(self::ENDED_SECONDS)) === true) {
                 $ended[] = self::end($session);
             }
         }
 
-        return ['items' => $items, 'ended' => $ended, 'took' => $items === [] ? [] : self::took($workspaceId, $userId)];
+        return ['items' => $items, 'ended' => $ended, 'asks' => self::asks($items), 'took' => $items === [] ? [] : self::took($workspaceId, $userId)];
+    }
+
+    /**
+     * The uploads of which the server can't know whether a browser still sends them: the page asks its own browser.
+     *
+     * @param  list<array<string, mixed>>  $items
+     * @return list<string>
+     */
+    private static function asks(array $items): array
+    {
+        return array_column(array_filter($items, fn (array $i): bool => ($i['step'] ?? null) === 'upload' && ! $i['there'] && ! $i['stopped']), 'id');
+    }
+
+    /** The Library's counts and lists as the website has them (LibraryFacets::withUploads). */
+    public static function facets(): LibraryFacets
+    {
+        $facets = app(LibraryFacets::class);
+        if (! ConsoleV2::library()) {
+            return $facets;
+        }
+        [$workspaceId, $userId] = [(int) CurrentWorkspace::id(), (int) CurrentWorkspace::userId()];
+        $stopped = [];
+        $unready = [];
+        $marks = null;
+        foreach (self::uploadedInABrowser(CaptureSession::query()->where('workspace_id', $workspaceId)->ofPerson())
+            ->whereIn('status', [SessionStatus::Uploading->value, SessionStatus::Processing->value])->with('recordings')->orderBy('id')->limit(self::MOST)->get(['id', 'status']) as $session) {
+            $unready[] = (string) $session->id;
+            $recording = $session->recordings->first();
+            if ($session->status === SessionStatus::Uploading && $recording instanceof Recording && self::hasStopped($recording, $marks ??= self::marks($workspaceId, $userId))) {
+                $stopped[] = (string) $session->id;
+            }
+        }
+
+        return $facets->withUploads($stopped, $unready);
+    }
+
+    /**
+     * Whether an upload needs the person: it arrived damaged, a page of its browser said that no tab sends it any more, or
+     * nothing new came for ten minutes.
+     *
+     * @param  array<string, string>  $marks
+     */
+    private static function hasStopped(Recording $recording, array $marks): bool
+    {
+        return match ($recording->upload_status) {
+            UploadStatus::Failed => true,
+            UploadStatus::Assembling => false,
+            default => self::since($recording->updated_at) >= self::QUIET_SECONDS || ($marks[(string) $recording->id] ?? null) === (string) $recording->updated_at,
+        };
+    }
+
+    /**
+     * A page of the person's browser says that no tab sends these any more (HearsStoppedUploads). Kept as long as nothing
+     * new comes, and no longer than the ten minutes after which the server says it by itself.
+     *
+     * @param  list<string>  $ids
+     */
+    public static function stopped(int $workspaceId, int $userId, array $ids): void
+    {
+        $marks = self::marks($workspaceId, $userId);
+        foreach (self::uploadedInABrowser(CaptureSession::query()->where('workspace_id', $workspaceId)->ofPerson())
+            ->where('status', SessionStatus::Uploading->value)->whereKey(array_slice($ids, 0, self::MOST))->with('recordings')->get(['id', 'status']) as $session) {
+            $recording = $session->recordings->first();
+            if ($recording instanceof Recording) {
+                $marks[(string) $recording->id] = (string) $recording->updated_at;
+            }
+        }
+        Cache::put(self::marksKey($workspaceId, $userId), $marks, self::QUIET_SECONDS);
+    }
+
+    /** @return array<string, string> the uploads a page said stopped, each with the time of its last part then */
+    private static function marks(int $workspaceId, int $userId): array
+    {
+        $marks = Cache::get(self::marksKey($workspaceId, $userId));
+
+        return is_array($marks) ? $marks : [];
+    }
+
+    private static function marksKey(int $workspaceId, int $userId): string
+    {
+        return 'on-the-way-stopped:'.$workspaceId.':'.$userId;
     }
 
     /**
      * For the Upload page, which has no list: the person's uploads that are not finished, so one that stopped can go on from
      * there, and what a recording takes.
      *
-     * @return array{items: null, unfinished: list<array<string, mixed>>, took: list<array{sound: float, words: float, views: float}>}
+     * @return array{items: null, unfinished: list<array<string, mixed>>, asks: list<string>, took: list<array{sound: float, words: float, views: float}>}
      */
     public static function unfinished(int $workspaceId, int $userId): array
     {
         $sessions = self::uploadedInABrowser(CaptureSession::query()->where('workspace_id', $workspaceId)->ofPerson())
             ->where('status', SessionStatus::Uploading->value)->with('recordings')->orderBy('id')->limit(self::MOST)->get();
 
-        return ['items' => null, 'unfinished' => array_values($sessions->map(self::item(...))->all()), 'took' => self::took($workspaceId, $userId)];
+        $marks = self::marks($workspaceId, $userId);
+        $items = array_values($sessions->map(fn (CaptureSession $session): array => self::item($session, $marks))->all());
+
+        return ['items' => null, 'unfinished' => $items, 'asks' => self::asks($items), 'took' => self::took($workspaceId, $userId)];
     }
 
     /**
@@ -181,8 +268,11 @@ final class OnTheWay
         return $sessions->where('source_device', SourceDevice::Web->value)->whereNull('device_id')->where('origin', CaptureSession::ORIGIN_IMPORTED);
     }
 
-    /** @return array<string, mixed> */
-    private static function item(CaptureSession $session): array
+    /**
+     * @param  array<string, string>  $marks
+     * @return array<string, mixed>
+     */
+    private static function item(CaptureSession $session, array $marks): array
     {
         $upload = $session->status === SessionStatus::Uploading;
         $recording = $session->recordings->first();
@@ -206,7 +296,8 @@ final class OnTheWay
             // Its hash, said when it began: a file chosen again is the same only when its own is (on-the-way-core.cjs restOf).
             'recording' => $recording?->id, 'sha' => $recording?->sha256, 'size' => $recording?->declared_size_bytes, 'file' => $session->file_name, 'language' => $session->language,
             // All of it is here and is put together; else how long nothing new came.
-            'there' => $recording?->upload_status === UploadStatus::Assembling, 'quiet' => self::since($recording?->updated_at)];
+            'there' => $recording?->upload_status === UploadStatus::Assembling, 'quiet' => self::since($recording?->updated_at),
+            'stopped' => $recording instanceof Recording && self::hasStopped($recording, $marks)];
     }
 
     /** After so long without a new part an upload is taken as stopped (on-the-way-core.cjs QUIET_S). */
@@ -227,9 +318,9 @@ final class OnTheWay
         if (! $recording instanceof Recording || $recording->upload_status === UploadStatus::Assembling) {
             return null;
         }
-        $quiet = self::since($recording->updated_at);
 
-        return ['percent' => self::received($recording), 'quiet' => $quiet, 'stopped' => $quiet >= self::QUIET_SECONDS];
+        return ['percent' => self::received($recording), 'quiet' => self::since($recording->updated_at),
+            'stopped' => self::hasStopped($recording, self::marks((int) $session->workspace_id, (int) $session->user_id))];
     }
 
     private static function received(Recording $recording): int

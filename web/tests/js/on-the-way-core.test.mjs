@@ -157,3 +157,9 @@ test('a chosen file goes on with a stopped upload only when its sound is the sam
     assert.equal(core.restOf({ sha: null, project: '', language: null }, { sha: 'ab12' }), 'other');
     assert.equal(core.restOf({ sha: 'ab12', project: '' }, { sha: null }), 'other');
 });
+
+test('an upload the server was told of has stopped for every browser, until a page sends it again', () => {
+    assert.equal(core.unfinished({ held: false, mine: false, quiet: 5, said: true }), 'stopped');
+    assert.equal(core.unfinished({ held: true, mine: true, quiet: 5, said: true }), 'up');
+    assert.equal(core.unfinished({ held: false, mine: false, quiet: 5 }), 'quiet');
+});

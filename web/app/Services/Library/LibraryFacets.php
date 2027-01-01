@@ -147,6 +147,36 @@ final class LibraryFacets
 
     public function __construct(private readonly LibrarySearch $search, private readonly SettingsRepository $settings) {}
 
+    /** @var array{stopped: array<string, true>, unready: array<string, true>} what only the website knows (withUploads) */
+    private array $uploads = ['stopped' => [], 'unready' => []];
+
+    /**
+     * The same counts and lists with what only the website knows of the files a browser sends (OnTheWay::facets): one that
+     * stopped needs the person at once, where the rule all platforms share takes a day (docs/API.md "Needs you"), and one
+     * that isn't ready is not unread: there is nothing to read yet.
+     *
+     * @param  list<string>  $stopped
+     * @param  list<string>  $unready
+     */
+    public function withUploads(array $stopped, array $unready): self
+    {
+        $with = clone $this;
+        $with->uploads = ['stopped' => array_fill_keys($stopped, true), 'unready' => array_fill_keys($unready, true)];
+
+        return $with;
+    }
+
+    /**
+     * Why a row needs the person, or null: the shared rule, and an upload of the website that stopped.
+     *
+     * @param  Row  $row
+     */
+    private function needs(array $row, int $now): ?string
+    {
+        return LibraryFilters::needsYou($row['session_status'], $row['status'], $row['ended'], $row['started'], $now, $row['since'])
+            ?? (isset($this->uploads['stopped'][$row['id']]) ? 'stuck' : null);
+    }
+
     /**
      * GET /api/library/facets: the recordings the filters and the search keep (`total`), and for each section the count
      * of each option with every other section's filter applied but not its own, so an option stays selectable. Then
@@ -162,7 +192,7 @@ final class LibraryFacets
         $query = self::cleanQuery($query);
         $place = self::place($place);
         $version = $this->version($workspaceId, $userId);
-        $key = 'library-facets:result3:'.$workspaceId.':'.$userId.':'.sha1((string) json_encode([$version, $filters, $query, $zone, $place, $sources, intdiv(Carbon::now()->getTimestamp(), self::RESULT_TTL)]));
+        $key = 'library-facets:result3:'.$workspaceId.':'.$userId.':'.sha1((string) json_encode([$version, $filters, $query, $zone, $place, $sources, intdiv(Carbon::now()->getTimestamp(), self::RESULT_TTL), ...array_filter(array_map(array_keys(...), $this->uploads))]));
 
         return self::kept($version, $key, self::RESULT_TTL, fn (): array => $this->count($workspaceId, $userId, $filters, $query, $zone, $version, $place, $sources));
     }
@@ -181,17 +211,17 @@ final class LibraryFacets
      *
      * @param  Row  $row
      */
-    private static function inPlace(array $row, string $place, int $now): bool
+    private function inPlace(array $row, string $place, int $now): bool
     {
         if ($place === 'needs_you') {
-            return LibraryFilters::needsYou($row['session_status'], $row['status'], $row['ended'], $row['started'], $now, $row['since']) !== null;
+            return $this->needs($row, $now) !== null;
         }
         if ($row['session_status'] === SessionStatus::Recording->value) {
             return false;
         }
 
         return match ($place) {
-            'unread' => ! $row['opened'],
+            'unread' => ! $row['opened'] && ! isset($this->uploads['unready'][$row['id']]),
             'important' => in_array('important', $row['marked'], true),
             'not_transcribed' => $row['status'] === 'not_transcribed',
             'audio_only' => $row['session_status'] === SessionStatus::AudioOnly->value,
@@ -223,7 +253,7 @@ final class LibraryFacets
         $ids = [];
         $kept = $sources === null ? null : array_flip($sources);
         foreach ($rows as $row) {
-            if (($kept === null || isset($kept[$row['source']])) && self::inPlace($row, $place, $now) && self::passes($row, $filters, $ranges) === true) {
+            if (($kept === null || isset($kept[$row['source']])) && $this->inPlace($row, $place, $now) && self::passes($row, $filters, $ranges) === true) {
                 $ids[] = $row['id'];
             }
         }
@@ -293,7 +323,7 @@ final class LibraryFacets
                 continue;
             }
             $counts['all']++;
-            $counts['unread'] += $row['opened'] ? 0 : 1;
+            $counts['unread'] += $row['opened'] || isset($this->uploads['unready'][$row['id']]) ? 0 : 1;
             $counts['important'] += in_array('important', $row['marked'], true) ? 1 : 0;
             $counts['not_transcribed'] += $row['status'] === 'not_transcribed' ? 1 : 0;
             $counts['audio_only'] += $row['session_status'] === SessionStatus::AudioOnly->value ? 1 : 0;
@@ -337,7 +367,7 @@ final class LibraryFacets
         // A Library tab narrows what is counted to its Sources, as it narrows the list (docs/API.md "The Library's tabs").
         $kept = $sources === null ? null : array_flip($sources);
         $rows = array_values(array_filter($this->searched($workspaceId, $userId, $query, $version),
-            fn (array $r): bool => ($kept === null || isset($kept[$r['source']])) && self::inPlace($r, $place, $now)));
+            fn (array $r): bool => ($kept === null || isset($kept[$r['source']])) && $this->inPlace($r, $place, $now)));
         $ranges = self::ranges($filters, $zone);
         $optionRanges = [];
         foreach (['today', 'last_7_days', 'this_month'] as $date) {
@@ -575,7 +605,7 @@ final class LibraryFacets
         $now = Carbon::now()->getTimestamp();
         $found = [];
         foreach ($this->rows($workspaceId, $userId, $this->version($workspaceId, $userId)) as $row) {
-            $reason = LibraryFilters::needsYou($row['session_status'], $row['status'], $row['ended'], $row['started'], $now, $row['since']);
+            $reason = $this->needs($row, $now);
             if ($reason !== null) {
                 $found[$row['id']] = $reason;
             }

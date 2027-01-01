@@ -21,7 +21,6 @@ use App\Filament\Widgets\OnboardingChecklistWidget;
 use App\Models\User;
 use App\Services\Accounts\SettingsRegistry;
 use App\Services\InterfaceFlags;
-use App\Services\Library\LibraryFacets;
 use App\Services\OnboardingChecklist;
 use App\Services\Sidebar\SidebarLayout;
 use App\Services\Workspaces\ConsoleAccess;
@@ -141,7 +140,7 @@ final class NavFrame
         $modules = collect(ConsoleV2Nav::modules())->keyBy('key');
         $user = auth()->user();
         $needs = $user instanceof User && CurrentWorkspace::id() !== null && CaptureSessionResource::canAccess()
-            ? app(LibraryFacets::class)->needsYou((int) CurrentWorkspace::id(), $user->id)['count'] : 0;
+            ? OnTheWay::facets()->needsYou((int) CurrentWorkspace::id(), $user->id)['count'] : 0;
         $activity = ConsoleV2Nav::activity();
         $places = [];
         foreach (self::PLACES as $i => $key) {

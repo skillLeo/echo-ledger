@@ -50,6 +50,9 @@
             soon: {},
             /** The uploads other pages of this browser send now (null: not asked yet, or a browser without locks). */
             held: null,
+            /** The uploads of which the server can't know whether a page still sends them, and those of them it was told of. */
+            asks: [],
+            told: new Set(),
             /** The files the server knows were read once: until then their place is kept free (v2-way-room). */
             loaded: false,
             /** Many files stand behind their heading; Show all unfolds them. */
@@ -93,6 +96,17 @@
             async ask() {
                 const now = await uploads.ask();
                 if (now !== null && (this.held === null || now.join() !== this.held.join())) this.held = now;
+                this.tell();
+            },
+            /** The tab of an upload begun in this browser is closed: the server hears it once, so Needs you counts it at once. */
+            tell() {
+                if (this.held === null || ! group || ! group.$wire) return;
+                const mine = uploads.mine();
+                this.held.forEach((id) => this.told.delete(id));
+                const ended = this.asks.filter((id) => mine.includes(id) && ! this.held.includes(id) && ! this.told.has(id) && ! this.files.some((f) => f.session === id && GOING.includes(f.state)));
+                if (ended.length === 0) return;
+                ended.forEach((id) => this.told.add(id));
+                group.$wire.wayStopped(ended);
             },
             /** The page was drawn: what the server knows of the files now. */
             read() {
@@ -102,6 +116,8 @@
                 try { feed = JSON.parse(el.dataset.importingFeed); } catch (e) { return; }
                 const now = Date.now();
                 way.learn(feed.took);
+                this.asks = feed.asks || [];
+                this.tell();
                 // The Upload page has no list: what becomes of a file is the Library's to say. Only what stopped stands there.
                 if (! feed.items) {
                     this.items = feed.unfinished.map((i) => ({ ...i, at: now })).filter((i) => this.unfinished(i) === 'stopped' || this.files.some((f) => f.session === i.id));
@@ -137,7 +153,7 @@
             },
             /** Each second: how fast a file goes up, what its row's end says, and which uploads are sent from this browser. */
             tick() {
-                if (this.rows.length === 0) return;
+                if (this.rows.length === 0 && this.asks.length === 0) return;
                 const now = Date.now();
                 for (const f of this.files) {
                     if (f.state === 'uploading') f.pace = core.nextPace(f.pace, f.size ? (f.sent / f.size) * 100 : 0, now);
@@ -150,7 +166,7 @@
                     }
                     if (f.session && ! GOING.includes(f.state)) this.letGo(f);
                 }
-                if (now - (this.asked || 0) > 5000) { this.asked = now; if (this.items.some((i) => i.step === 'upload')) this.ask(); }
+                if (now - (this.asked || 0) > 5000) { this.asked = now; if (this.asks.length || this.items.some((i) => i.step === 'upload')) this.ask(); }
                 if (now - this.beat > 30000 && this.items.some((i) => i.step === 'upload')) this.beat = now;
                 this.look(now);
             },
@@ -194,7 +210,7 @@
                 return { up: 'up', stopped: 'stopped', quiet: 'server' }[this.unfinished(item)];
             },
             unfinished(item) {
-                return core.unfinished({ held: (this.held || []).includes(item.id), mine: this.held !== null && uploads.mine().includes(item.id), quiet: item.quiet + Math.max(0, this.beat - item.at) / 1000 });
+                return core.unfinished({ held: (this.held || []).includes(item.id), mine: this.held !== null && uploads.mine().includes(item.id), said: item.stopped, quiet: item.quiet + Math.max(0, this.beat - item.at) / 1000 });
             },
             get folds() { return this.many && (this.unfolded || this.inSight.length < this.rows.length); },
             get inSight() {

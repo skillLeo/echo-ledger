@@ -200,11 +200,11 @@
     /**
      * How an unfinished upload of which this page has no file stands: 'up' while a page of this browser sends it ([held]),
      * 'stopped' when this browser began it ([mine]) and no page of it sends it any more, or when nothing new came for ten
-     * minutes; else 'quiet': it may go on in another browser, and nobody here can know.
+     * minutes, or the server was told so ([said]); else 'quiet': it may go on in another browser, and nobody here can know.
      */
-    function unfinished({ held, mine, quiet }) {
+    function unfinished({ held, mine, quiet, said }) {
         if (held) return 'up';
-        return mine || quiet >= QUIET_S ? 'stopped' : 'quiet';
+        return mine || said || quiet >= QUIET_S ? 'stopped' : 'quiet';
     }
 
     /** A choice of language as the server keeps it: none is Automatic (LanguageChoice::normalize). */

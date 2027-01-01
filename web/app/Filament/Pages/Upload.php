@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Filament\Pages;
 
 use App\Filament\Concerns\FullConsoleOnly;
+use App\Filament\Concerns\HearsStoppedUploads;
 use App\Filament\Resources\CaptureSessions\Pages\ListCaptureSessions;
 use App\Filament\Support\ConsoleV2;
 use App\Filament\Support\OnTheWay;
@@ -22,6 +23,7 @@ use Filament\Support\Icons\Heroicon;
 class Upload extends Page
 {
     use FullConsoleOnly;
+    use HearsStoppedUploads;
 
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedArrowUpTray;
 

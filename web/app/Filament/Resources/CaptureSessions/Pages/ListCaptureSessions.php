@@ -8,6 +8,7 @@ use App\Enums\TranscriptStatus;
 use App\Exceptions\ApiError;
 use App\Filament\Concerns\DropsRecordings;
 use App\Filament\Concerns\FollowsLiveList;
+use App\Filament\Concerns\HearsStoppedUploads;
 use App\Filament\Concerns\LibraryRowActions;
 use App\Filament\Pages\SharedWithMe;
 use App\Filament\Pages\Upload;
@@ -84,6 +85,7 @@ class ListCaptureSessions extends ListRecords
 {
     use DropsRecordings;
     use FollowsLiveList;
+    use HearsStoppedUploads;
     use LibraryRowActions;
     use SendsToWhatsApp;
 
@@ -274,7 +276,7 @@ class ListCaptureSessions extends ListRecords
      */
     public function libraryFacets(): array
     {
-        return $this->facetsOnce ??= app(LibraryFacets::class)->facets((int) CurrentWorkspace::id(), (int) CurrentWorkspace::userId(),
+        return $this->facetsOnce ??= $this->counted()->facets((int) CurrentWorkspace::id(), (int) CurrentWorkspace::userId(),
             $this->filterSet(), (string) $this->tableSearch, null, $this->libraryPlace(), $this->kindSources());
     }
 
@@ -302,7 +304,7 @@ class ListCaptureSessions extends ListRecords
         if ($this->tabsOnce !== null) {
             return $this->tabsOnce;
         }
-        $facets = app(LibraryFacets::class);
+        $facets = $this->counted();
         $ws = (int) CurrentWorkspace::id();
         $user = (int) CurrentWorkspace::userId();
         $current = $this->kindSources() !== null ? (string) $this->kind : 'all';
@@ -639,6 +641,7 @@ class ListCaptureSessions extends ListRecords
     {
         LibraryView::forgetCounts();
         $this->importingRead = null;
+        $this->countedRead = null;
         $this->foldersOnce = null;
         $this->facetsOnce = null;
         $this->tabsOnce = null;
@@ -925,19 +928,40 @@ class ListCaptureSessions extends ListRecords
         Shell::forget();
     }
 
-    /** @var array{items: list<array<string, mixed>>, ended: list<array<string, mixed>>, took: list<array{sound: float, words: float, views: float}>}|null */
+    protected ?LibraryFacets $countedRead = null;
+
+    /** The Library's counts and lists with the files on their way from a browser (OnTheWay::facets), read once for each drawing. */
+    private function counted(): LibraryFacets
+    {
+        return $this->countedRead ??= OnTheWay::facets();
+    }
+
+    /** @var array{items: list<array<string, mixed>>, ended: list<array<string, mixed>>, asks: list<string>, took: list<array{sound: float, words: float, views: float}>}|null */
     protected ?array $importingRead = null;
 
     /**
      * The person's files uploaded in a browser that are not ready yet (OnTheWay::importing): the group Importing over the
      * list (filament.v2.importing). Read once for each drawing. A read-only console has no such group: there they stay in the list.
+     * The group shows what the place, the filters and the search keep, as the list under it does, so both are what the counts say.
      *
-     * @return array{items: list<array<string, mixed>>, ended: list<array<string, mixed>>, took: list<array{sound: float, words: float, views: float}>}
+     * @return array{items: list<array<string, mixed>>, ended: list<array<string, mixed>>, asks: list<string>, took: list<array{sound: float, words: float, views: float}>}
      */
     public function importing(): array
     {
-        return $this->importingRead ??= ConsoleAccess::readOnly() ? ['items' => [], 'ended' => [], 'took' => []]
-            : OnTheWay::importing((int) CurrentWorkspace::id(), (int) CurrentWorkspace::userId());
+        if ($this->importingRead !== null) {
+            return $this->importingRead;
+        }
+        if (ConsoleAccess::readOnly()) {
+            return $this->importingRead = ['items' => [], 'ended' => [], 'asks' => [], 'took' => []];
+        }
+        $read = OnTheWay::importing((int) CurrentWorkspace::id(), (int) CurrentWorkspace::userId());
+        $kept = $read['items'] === [] ? null : $this->counted()->matchingIds((int) CurrentWorkspace::id(), (int) CurrentWorkspace::userId(),
+            $this->filterSet(), (string) $this->tableSearch, null, $this->libraryPlace(), $this->kindSources());
+        if ($kept !== null) {
+            $read['items'] = array_values(array_filter($read['items'], fn (array $item): bool => in_array($item['id'], $kept, true)));
+        }
+
+        return $this->importingRead = $read;
     }
 
     /** Picks a smart folder, or clears it when it is picked again. */
@@ -971,7 +995,7 @@ class ListCaptureSessions extends ListRecords
         // Since 2.0.0-p (ui_v2.library): the place and the filters, as LibraryFacets counts them (a call still waiting
         // for its decision is in Needs you only).
         if (! $isResolvingRecord && ConsoleV2::library()) {
-            app(LibraryFacets::class)->apply($query, (int) CurrentWorkspace::id(), (int) CurrentWorkspace::userId(), $this->filterSet(), null, null, $this->libraryPlace(), $this->kindSources());
+            $this->counted()->apply($query, (int) CurrentWorkspace::id(), (int) CurrentWorkspace::userId(), $this->filterSet(), null, null, $this->libraryPlace(), $this->kindSources());
             // A file on its way stands in the group Importing over the list, never in both.
             $importing = array_column($this->importing()['items'], 'id');
             if ($importing !== []) {
@@ -1095,8 +1119,8 @@ class ListCaptureSessions extends ListRecords
             // The files on their way, between the toolbar and the list, and when each will be ready.
             FilamentView::registerRenderHook(TablesRenderHook::TOOLBAR_AFTER, fn (): string => ($page = Livewire::current()) instanceof self && ConsoleV2::library()
                 ? view('filament.v2.importing', ['config' => ConsoleAccess::readOnly() ? null : self::uploaderConfig(), 'compact' => true,
-                    // With nothing else in the Library yet, the list's "No recordings yet" goes while a file is on its way.
-                    'feed' => $page->importing() + ['first' => CaptureSessionsTable::emptyState($page, $page->getTable())['kind'] === 'empty']])->render() : '');
+                    // While the group has what the list would show, a list with nothing under it says nothing ("No recordings yet", "Nothing to show here").
+                    'feed' => $page->importing() + ['first' => $page->importing()['items'] !== [] || CaptureSessionsTable::emptyState($page, $page->getTable())['kind'] === 'empty']])->render() : '');
             // Since v2.0 (ui_v2.library): the quick filters right after the search field; since 2.0.0-p [Filters n] and
             // Sort & display, the view's name before the search, and the pills on a row of their own under it.
             FilamentView::registerRenderHook(TablesRenderHook::TOOLBAR_SEARCH_AFTER, fn (): string => Livewire::current() instanceof self && ConsoleV2::library() ? view('filament.v2.library-toolbar')->render() : '');

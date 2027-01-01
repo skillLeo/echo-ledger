@@ -11,7 +11,6 @@ use App\Filament\Pages\SubmissionsPage;
 use App\Filament\Resources\CaptureSessions\CaptureSessionResource;
 use App\Livewire\Submissions;
 use App\Models\User;
-use App\Services\Library\LibraryFacets;
 use App\Services\Library\LibraryFilters;
 use App\Services\Library\SavedViews;
 use App\Services\Lists\LabelLists;
@@ -25,7 +24,7 @@ use App\Stt\LanguageChoice;
  * The words and places of the web Library's filters and views (contract 2.0.0-p, docs/PLAN_LIBRARY_FILTERS.md): each
  * section's and option's name in the console's language, the filter panel's sections, the pills of the filters that
  * are on, and the sidebar's Library places, My views and labels with their counts. The rules themselves are
- * LibraryFilters' and LibraryFacets'.
+ * LibraryFilters' and LibraryFacets' (App\Services\Library).
  */
 final class LibraryFilterBar
 {
@@ -237,7 +236,7 @@ final class LibraryFilterBar
         // Old links to Not transcribed (and the older Untranscribed) open Audio only.
         $tab = in_array($tab, ['not_transcribed', 'untranscribed'], true) ? 'audio_only' : $tab;
         $plain = $onLibrary && empty($query['f']) && empty($query['v']) && empty($query['search']);
-        $facets = app(LibraryFacets::class);
+        $facets = OnTheWay::facets();
         $counts = $facets->libraryCounts($workspaceId, $user->id);
 
         $places = [];

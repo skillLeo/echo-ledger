@@ -13,6 +13,8 @@ use App\Enums\WorkspaceRole;
 use App\Filament\Resources\CaptureSessions\Pages\ListCaptureSessions;
 use App\Filament\Resources\CaptureSessions\Pages\ViewCaptureSession;
 use App\Filament\Support\ImportingWords;
+use App\Filament\Support\LibraryFilterBar;
+use App\Filament\Support\NavFrame;
 use App\Filament\Support\OnTheWay;
 use App\Jobs\TranscribeFinalJob;
 use App\Models\CaptureSession;
@@ -56,7 +58,7 @@ beforeEach(function () {
 function wayUpload(User $owner, string $file, int $parts, array $session = [], array $recording = []): CaptureSession
 {
     $made = Fx::session($owner, null, $session + ['title' => ConsoleUploads::titleFromFileName($file), 'file_name' => $file, 'origin' => CaptureSession::ORIGIN_IMPORTED, 'source_device' => SourceDevice::Web,
-        'source_app' => SourceApp::VoiceNote, 'status' => SessionStatus::Uploading, 'duration_ms' => 600_000, 'started_at' => now()->subMinutes(10)]);
+        'source_app' => SourceApp::VoiceNote, 'status' => SessionStatus::Uploading, 'duration_ms' => 600_000, 'started_at' => now()->subMinutes(10), 'ended_at' => now()]);
     $row = new Recording;
     $row->forceFill($recording + ['capture_session_id' => $made->id, 'role' => RecordingRole::Primary, 'mime' => 'audio/mp4', 'channels' => 1, 'declared_size_bytes' => 10_000_000, 'sha256' => hash('sha256', $file),
         'chunk_size_bytes' => 1_000_000, 'total_chunks' => 10, 'received_chunks' => $parts === 0 ? [] : range(0, $parts - 1), 'upload_status' => $parts === 0 ? UploadStatus::Pending : UploadStatus::Uploading])->save();
@@ -173,6 +175,58 @@ it('tells where a file went that is ready: its own title, and the old name until
     // A few minutes later it is a recording like any other.
     Carbon::setTestNow(now()->addMinutes(3));
     expect(wayFeed(Livewire::test(ListCaptureSessions::class)->html())['ended'])->toBe([]);
+});
+
+/** What the sidebar says beside a place of the Library, and the rail beside the Library itself. */
+function wayBadges(): array
+{
+    $places = array_column(LibraryFilterBar::sidebar('/app/sessions')['places'], 'count', 'key');
+
+    return ['needs' => $places['needs_you'], 'unread' => $places['unread'], 'rail' => (int) (collect(NavFrame::rail()['places'])->firstWhere('key', 'library')['badge'] ?? 0)];
+}
+
+it('counts an upload that stopped under Needs you, and its list shows it', function () {
+    wayUpload($this->owner, 'Going.ogg', 4);
+    $stopped = wayUpload($this->owner, 'Closed tab.ogg', 4);
+    DB::table('recordings')->where('capture_session_id', $stopped->id)->update(['updated_at' => now()->subMinutes(25)]);
+    $damaged = wayUpload($this->owner, 'Damaged.ogg', 0, [], ['upload_status' => UploadStatus::Failed]);
+
+    // One that goes up needs nobody, and none of them can be read yet.
+    expect(wayBadges())->toBe(['needs' => 2, 'unread' => 0, 'rail' => 2]);
+    $html = Livewire::withQueryParams(['tab' => 'needs_you'])->test(ListCaptureSessions::class)->html();
+    expect(array_column(wayFeed($html)['items'], 'id'))->toBe([(string) $stopped->id, (string) $damaged->id]);
+    // Under them it never says that there is nothing (the group hides it, data-first).
+    expect(wayFeed($html)['first'])->toBeTrue();
+    expect(array_column(Livewire::withQueryParams(['tab' => 'needs_you'])->test(ListCaptureSessions::class)->instance()->libraryTabs(), 'count', 'key')['all'])->toBe(2);
+    // In Unread there is none of them, in the count and in the list.
+    expect(wayFeed(Livewire::withQueryParams(['tab' => 'unread'])->test(ListCaptureSessions::class)->html()))->toMatchArray(['items' => [], 'first' => false]);
+    expect(wayFeed(Livewire::withQueryParams(['tab' => 'all'])->test(ListCaptureSessions::class)->html())['items'])->toHaveCount(3);
+});
+
+it('hears once from the page that a tab was closed, and counts it at once until something new comes', function () {
+    $up = wayUpload($this->owner, 'Closed tab.ogg', 4);
+    $other = wayUpload(Fx::user(), 'Not mine.ogg', 4);
+    $page = Livewire::withQueryParams(['tab' => 'needs_you'])->test(ListCaptureSessions::class);
+    // Nobody at the server can know it yet, so the page is told which to ask its browser for.
+    expect(wayBadges()['needs'])->toBe(0)->and(wayFeed($page->html()))->toMatchArray(['items' => [], 'asks' => [(string) $up->id]]);
+
+    $html = $page->call('wayStopped', [(string) $up->id, (string) $other->id, 'nonsense'])->assertDispatched('refresh-sidebar')->html();
+    expect(wayBadges()['needs'])->toBe(1)->and(wayFeed($html)['items'][0])->toMatchArray(['id' => (string) $up->id, 'stopped' => true])->and(wayFeed($html)['asks'])->toBe([]);
+    $this->actingAs($other->user->fresh(), 'web');
+    expect(wayBadges()['needs'])->toBe(0);
+
+    // The same file was chosen again and a part came: it goes up.
+    $this->actingAs($this->owner->fresh(), 'web');
+    DB::table('recordings')->where('capture_session_id', $up->id)->update(['updated_at' => now()->addSeconds(30)]);
+    expect(wayBadges()['needs'])->toBe(0);
+});
+
+it('shows in the group what the search and the filters find, and no empty list under it', function () {
+    wayUpload($this->owner, 'Interview with the supplier.ogg', 4);
+    wayUpload($this->owner, 'Site visit.ogg', 4);
+    $page = Livewire::test(ListCaptureSessions::class)->set('tableSearch', 'supplier');
+    expect(array_column(wayFeed($page->html())['items'], 'name'))->toBe(['Interview with the supplier'])->and(wayFeed($page->html())['first'])->toBeTrue();
+    expect(wayFeed($page->set('tableSearch', 'nothing like it')->html()))->toMatchArray(['items' => [], 'first' => false]);
 });
 
 it('asks the database as much for thirty files as for two', function (Closure $make) {

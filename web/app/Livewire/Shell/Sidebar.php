@@ -15,6 +15,7 @@ use App\Filament\Support\NavFrame;
 use App\Filament\Support\NewProjectV2;
 use App\Filament\Support\Notice as Notification;
 use App\Filament\Support\ObjectMenus;
+use App\Filament\Support\OnTheWay;
 use App\Filament\Support\ProjectArchive;
 use App\Filament\Support\Refusal;
 use App\Filament\Support\SharingActions;
@@ -354,7 +355,7 @@ class Sidebar extends FilamentSidebar
         $user = (int) CurrentWorkspace::userId();
         /** @var Builder<CaptureSession> $mine */
         $mine = CaptureSessionResource::getEloquentQuery();
-        $ids = app(LibraryFacets::class)->apply($mine, $ws, $user, [], null, null, 'unread')
+        $ids = OnTheWay::facets()->apply($mine, $ws, $user, [], null, null, 'unread')
             ->pluck('capture_sessions.id')->map(fn (mixed $id): string => (string) $id)->all();
         $now = now();
         foreach (array_chunk($ids, 200) as $chunk) {
