@@ -396,8 +396,8 @@ export function QueueV2({ queue: q, reviewRequest, openWaiting = false, parts = 
         <Section title={t("Uploads that need you")} heading={tc("Uploads that need you · :count", failed.length)}>
           {failed.map((item) => (
             <WayRow key={item.id} item={item} compact={compact} reason line={upload(item, item.lastError ?? t("Not uploaded"))} acts={<>
-              <WayAct main disabled={busy === item.id} onClick={() => void q.retry(item)}>{t("Try again")}</WayAct>
               <WayAct disabled={busy === item.id} onClick={() => void q.discardUpload(item)}>{t("Discard")}</WayAct>
+              <WayAct main disabled={busy === item.id} onClick={() => void q.retry(item)}>{t("Try again")}</WayAct>
             </>} />
           ))}
         </Section>

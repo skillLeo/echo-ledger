@@ -577,7 +577,7 @@ describe("the queue at the top of the Library in Urdu", () => {
       held("h1", "First"), held("h2", "Second"),
     ]);
     expect(screen.getByRole("heading", { name: `اپ لوڈز جنہیں آپ کی ضرورت ہے · ${iso(1)}` })).toBeInTheDocument();
-    expect(within(rowOf("Zoom call")).getAllByRole("button").map((b) => b.textContent)).toEqual(["دوبارہ کوشش کریں", "ضائع کریں"]);
+    expect(within(rowOf("Zoom call")).getAllByRole("button").map((b) => b.textContent)).toEqual(["ضائع کریں", "دوبارہ کوشش کریں"]);
     fireEvent.click(within(rowOf("Zoom call")).getByRole("button", { name: "دوبارہ کوشش کریں" }));
     await act(flushAsync);
     expect(callsOf("upload_retry")).toEqual([{ id: "u1" }]);
