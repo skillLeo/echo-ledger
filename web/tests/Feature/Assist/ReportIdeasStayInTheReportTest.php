@@ -304,39 +304,76 @@ describe('a call that is deleted', function () {
     });
 });
 
+/**
+ * How [$code] (PHP or a view) uses the memory's model, without its comments: for each call the first step that says what it
+ * does ("handedOn", "where", "find", "create"), "query" when the query is kept for later, "class" when the model's name is
+ * given to something else, "new", and "as" for a second name.
+ *
+ * @return list<string>
+ */
+function memoryUses(string $code): array
+{
+    $code = implode('', array_map(fn (PhpToken $token): string => $token->is([T_COMMENT, T_DOC_COMMENT]) ? ' ' : $token->text, PhpToken::tokenize($code)));
+    $code = (string) preg_replace('/\{\{--.*?--\}\}/s', ' ', $code);
+    preg_match_all('/\bClientMemoryItem\s*::\s*(\w+)((?:\s*\(\s*\)\s*\??->\s*\w+)*)/', $code, $calls, PREG_SET_ORDER);
+    $uses = array_map(static fn (array $call): string => (string) preg_replace('/^.*\W/s', '', $call[1].$call[2]), $calls);
+
+    return [...array_values(array_diff($uses, ['KINDS'])),
+        ...array_fill(0, (int) preg_match_all('/\bnew\s+[\w\\\\]*\bClientMemoryItem\b/', $code), 'new'),
+        ...array_fill(0, (int) preg_match_all('/\bClientMemoryItem\s+as\s/', $code), 'as')];
+}
+
 it('knows every place that uses a project\'s memory', function () {
     $handedOn = $others = $tables = [];
-    foreach (new RecursiveIteratorIterator(new RecursiveDirectoryIterator(app_path(), RecursiveDirectoryIterator::SKIP_DOTS)) as $file) {
-        $name = substr((string) $file, strlen(app_path()) + 1);
-        $code = (string) file_get_contents((string) $file);
-        preg_match_all('/ClientMemoryItem::(?!class\b)\w+\(\)(?:->withoutGlobalScopes\(\))?->(\w+)\(/', $code, $found);
-        foreach ($found[1] as $first) {
-            if ($first === 'handedOn') {
-                $handedOn[$name] = ($handedOn[$name] ?? 0) + 1;
-            } elseif ($first !== 'create') {
-                $others[$name] = ($others[$name] ?? 0) + 1;
+    foreach ([app_path(), resource_path(), base_path('routes')] as $folder) {
+        foreach (new RecursiveIteratorIterator(new RecursiveDirectoryIterator($folder, RecursiveDirectoryIterator::SKIP_DOTS)) as $file) {
+            if (! str_ends_with((string) $file, '.php')) {
+                continue;
             }
-        }
-        if (str_contains($code, 'client_memory_items')) {
-            $tables[] = $name;
+            $name = substr((string) $file, strlen(base_path()) + 1);
+            $code = (string) file_get_contents((string) $file);
+            // A new line that somebody writes is no reader.
+            $uses = str_contains($code, 'ClientMemoryItem') ? array_values(array_diff(memoryUses($code), ['create'])) : [];
+            $right = count(array_keys($uses, 'handedOn', true));
+            $handedOn += $right > 0 ? [$name => $right] : [];
+            $others += count($uses) > $right ? [$name => array_values(array_diff($uses, ['handedOn']))] : [];
+            if (str_contains($code, 'client_memory_items')) {
+                $tables[] = $name;
+            }
         }
     }
     ksort($handedOn);
     ksort($others);
 
     expect($handedOn)->toBe([
-        'Filament/Resources/Clients/Pages/ViewClient.php' => 1,
-        'Http/Controllers/Api/ClientWorkspaceController.php' => 1,
-        'Services/ClientAi/ClientWorkspace.php' => 2, // Ask, and Copy for AI, which Get ready reads too
-        'Services/Connector/ConnectorLibrary.php' => 1,
-        'Services/Projects/ProjectOverview.php' => 1,
-    ])->and($others)->toBe(array_map(count(...), [
-        'Filament/Resources/Clients/Pages/ViewClient.php' => ['one line by its id: pin, remove'],
-        'Http/Controllers/Api/ClientWorkspaceController.php' => ['one line by its id: change, remove'],
-        'Services/Accounts/AccountEraser.php' => ['deletes with the account'],
-        'Services/Accounts/AccountExporter.php' => ['the person\'s own copy: a report\'s line says that it is a proposal'],
-        'Services/Assist/AssistRecords.php' => ['deletes with the session'],
-        'Services/ClientAi/ClientWorkspace.php' => ['deletes: the lines of call notes that are made again'],
+        'app/Filament/Resources/Clients/Pages/ViewClient.php' => 1,
+        'app/Http/Controllers/Api/ClientWorkspaceController.php' => 1,
+        'app/Services/ClientAi/ClientWorkspace.php' => 2, // Ask, and Copy for AI, which Get ready reads too
+        'app/Services/Connector/ConnectorLibrary.php' => 1,
+        'app/Services/Projects/ProjectOverview.php' => 1,
+    ])->and($others)->toBe(array_map(array_keys(...), [
+        'app/Filament/Resources/Clients/Pages/ViewClient.php' => ['ofProjectMaker' => 'one line by its id: pin, remove'],
+        'app/Http/Controllers/Api/ClientWorkspaceController.php' => ['ofProjectMaker' => 'one line by its id: change, remove'],
+        'app/Services/Accounts/AccountEraser.php' => ['whereIn' => 'deletes with the account'],
+        'app/Services/Accounts/AccountExporter.php' => ['ofProjectMaker' => 'the person\'s own copy: a report\'s line says that it is a proposal'],
+        'app/Services/Assist/AssistRecords.php' => ['where' => 'deletes with the session'],
+        'app/Services/ClientAi/ClientWorkspace.php' => ['where' => 'deletes: the lines of call notes that are made again'],
+        'app/Services/Deletions/DeletedKinds.php' => ['class' => 'deletes again, in a backup that was put back'],
     ]), 'A new place that reads the memory uses handedOn(). If it needs the lines of reports too, name it here with the reason.')
-        ->and($tables)->toBe(['Models/ClientMemoryItem.php']);
+        ->and($tables)->toBe(['app/Models/ClientMemoryItem.php']);
 });
+
+it('sees a use of the memory however it is written', function (string $code, array $uses) {
+    expect(memoryUses('<?php '.$code))->toBe($uses);
+})->with([
+    'where' => ['ClientMemoryItem::where("client_id", $id)->get();', ['where']],
+    'find' => ['\App\Models\ClientMemoryItem::find($id);', ['find']],
+    'over several lines' => ["ClientMemoryItem::query()\n    ->withoutGlobalScopes() // all\n    ->where('client_id', \$id)\n    ->get();", ['where']],
+    'kept for later' => ['$lines = ClientMemoryItem::query(); $lines->get();', ['query']],
+    'a new one' => ['(new \App\Models\ClientMemoryItem)->newQuery()->get();', ['new']],
+    'a relation' => ['$this->hasMany(ClientMemoryItem::class);', ['class']],
+    'another name' => ['use App\Models\ClientMemoryItem as Line; Line::all();', ['as']],
+    'in a view' => ['?><p>{{-- ClientMemoryItem::all() --}}@foreach (\App\Models\ClientMemoryItem::all() as $line)</p>', ['all']],
+    'the right way' => ["ClientMemoryItem::query()\n    ->handedOn(\$project);", ['handedOn']],
+    'no use' => ['/** ClientMemoryItem::find() */ fn (ClientMemoryItem $m) => $m instanceof ClientMemoryItem && ClientMemoryItem::KINDS;', []],
+]);
