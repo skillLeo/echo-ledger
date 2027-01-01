@@ -240,6 +240,79 @@ describe('the names a project remembers', function () {
     });
 });
 
+describe('names that an app gives for the version in front of the person', function () {
+    beforeEach(function () {
+        ($this->name)(['Speaker 1' => 'Ahmed', 'Speaker 2' => 'Sara']);
+        $this->give = fn (?string $version, array $names = ['Speaker 1' => 'Ahmed Khan'], array $more = []) => $this->putJson("/api/sessions/{$this->session->id}/speakers", ['transcript_id' => $version, 'names' => $names, 'remember_for_client' => true] + $more);
+    });
+
+    it('are refused when the recording shows another one by now: nothing is saved, and the answer has the one of now', function (Closure $version) {
+        $better = ($this->improve)();
+        $old = $version->call($this);
+        $stored = ($this->stored)();
+
+        $refused = ($this->give)($old)->assertStatus(409)->assertJsonPath('code', 'transcript_replaced')
+            ->assertJsonPath('message', 'This recording has a newer version of its text now. Nothing was changed.');
+        expect(array_keys($refused->json()))->toEqualCanonicalizing(['message', 'code', 'transcript'])
+            ->and($refused->json('transcript'))->toBe($this->getJson("/api/transcripts/{$better->id}")->assertOk()->json())
+            ->and(($this->stored)())->toBe($stored);
+
+        // For the one of now they are saved, also in the project, as before.
+        ($this->give)($better->id, ['Speaker 2' => 'Ahmed Khan'])->assertOk()->assertExactJson(['speaker_names' => ['Speaker 2' => 'Ahmed Khan']]);
+        expect($this->project->fresh()->speaker_names)->toBe(['Speaker 2' => 'Ahmed Khan']);
+    })->with([
+        'the one before' => [fn (): string => $this->first->id],
+        'one that is deleted' => [function (): string {
+            app(Retranscriber::class)->discard($this->first->fresh());
+
+            return $this->first->id;
+        }],
+        'one of another recording' => [fn (): string => CaptureSession::factory()->create()->transcripts()->create(['kind' => TranscriptKind::Final, 'provider' => 'soniox', 'status' => TranscriptStatus::Completed, 'text' => 'Me: No.', 'segments' => []])->id],
+        'no id at all' => [fn (): string => 'x'],
+    ]);
+
+    it('leave a voice without a name to be asked about when its field came empty', function () {
+        $better = ($this->improve)();
+
+        ($this->give)($better->id, ['Speaker 2' => 'Ahmed', 'Speaker 1' => ''])->assertOk()->assertExactJson(['speaker_names' => ['Speaker 2' => 'Ahmed']]);
+        expect(array_column(($this->asks)()['voices'], 'label'))->toBe(['Speaker 1']);
+    });
+
+    it('are refused also when nothing in them is to be changed: the page would take the names of the version of now for its own', function () {
+        ($this->improve)();
+
+        ($this->give)($this->first->id, ['Speaker 1' => null])->assertStatus(409)->assertJsonPath('code', 'transcript_replaced');
+    });
+
+    it('are saved as before for an app that does not say which version it shows', function (array $body) {
+        ($this->improve)();
+
+        $this->putJson("/api/sessions/{$this->session->id}/speakers", ['names' => ['Speaker 1' => 'Sara']] + $body)->assertOk()->assertExactJson(['speaker_names' => ['Speaker 1' => 'Sara']]);
+    })->with(['not sent' => [[]], 'null' => [['transcript_id' => null]], 'empty' => [['transcript_id' => '']]]);
+
+    it('are for the captions while the recording shows them, and no longer once its final text has come', function () {
+        $captions = ($this->version)([['Speaker 1', 'The price is four.'], ['Speaker 2', 'Too much.']], TranscriptKind::Live, 'deepgram');
+        $words = $this->first->only(['status', 'segments']);
+        $this->first->update(['status' => TranscriptStatus::Processing, 'segments' => null]);
+
+        ($this->give)($captions->id)->assertOk()->assertJsonPath('speaker_names', ['Speaker 1' => 'Ahmed Khan', 'Speaker 2' => 'Sara']);
+
+        $this->first->update($words);
+        ($this->give)($captions->id)->assertStatus(409)->assertJsonPath('transcript.id', $this->first->id);
+        ($this->give)($this->first->id)->assertOk();
+    });
+
+    it('say first what was wrong before', function () {
+        ($this->improve)();
+        ($this->give)($this->first->id, [])->assertUnprocessable()->assertJsonPath('code', 'validation_failed');
+        ($this->give)($this->first->id, [str_repeat('a', 61) => 'x'])->assertUnprocessable();
+
+        [, $stranger] = $this->enroll();
+        $this->asToken($stranger);
+        ($this->give)($this->first->id)->assertNotFound()->assertExactJson(['message' => 'Session not found.', 'code' => 'session_not_found']);
+    });
+});
+
 it('has no name in the lines of a version that nobody ever named: a second one that was not chosen, one from before this update', function (TranscriptKind $kind) {
     ($this->name)(['Speaker 1' => 'Ahmed', 'Speaker 2' => 'Sara', 'Client' => 'Jane']);
     $other = ($this->version)([['Speaker 2', 'The price is 4,000.'], ['Speaker 1', 'That is too much.'], ['Client', 'Good.']], $kind);

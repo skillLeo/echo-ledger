@@ -469,7 +469,7 @@ class ViewCaptureSession extends ViewRecord
         $this->assertCanChange();
         $open = $label === null ? VoiceNames::question($this->session()->refresh(), $this->editableTranscript())['voices'] ?? [] : [['label' => $label]];
         try {
-            app(TranscriptEditor::class)->renameSpeakers($this->session(), array_fill_keys(array_column($open, 'label'), $name), version: $shown);
+            app(TranscriptEditor::class)->renameSpeakers($this->session(), array_fill_keys(array_column($open, 'label'), $name), version: $shown, isAnswer: true);
         } catch (ApiError $e) {
             return $this->playerState() + ['error' => $e->said()];
         }
@@ -1090,7 +1090,7 @@ class ViewCaptureSession extends ViewRecord
                     foreach ($this->speakerLabels() as $i => $label) {
                         $names[$label] = $data['names'][$i] ?? null;
                     }
-                    app(TranscriptEditor::class)->renameSpeakers($this->session(), $names, (bool) ($data['remember'] ?? false), $shown?->id);
+                    app(TranscriptEditor::class)->renameSpeakers($this->session(), $names, (bool) ($data['remember'] ?? false), $shown?->id, isAnswer: true);
                 } catch (ApiError $e) {
                     $this->sayUnchanged($e);
 

@@ -13,9 +13,12 @@ use App\Services\TranscriptImprover;
 use App\Services\VoiceNames;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Queue;
+use Tests\Feature\Api\Support\InteractsWithDeviceApi;
 use Tests\Feature\Security\Support\SecurityFixtures as Fx;
 
 require_once __DIR__.'/Support/meeting_saves.php';
+
+uses(InteractsWithDeviceApi::class);
 
 /*
  * A person says who "Speaker 1" is at the moment an Improve, or "Use this version", puts another version in the place of the
@@ -27,7 +30,8 @@ beforeEach(function () {
     Mail::fake();
     Queue::fake();
     $this->owner = Fx::user(['name' => 'Sample Owner', 'email' => 'owner@example.test']);
-    $this->id = Fx::session($this->owner, Fx::device($this->owner), ['speaker_names' => ['Speaker 1' => 'Ahmed']])->id;
+    $this->device = Fx::device($this->owner);
+    $this->id = Fx::session($this->owner, $this->device, ['speaker_names' => ['Speaker 1' => 'Ahmed']])->id;
     $version = fn (TranscriptKind $kind, string $engine, string $first, string $second): string => Transcript::query()->create(['capture_session_id' => $this->id, 'kind' => $kind, 'provider' => $engine,
         'status' => TranscriptStatus::Completed, 'language' => 'en', 'completed_at' => now(), 'text' => 'Words.', 'segments' => [
             ['channel' => 1, 'speaker' => $first, 'start_ms' => 0, 'end_ms' => 900, 'text' => 'The price is 4,000.'],
@@ -101,6 +105,16 @@ it('finds a version that was chosen back between the look at the page and the pr
     $happened = meanwhile('/^select .* from capture_sessions /', fn () => ($this->useVersion)($this->first));
 
     expect(fn () => ($this->names)(['Speaker 2' => 'Ahmed'], $this->better))->toThrow(ApiError::class)->and($happened())->toBe(1)->and(($this->stands)())->toBe([$this->first, ['Speaker 1' => 'Ahmed'], []]);
+});
+
+it('finds an Improve that ends after the app\'s request had read the recording, and answers with the version of now', function () {
+    $happened = meanwhile('/^select .* from capture_sessions /', fn () => ($this->improves)());
+
+    $this->asToken(Fx::token($this->device))->putJson("/api/sessions/{$this->id}/speakers", ['transcript_id' => $this->first, 'names' => ['Speaker 1' => 'Ahmed Khan']])
+        ->assertStatus(409)->assertJsonPath('code', 'transcript_replaced')->assertJsonPath('transcript.id', $this->better)->assertJsonPath('transcript.segments.0.speaker', 'Speaker 2');
+    expect($happened())->toBe(1)->and(($this->stands)())->toBe([$this->better, [], ['Speaker 2', 'Speaker 1']]);
+    ($this->useVersion)($this->first);
+    expect(($this->stands)())->toBe([$this->first, ['Speaker 1' => 'Ahmed'], []]);
 });
 
 it('holds the recording from before it looks which version is shown until the name is saved', function () {

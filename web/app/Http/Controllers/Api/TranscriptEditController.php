@@ -118,11 +118,13 @@ final class TranscriptEditController extends Controller
     /**
      * PUT /api/sessions/{id}/speakers: rename speakers, optionally remembered for the session's client. An empty name
      * removes the rename; null leaves that speaker as it is (BW-123): the desktop up to 2.2.0 sends every speaker, and null
-     * for each blank field, also when it had not read the names yet.
+     * for each blank field, also when it had not read the names yet. `transcript_id`: the version in front of the person, whose
+     * voices the names are for; when the recording shows another one by now, nothing is saved.
      */
     public function speakers(Request $request, string $id): JsonResponse
     {
         $data = $request->validate([
+            'transcript_id' => ['sometimes', 'nullable', 'string', 'max:40'],
             'names' => ['required', 'array', 'min:1', 'max:20'],
             'names.*' => ['present', 'nullable', 'string', 'max:'.TranscriptEditor::MAX_SPEAKER_CHARS],
             'remember_for_client' => ['sometimes', 'boolean'],
@@ -140,8 +142,9 @@ final class TranscriptEditController extends Controller
             Log::warning('Speaker names left as they are, the app sent null for them', ['kept' => $kept, 'sent' => count($data['names']), 'app' => $request->user()?->app_version]);
         }
         $rename = array_diff_key($data['names'], $blank);
-        $names = $rename === [] ? $this->editor->speakerNames($session)
-            : $this->editor->renameSpeakers($session, $rename, (bool) ($data['remember_for_client'] ?? false));
+        $version = $data['transcript_id'] ?? null;
+        $names = $rename === [] && $version === null ? $this->editor->speakerNames($session)
+            : $this->editor->renameSpeakers($session, $rename, (bool) ($data['remember_for_client'] ?? false), $version);
 
         return response()->json(['speaker_names' => (object) $names]);
     }

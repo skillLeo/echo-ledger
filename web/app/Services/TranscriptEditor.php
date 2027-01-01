@@ -436,19 +436,21 @@ final class TranscriptEditor
     /**
      * Renames speakers of a session; with [$rememberForClient] the names also become the client's defaults. A blank
      * name removes the rename. [$version]: the version of the text in front of the person. When the recording shows another one
-     * by now, nothing is saved; a voice that they leave blank in it has no name, and nobody is asked about it again (VoiceNames).
+     * by now, nothing is saved, and the refusal has that one. [$isAnswer]: they were asked about every voice here (VoiceNames), so
+     * one that is left blank has no name, and nobody is asked about it again.
      *
      * @param  array<string, string|null>  $names
      * @return array<string, string>
      */
-    public function renameSpeakers(CaptureSession $session, array $names, bool $rememberForClient = false, ?string $version = null): array
+    public function renameSpeakers(CaptureSession $session, array $names, bool $rememberForClient = false, ?string $version = null, bool $isAnswer = false): array
     {
-        DB::transaction(function () use ($session, $names, $rememberForClient, $version): void {
+        DB::transaction(function () use ($session, $names, $rememberForClient, $version, $isAnswer): void {
             // The names as they are now, under the row's lock: two people naming two speakers at once keep both names.
             $now = $session->newQueryWithoutScopes()->whereKey($session->getKey())->lockForUpdate()->firstOrFail();
-            $shown = $now->finalTranscript()->first(['id', 'capture_session_id', 'meta']);
-            if ($version !== null && $version !== $shown?->id) {
-                throw new ApiError(409, 'transcript_replaced', 'This recording has a newer version of its text now. Nothing was changed.');
+            $final = $now->finalTranscript()->first(['id', 'capture_session_id', 'meta']);
+            $newer = $version !== null && $version !== $final?->id ? self::shownBy($now, isLocked: false) : null;
+            if ($newer !== null && $newer->id !== $version) {
+                throw new ApiError(409, 'transcript_replaced', 'This recording has a newer version of its text now. Nothing was changed.', ['transcript' => new TranscriptResource($newer)]);
             }
             $current = $now->speaker_names ?? [];
             foreach ($names as $label => $name) {
@@ -459,9 +461,9 @@ final class TranscriptEditor
                 $clean = SessionMarkers::cleanText($name);
                 if ($clean !== null && $clean !== $label) {
                     $current[$label] = mb_substr($clean, 0, self::MAX_SPEAKER_CHARS);
-                } elseif (! VoiceNames::staysWithout($label, $shown)) {
+                } elseif (! VoiceNames::staysWithout($label, $final)) {
                     unset($current[$label]);
-                } elseif ($version !== null || ($current[$label] ?? null) !== null) {
+                } elseif ($isAnswer || ($current[$label] ?? null) !== null) {
                     $current[$label] = '';
                 }
             }
