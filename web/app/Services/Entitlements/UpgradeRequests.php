@@ -101,7 +101,7 @@ final class UpgradeRequests
     {
         $this->tellStaff($title, $body, $customer, $url);
         foreach ($this->staffWhoAnswer() as $member) {
-            Mail::to($member->email)->queue(new StaffNoticeMail($title, $body, $url, $button));
+            Mail::to($member->email)->queue(new StaffNoticeMail($title, $body, $url, $button, $customer?->id));
         }
     }
 

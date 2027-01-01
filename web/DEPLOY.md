@@ -400,6 +400,10 @@ already sent. A queue worker the cron started before the upload still runs the o
 `php artisan echoledger:plain-failure-notifications`. It leaves alone the ones already in plain words, so running it
 again is safe (`--dry-run` only counts them).
 
+**Erased accounts (once, after the update with the migration `2027_04_02_000001`).** After `up`, run
+`php artisan echoledger:forget-erased`: an item that a worker of the old code wrote between the migration and the restart
+does not say yet whom it is about. Running it again is safe.
+
 **Automatic titles for older recordings (once, after the v1.6 update).** Recordings named "Voice note", "WhatsApp call",
 after their file ("PTT-20261108-WA0012") or not at all get the first words of their transcript as an automatic title; a
 title a person set is never touched, and a call with a known person shows "Call with …" again. No migration, no AI cost.
