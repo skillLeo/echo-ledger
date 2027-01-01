@@ -243,7 +243,7 @@ async fn the_fast_lane_keeps_its_output_room_at_every_level_and_a_slow_first_wor
     let mock = h.mock(ProviderKind::Anthropic);
     let outputs: Vec<u32> =
         mock.requests().iter().zip(mock.outputs()).filter(|((_, p), _)| *p != Purpose::Warm).map(|(_, o)| o).collect();
-    assert_eq!(outputs, [120, 120], "a live answer's cap, at every level");
+    assert_eq!(outputs, [1120, 1120], "a live answer's cap and the room, at every level");
 }
 
 /// The output caps of the requests a session made to the Anthropic mock (warm-ups left out), in order.
@@ -269,13 +269,13 @@ async fn each_kind_of_answer_has_its_own_output_cap() {
     s.until("suggestion_end").await;
     s.send(json!({"type": "help_now"})).await;
     s.until("suggestion_end").await;
-    assert_eq!(anthropic_outputs(&h), [120, 120, 350, 120, 120, 120, 200, 120], "answer, the rewrites, Explain in Urdu, help now");
+    assert_eq!(anthropic_outputs(&h), [1120, 1120, 1350, 1120, 1120, 1120, 1200, 1120], "answer, the rewrites, Explain in Urdu, help now: each its cap and the room of 1000");
 
     // The language-help line gets room of its own.
     s.send(json!({"type": "context_update", "settings": {"language_help": "urdu"}})).await;
     s.send(final_turn("o-2", "other", "When could you start?")).await;
     s.until("suggestion_end").await;
-    assert_eq!(anthropic_outputs(&h).last(), Some(&200), "120, and 80 for the Urdu line");
+    assert_eq!(anthropic_outputs(&h).last(), Some(&1200), "1120, and 80 for the Urdu line");
 }
 
 #[tokio::test(start_paused = true)]
@@ -339,7 +339,7 @@ async fn a_fallback_answers_without_reasoning_within_the_same_cap() {
     let options = groq.options();
     let last = options.last().unwrap();
     assert_eq!(last["reasoning_effort"].as_str(), Some("low"), "the model's lowest reasoning, whatever the level: {last:?}");
-    assert_eq!(groq.outputs().last().copied(), Some(120), "the answer's cap, within what was held back for it");
+    assert_eq!(groq.outputs().last().copied(), Some(1120), "the answer's cap and room, within what was held back for it");
 }
 
 /// What a model wrote when it ignored the natural style, and the plain paragraph the card shows instead.

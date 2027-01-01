@@ -5,7 +5,8 @@
 //! - `stream_options.include_usage` asks for the token counts in the last chunk; Groq may send them in `x_groq.usage`
 //!   instead, and either is read. `prompt_tokens_details.cached_tokens` is the cached share.
 //! - The model's `options` from the settings go to the request as they are (`reasoning_effort` for gpt-oss on Groq).
-//! - `finish_reason: "content_filter"` is a declined request. `data: [DONE]` ends the answer.
+//! - `finish_reason: "content_filter"` is a declined request, `"length"` an answer cut at its output limit (which counts
+//!   the model's reasoning too). `data: [DONE]` ends the answer.
 //! - There is no warm-up request: the first suggestion writes the cache. The warm-up only opens the connection.
 //!
 //! The SSE fixtures in the tests follow the providers' documented formats; they are not recordings.
@@ -169,6 +170,9 @@ impl Decoder for ChatDecoder {
                 self.refused = true;
                 out.fail(ProviderError::Declined);
                 out.finished = true;
+            }
+            if choice.finish_reason.as_deref() == Some("length") {
+                out.items.push(Ok(StreamEvent::Cut));
             }
         }
         if let Some(usage) = chunk.usage.or_else(|| chunk.x_groq.and_then(|x| x.usage)) {

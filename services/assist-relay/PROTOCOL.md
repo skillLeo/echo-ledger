@@ -198,9 +198,10 @@ relay had (an empty string or list clears it). Send it once after `ready` and ag
   `medium` | `more`, still accepted from older apps and told back with `thinking` (below), but **live answers never
   think** (since contract 1.9.0-t): every level sends the model's plain options (Haiku and Sonnet with thinking off at
   effort low, Opus at effort low, gpt-oss at its lowest reasoning effort), with no more time to the first word and no
-  more output. Each kind of answer writes at most so many tokens (relay.toml `[answers]`): an answer, help now and the
-  one-sentence rewrites 120, Shorter 120, More detail 350, Go deeper 900, Explain in Urdu 200; 80 more when language
-  help is on, 60 more for a Roman Urdu answer, 150 more for an answer in Urdu or Arabic script (rewrites too). `language_help`: `off` (default) | `urdu` | `roman_urdu` | `arabic`. `assist`:
+  more output. Each kind of answer is given so many tokens for its words (relay.toml `[answers]`): an answer, help now
+  and the one-sentence rewrites 120, Shorter 120, More detail 350, Go deeper 900, Explain in Urdu 200; 80 more when
+  language help is on, 60 more for a Roman Urdu answer, 150 more for an answer in Urdu or Arabic script (rewrites too).
+  The request's limit has `room` (1000) on top, because a model's own thinking counts toward it. `language_help`: `off` (default) | `urdu` | `roman_urdu` | `arabic`. `assist`:
   `on` (default) | `paused` (no automatic suggestions; help now and the rewrites still work; the transcript continues).
   `answer_language` (since 1.9.0-t): `english` (default; `en`) | `roman_urdu` | `urdu` (`ur`) | `arabic` (`ar`): the
   language of the whole answer, the rewrites too, with tech words in English (Explain in Urdu stays its own helper).
@@ -915,8 +916,8 @@ Answers run on the answer route: Claude Haiku 5.5, then gpt-oss-120b on Groq.
   cancelled and charged its estimate (its context as input). When Haiku fails during the race, the hedge already
   running answers (no new request); when the hedge fails, Haiku goes on alone. A request the provider turned away
   unprocessed (rate limited, no key, invalid) costs nothing; a hedge cut short by a new question or a cancel is
-  charged. When neither speaks within Haiku's first-token timeout, the answer ends with `error provider_timeout` (the
-  fallback was already asked).
+  charged. When neither speaks within Haiku's first-token timeout (twice as long when its stream shows that it is
+  thinking), the answer ends with `error provider_timeout` (the fallback was already asked).
 
 - **Busy providers** (429, 5xx, 529) are tried again at most twice, quickly (100 ms, then 200 ms), and only while
   the provider's `retry-after` fits in a second. Otherwise the error is handed back at once, so the fallback model
@@ -926,6 +927,17 @@ Answers run on the answer route: Claude Haiku 5.5, then gpt-oss-120b on Groq.
   `suggestion_end.model` is the fallback. The abandoned attempt's usage (an estimate when the provider sent none) is
   in that suggestion's `usage`, marked `estimated`; a request the provider turned away unprocessed (rate limited, no
   key) costs nothing.
+- **An answer without a word is no answer:** a model that ends without one (it can think until its output limit) has
+  failed before its first word, for answers, rewrites, practice and screen help alike: the fallback answers, and when
+  that has no word either, the suggestion ends with `error provider_unavailable` (`retry: true`), never `done`. What such
+  an attempt cost always counts in the session's spend. A session's first ones (relay.toml `[budget]
+  free_empty_answers`, 5, together at most `free_empty_cents`, 10) are in no `usage`, so the person doesn't pay for them;
+  the next ones are charged as any attempt. It never counts toward an outage.
+- **Thinking that is given up** (a cancel, a new question, the other model spoke first) before the provider's final
+  counts is charged as an estimate of 200 tokens a second, at most `room`.
+- **Words that stop at the output limit** in the middle of a sentence, or in code, stay on the card and end with "…", in
+  `token`, in `suggestion_end.text` and in what the server is told; a screen answer has `truncated: true` too. A better
+  answer that breaks off is not offered beside a whole one, and in practice the fallback is asked.
 - **Held models** (`hold_until_complete`: Sonnet 5.5 and Opus 5.5) are held until the stream ends where a route
   doesn't say `stream` (the automatic upgrade, which comes whole anyway); Go deeper streams them and relies on the
   provider's server-side fallback (see `go_deeper`). A streamed model (Haiku 5.5, gpt-oss) that refuses after words reached the card: the relay ends that

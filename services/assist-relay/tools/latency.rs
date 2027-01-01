@@ -258,7 +258,7 @@ async fn ask(providers: &Providers, kind: ProviderKind, request: CompletionReque
                 ttft.get_or_insert(started.elapsed());
             }
             Ok(StreamEvent::Usage(counts)) => usage = Some(counts),
-            Ok(StreamEvent::Thinking | StreamEvent::Attempts(_) | StreamEvent::Refusal(_) | StreamEvent::Handoff(_)) => {}
+            Ok(StreamEvent::Thinking | StreamEvent::Attempts(_) | StreamEvent::Refusal(_) | StreamEvent::Handoff(_) | StreamEvent::Cut) => {}
             Err(e) => {
                 error = Some(e.code().to_owned());
                 break;
@@ -289,7 +289,7 @@ async fn measure(config: &RelayConfig, providers: &Providers, result: &mut Model
     let request = |question: &str, purpose: Purpose| CompletionRequest {
         model: result.model.clone(),
         context: Arc::new(builder.build(&call, &transcript, Task::Answer { turn_id: None, text: question, partial: false }, TranscriptScope::Full)),
-        max_output_tokens: config.answers.natural,
+        max_output_tokens: config.answers.natural + config.room(spec),
         options: spec.options.clone(),
         purpose,
         question: question.to_owned(),

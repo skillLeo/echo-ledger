@@ -1,0 +1,11 @@
+: Written by hand from the documented Chat Completions streaming format with Groq's x_groq usage (not a recording).
+: The output limit breaks the answer off in the middle of a sentence.
+
+data: {"id":"chatcmpl-fixture","object":"chat.completion.chunk","created":1763337600,"model":"openai/gpt-oss-120b","system_fingerprint":"fp_fixture","choices":[{"index":0,"delta":{"role":"assistant","content":""},"logprobs":null,"finish_reason":null}]}
+
+data: {"id":"chatcmpl-fixture","object":"chat.completion.chunk","created":1763337600,"model":"openai/gpt-oss-120b","system_fingerprint":"fp_fixture","choices":[{"index":0,"delta":{"content":"One month, and"},"logprobs":null,"finish_reason":null}]}
+
+data: {"id":"chatcmpl-fixture","object":"chat.completion.chunk","created":1763337600,"model":"openai/gpt-oss-120b","system_fingerprint":"fp_fixture","choices":[{"index":0,"delta":{},"logprobs":null,"finish_reason":"length"}],"x_groq":{"id":"req_fixture","usage":{"queue_time":0.01,"prompt_tokens":1900,"prompt_time":0.05,"completion_tokens":120,"completion_time":0.2,"total_tokens":2020,"total_time":0.25,"prompt_tokens_details":{"cached_tokens":1536}}}}
+
+data: [DONE]
+

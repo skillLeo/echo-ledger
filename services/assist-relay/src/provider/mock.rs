@@ -49,6 +49,10 @@ pub enum MockBehavior {
     Stall,
     /// Stream this text instead of the usual answer.
     Reply(String),
+    /// Stream this text, and stop there at the output limit.
+    CutOff(String),
+    /// Think for this long, then end without a word after so many output tokens.
+    OnlyThinks(Duration, u32),
     /// The usual answer, starting this much later than the model's latency.
     Late(Duration),
     /// The usual answer's first this-many words, then a dropped connection.
@@ -282,6 +286,7 @@ struct Streaming {
     first: Duration,
     next: Duration,
     started: bool,
+    cut: bool,
     usage: Option<Usage>,
     guard: CancelGuard,
 }
@@ -303,6 +308,7 @@ impl Provider for MockProvider {
         let latency = self.latency_for(&request.model);
         let behavior = self.script.lock().ok().and_then(|mut script| script.pop_front());
         let mut first = Duration::from_millis(latency.first_token_ms);
+        let cut = matches!(behavior, Some(MockBehavior::CutOff(_)));
         let text = match behavior {
             Some(MockBehavior::Fail(error)) => {
                 let delay = first / 4;
@@ -319,6 +325,26 @@ impl Provider for MockProvider {
                 })
                 .boxed();
             }
+            Some(MockBehavior::OnlyThinks(time, output_tokens)) => {
+                let usage = self.account(&request);
+                // Counted as completed when the stream is dropped: it ends normally, only without a word.
+                let guard = Arc::new(CancelGuard { stats: self.stats.clone(), finished: true });
+                let events = [
+                    (Duration::ZERO, StreamEvent::Usage(usage)),
+                    (first, StreamEvent::Thinking),
+                    (time, StreamEvent::Cut),
+                    (Duration::ZERO, StreamEvent::Usage(Usage { output_tokens, ..usage })),
+                ];
+                return stream::iter(events)
+                    .then(move |(wait, event)| {
+                        let _held = guard.clone();
+                        async move {
+                            tokio::time::sleep(wait).await;
+                            Ok(event)
+                        }
+                    })
+                    .boxed();
+            }
             Some(MockBehavior::Stall) => {
                 let guard = CancelGuard { stats: self.stats.clone(), finished: false };
                 return stream::once(async move {
@@ -328,7 +354,7 @@ impl Provider for MockProvider {
                 })
                 .boxed();
             }
-            Some(MockBehavior::Reply(text)) => text,
+            Some(MockBehavior::Reply(text) | MockBehavior::CutOff(text)) => text,
             Some(MockBehavior::Late(extra)) => {
                 first += extra;
                 mock_reply(request.purpose, &request.question)
@@ -450,6 +476,7 @@ impl Provider for MockProvider {
             first,
             next: Duration::from_millis(latency.token_ms),
             started: false,
+            cut,
             usage: Some(usage),
             guard: CancelGuard { stats: self.stats.clone(), finished: false },
         };
@@ -461,6 +488,9 @@ impl Provider for MockProvider {
                 tokio::time::sleep(if state.started { state.next } else { state.first }).await;
                 state.started = true;
                 return Some((Ok(StreamEvent::Text(chunk)), state));
+            }
+            if std::mem::take(&mut state.cut) {
+                return Some((Ok(StreamEvent::Cut), state));
             }
             let usage = state.usage.take()?;
             state.guard.finished = true;

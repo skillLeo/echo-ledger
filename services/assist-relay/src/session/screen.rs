@@ -120,6 +120,7 @@ impl Drop for ScreenGuard {
             let run = VisionRun {
                 result: Err(ProviderError::Unavailable),
                 abandoned: vec![(self.model.clone(), self.provider, spent)],
+                empty: Vec::new(),
                 first_token: None,
                 truncated: false,
             };
@@ -356,7 +357,10 @@ impl Engine {
         let worst_of = |models: &[String]| -> u64 {
             models
                 .iter()
-                .map(|m| config.model(m).map_or(u64::MAX / 16, |spec| bound_micros(spec, input_upper, context.upper_cacheable_tokens(), false, max_output_tokens)))
+                .map(|m| {
+                    let longest = |spec| max_output_tokens.saturating_add(config.room(spec));
+                    config.model(m).map_or(u64::MAX / 16, |spec| bound_micros(spec, input_upper, context.upper_cacheable_tokens(), false, longest(spec)))
+                })
                 .fold(0u64, u64::saturating_add)
         };
         let free = self.remaining();
@@ -537,6 +541,17 @@ impl Engine {
             usage = super::add_usage(usage, *spent);
             estimated = true;
         }
+        // Without a word: spent too, and on the person's bill once the session's free ones are used up.
+        let mut billed = run.abandoned;
+        for (model, provider, counted) in run.empty {
+            let one = config.model(&model).map_or(0, |spec| cost_micros(spec, &counted));
+            self.add_spend(one, &model);
+            if !self.empty_answer(&model, counted, one) {
+                cost = cost.saturating_add(one);
+                usage = super::add_usage(usage, counted);
+                billed.push((model, provider, counted));
+            }
+        }
         let now = Instant::now();
         let mut latency = Latency {
             end_of_turn_to_request_ms: ms(active.requested_at.saturating_duration_since(active.t0)),
@@ -550,7 +565,7 @@ impl Engine {
             Err(error) => {
                 // No answer: the look is not counted.
                 let report = usage_report(usage, cost, true);
-                let model = run.abandoned.last().map_or(active.model.clone(), |(model, _, _)| model.clone());
+                let model = billed.last().map_or(active.model.clone(), |(model, _, _)| model.clone());
                 if error == ProviderError::Declined && active.said {
                     // The look was counted when the first words were shown.
                     // The card shows the calm line already: it stays as the answer.
@@ -578,7 +593,7 @@ impl Engine {
                         // Screen help's words come whole in `screen_answer`.
                         answer: None,
                     }));
-                    self.record_screen(&active, &model, run.abandoned.len() > 1, "partial", Some(error.code()), latency, report);
+                    self.record_screen(&active, &model, billed.len() > 1, "partial", Some(error.code()), latency, report);
                     self.evaluate_mode(Why::Spend);
                     return;
                 }
@@ -588,7 +603,7 @@ impl Engine {
                 self.emit(ServerMessage::Error(if retryable(error) { message.retry() } else { message }));
                 // Words already shown: the look stays counted, and the server counts it too.
                 let outcome = if active.said { "partial" } else { "error" };
-                self.record_screen(&active, &model, run.abandoned.len() > 1, outcome, Some(error.code()), latency, report);
+                self.record_screen(&active, &model, billed.len() > 1, outcome, Some(error.code()), latency, report);
                 self.evaluate_mode(Why::Spend);
                 return;
             }
@@ -596,7 +611,12 @@ impl Engine {
         let one = config.model(&outcome.model).map_or(0, |spec| cost_micros(spec, &outcome.usage));
         self.add_spend(one, &outcome.model);
         let report = usage_report(super::add_usage(usage, outcome.usage), cost.saturating_add(one), estimated || outcome.estimated);
-        match vision::finish(vision::parse(&outcome.text), active.intent, active.sources.as_deref(), active.screen_of, active.project.as_ref()) {
+        let mut parsed = vision::parse(&outcome.text);
+        if run.truncated {
+            // The card's line about it speaks of code, and `finish` would end a broken sentence with a full stop.
+            parsed.say.push_str(crate::marks::broken_off(&parsed.say));
+        }
+        match vision::finish(parsed, active.intent, active.sources.as_deref(), active.screen_of, active.project.as_ref()) {
             Some(mut body) => {
                 // An answer: a new picture is now one look, a Go deeper one Go deeper (if its first words didn't count them).
                 if !active.counted {

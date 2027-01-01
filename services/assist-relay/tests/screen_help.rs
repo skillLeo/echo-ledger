@@ -132,7 +132,7 @@ async fn light_answers_with_haiku_and_sends_no_picture_unless_tapped() {
     let screen = of_type(&messages, "screen_answer")[0];
     assert_eq!(screen["intent"], "explain");
     assert_eq!(screen["looks_left"], 4, "Free: 5 looks");
-    assert_eq!(h.mock(ProviderKind::Anthropic).outputs().last(), Some(&500), "an explanation's longest answer");
+    assert_eq!(h.mock(ProviderKind::Anthropic).outputs().last(), Some(&1500), "an explanation's longest answer, and the room for Haiku, which may think");
 }
 
 #[tokio::test(start_paused = true)]

@@ -144,7 +144,7 @@ async fn run(o: Options, config: RelayConfig, spec: assist_relay::config::ModelS
         Task::Answer { turn_id: Some("o-1"), text: &o.question, partial: false },
         TranscriptScope::Full,
     ));
-    let max_output_tokens = config.answers.natural;
+    let max_output_tokens = config.answers.natural + config.room(&spec);
     let request = |purpose: Purpose| CompletionRequest {
         model: o.model.clone(),
         context: context.clone(),
@@ -179,7 +179,7 @@ async fn run(o: Options, config: RelayConfig, spec: assist_relay::config::ModelS
                     text.push_str(&piece);
                 }
                 Ok(StreamEvent::Usage(counts)) => usage = Some(counts),
-                Ok(StreamEvent::Thinking | StreamEvent::Attempts(_) | StreamEvent::Refusal(_) | StreamEvent::Handoff(_)) => {}
+                Ok(StreamEvent::Thinking | StreamEvent::Attempts(_) | StreamEvent::Refusal(_) | StreamEvent::Handoff(_) | StreamEvent::Cut) => {}
                 Err(error) => {
                     println!("Request {round} failed: {error} ({})", error.code());
                     failed = true;
