@@ -99,7 +99,7 @@ final class V2RecordingRow
             // On its way (uploading, transcribed, improved): the ring round its mark, its line and the time left.
             'way' => OnTheWay::of($session),
             // Its one Try again, only where a second try can help.
-            'again' => ($status['state'] ?? null) === 'failed' && $status['tone'] === 'danger' && OnTheWay::canTryAgain($session),
+            'again' => ($status['state'] ?? null) === 'failed' && OnTheWay::canTryAgain($session),
             'snippet' => self::snippet($session),
             'labels' => self::labelDots($session, $labels),
             // Since 2.0.0-cf (row_menu_v2): the labels past the dots, counted after them ("+2") and named.
@@ -240,7 +240,9 @@ final class V2RecordingRow
                 $session->hasNoAudio() => ['label' => __('No audio'), 'tone' => 'danger', 'icon' => 'warning', 'state' => $state],
                 self::uploadGone($session) => ['label' => __('Not uploaded'), 'tone' => 'danger', 'icon' => 'warning', 'state' => $state],
                 LibraryItemResource::uploadFailed($session) => ['label' => __('Upload interrupted'), 'tone' => 'danger', 'icon' => 'warning', 'state' => $state],
-                $final?->error_code === TranscriptErrorCode::BudgetExceeded->value => ['label' => __('This month\'s transcription limit was reached.'), 'tone' => 'quiet', 'icon' => 'warning', 'state' => $state],
+                // The plan's limit is no fault; once its month is over the recording only waits for another try.
+                $final?->error_code === TranscriptErrorCode::BudgetExceeded->value => ['label' => OnTheWay::monthUsedUp($final) ? __('This month\'s transcription limit was reached.') : __('No transcript yet'),
+                    'tone' => 'quiet', 'icon' => 'warning', 'state' => $state],
                 default => ['label' => __('Transcription failed'), 'tone' => 'danger', 'icon' => 'warning', 'state' => $state],
             },
             'waiting' => ['label' => __('Waiting'), 'tone' => 'neutral', 'icon' => 'clock', 'state' => $state],

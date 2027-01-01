@@ -23,6 +23,7 @@ use App\Models\Workspace;
 use App\Services\ConsoleUploads;
 use App\Services\CredentialVault;
 use App\Services\InterfaceFlags;
+use App\Services\SettingsRepository;
 use App\Services\Views\TranscriptViews;
 use App\Services\Workspaces\Workspaces;
 use Filament\Facades\Filament;
@@ -270,6 +271,22 @@ it('offers no Try again where it cannot help, and the plan\'s limit is no fault'
     'no key' => ['needs_transcription_key', 'Transcription failed', true],
     'nothing heard' => ['no_audio', 'No audio', true],
 ]);
+
+it('says the month\'s limit only in its month, and offers Try again once it can help', function () {
+    Carbon::setTestNow(Carbon::parse('2027-01-31 18:30:00', 'UTC'));
+    app(SettingsRepository::class)->set('display.timezone', 'Asia/Karachi');
+    $failed = wayTranscript(Fx::session($this->owner, $this->device, ['title' => 'Over the limit', 'status' => SessionStatus::Failed]), TranscriptStatus::Failed, ['error_code' => 'budget_exceeded']);
+    Fx::readyRecording($failed, 'audio of the call');
+    $row = fn (): string => html_entity_decode(wayRows(Livewire::test(ListCaptureSessions::class)->html())[(string) $failed->id], ENT_QUOTES);
+    expect($row())->toContain('This month\'s transcription limit was reached.')->not->toContain('data-try-again');
+
+    // 1 February in the console's own time zone, where the month's minutes are counted: nothing was tried since.
+    Carbon::setTestNow(Carbon::parse('2027-01-31 19:30:00', 'UTC'));
+    expect($row())->not->toContain('This month')->toContain('No transcript yet')->toContain('data-try-again')->not->toContain('is-danger');
+    Queue::fake();
+    Livewire::test(ListCaptureSessions::class)->call('transcribeAgain', (string) $failed->id);
+    Queue::assertPushed(TranscribeFinalJob::class);
+});
 
 it('tries again only the person\'s own recording', function () {
     $other = Fx::user();

@@ -6,6 +6,7 @@ namespace App\Filament\Support;
 
 use App\Enums\SessionStatus;
 use App\Enums\SourceDevice;
+use App\Enums\TranscriptErrorCode;
 use App\Enums\TranscriptStatus;
 use App\Enums\UploadStatus;
 use App\Filament\Resources\CaptureSessions\CaptureSessionResource;
@@ -15,6 +16,8 @@ use App\Models\CaptureSession;
 use App\Models\Recording;
 use App\Models\Transcript;
 use App\Services\ConsoleUploads;
+use App\Services\SettingsRepository;
+use App\Services\Usage\UsagePeriod;
 use App\Services\Views\TranscriptViews;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Carbon;
@@ -300,9 +303,20 @@ final class OnTheWay
     /** Whether trying a failed recording again can help: a press then starts it, as the recording page's Retry does. */
     public static function canTryAgain(CaptureSession $session): bool
     {
-        return (FailedUpload::for($session)['retry'] ?? null) === FailedUpload::RETRY_TRANSCRIBE && ! in_array($session->finalTranscript?->error_code, self::CANNOT_HELP, true);
+        return (FailedUpload::for($session)['retry'] ?? null) === FailedUpload::RETRY_TRANSCRIBE && ! in_array($session->finalTranscript?->error_code, self::CANNOT_HELP, true)
+            && ! self::monthUsedUp($session->finalTranscript);
     }
 
-    /** What another press cannot mend: the plan's month is used up, a key is missing or refused, no engine for the language. */
-    private const CANNOT_HELP = ['budget_exceeded', 'needs_transcription_key', 'own_key_rejected', 'provider_not_configured'];
+    /**
+     * Whether [$final] stopped at this month's limit. In a later month it says nothing of now any more: nothing was tried
+     * since, and another try has that month's minutes. The month is the one they are counted in (UsagePeriod).
+     */
+    public static function monthUsedUp(?Transcript $final): bool
+    {
+        return $final !== null && $final->error_code === TranscriptErrorCode::BudgetExceeded->value
+            && Carbon::parse($final->attempt_started_at ?? $final->updated_at)->gte(UsagePeriod::current(app(SettingsRepository::class))['start']);
+    }
+
+    /** What another press cannot mend: a key is missing or refused, no engine for the language (the plan's month: monthUsedUp). */
+    private const CANNOT_HELP = ['needs_transcription_key', 'own_key_rejected', 'provider_not_configured'];
 }
