@@ -20,12 +20,12 @@ export type NoticeTarget =
 
 /** Where a notice from the core goes (the same targets, without the in-place fixes). */
 export type CoreTarget = Exclude<NoticeTarget, { kind: "action" }>;
-/** What the core sends as `app:toast` and `app:error`: the words, or the words and where they go (since v1.6.1). */
-export type NoticePayload = string | { text: string; target?: CoreTarget | null };
+/** What the core sends as `app:toast` and `app:error`: the words, or the words and where they go (since v1.6.1). `ofSignIn`: it is about the sign-in just made. */
+export type NoticePayload = string | { text: string; target?: CoreTarget | null; ofSignIn?: boolean };
 /** The words and the target of a core notice, whichever shape it came in. */
-export function noticeOf(payload: NoticePayload): { text: string; target?: NoticeTarget } {
+export function noticeOf(payload: NoticePayload): { text: string; target?: NoticeTarget; ofSignIn?: boolean } {
   if (typeof payload === "string") return { text: payload };
-  return { text: String(payload?.text ?? ""), target: payload?.target ?? undefined };
+  return { text: String(payload?.text ?? ""), target: payload?.target ?? undefined, ...(payload?.ofSignIn ? { ofSignIn: true } : {}) };
 }
 
 /** A notice about nothing in particular: written out at the call site so every notice says whether it has a target. */

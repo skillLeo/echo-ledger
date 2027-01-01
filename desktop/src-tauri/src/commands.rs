@@ -443,7 +443,8 @@ async fn adopt_registration(app: &AppHandle, api: &ApiClient, registered: crate:
     state.upload_notify.notify_one();
     let _ = refresh_library_inner(app).await;
     if lock_ended {
-        let _ = app.emit("app:toast", crate::words::tr(LOCK_ENDED));
+        // About this sign-in: the window that starts anew for it keeps only this one.
+        let _ = app.emit("app:toast", serde_json::json!({"text": crate::words::tr(LOCK_ENDED), "ofSignIn": true}));
     }
     Ok(status(app))
 }

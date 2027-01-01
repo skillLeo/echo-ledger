@@ -23,10 +23,11 @@ import { CustomLabelColours } from "../../v2/components/Label";
 import { FreeUpHost } from "../../v2/storage/FreeUpSheet";
 import { StorageFullSheet } from "../../v2/storage/StorageFullSheet";
 import { openGetMore } from "../../v2/storage/getMore";
-import { forgetStorageMemory, noteStorage, openFreeUp } from "../../lib/storage";
+import { closeFreeUp, forgetStorageMemory, noteStorage, openFreeUp } from "../../lib/storage";
 import { forgetTook } from "../../lib/took";
 import { resetUploadsNow } from "../../lib/uploadsNow";
 import { resetReadyIn } from "../../v2/library/readyIn";
+import { closeChangePlan } from "../../lib/planChange";
 import { roleOf } from "./AccountSettings";
 import { palettePages, paletteSettings } from "../../v2/settings/palette";
 import { OnboardingView } from "./OnboardingView";
@@ -73,7 +74,7 @@ import type { Account, OneSided } from "../../lib/ipc";
 import { call as accountCall, failureText, replyText } from "../../lib/account";
 import { language, t, useLanguage, wordsIn, type Lang } from "../../i18n";
 import { accountLanguage, useFollowLanguage } from "../../i18n/language";
-import { isLocked, lowestPlan, planName, OPEN_SECTION_EVENT, forgetEntitlements, openRequest as openUpgradeRequest, openUpgradeSheet, plansAbove, refreshEntitlements, useEntitlements } from "../../lib/entitlements";
+import { closeUpgradeSheet, isLocked, lowestPlan, planName, OPEN_SECTION_EVENT, forgetEntitlements, openRequest as openUpgradeRequest, openUpgradeSheet, plansAbove, refreshEntitlements, useEntitlements } from "../../lib/entitlements";
 import { UpgradeSheet } from "./Upgrade";
 import { ChangePlanSheet } from "../../v2/plan/ChangePlanSheet";
 import { isHoldMessage, ServerBanners } from "./ServerBanners";
@@ -97,7 +98,7 @@ import { readKept, writeKept } from "../../v2/shell/kept";
 import type { ActivityShow } from "../../v2/shell/PlacePanels";
 import { useDesignMark } from "../../v2/components/designMark";
 import * as Icons from "../../v2/components/icons";
-import { syncLibrary, syncSaid } from "../../v2/library/syncClock";
+import { resetSyncClock, syncLibrary, syncSaid } from "../../v2/library/syncClock";
 import { lastViewsAccount, rememberViewsAccount, settleViewsAccount, useViewsAccount, viewsAccount, viewsStore } from "../../v2/library/myViews";
 import { sourceAppLabel } from "../../lib/format";
 import { isMicNote } from "../../lib/controls";
@@ -218,22 +219,46 @@ const MENU_COMMANDS = [
 ] as const;
 
 /** What the window says for a moment (v1.6.1, DESIGN_SYSTEM.md "Notices"). */
-type Toast = { id: number; text: string; error: boolean; target?: NoticeTarget; action?: { label: string; run: () => void } };
-type Handed = { status: AppStatus | null; toast: Toast | null };
+type Toast = { id: number; text: string; error: boolean; target?: NoticeTarget; action?: { label: string; run: () => void }; ofSignIn?: boolean };
+type SetToast = (next: Toast | null | ((now: Toast | null) => Toast | null)) => void;
+let toasts = 0;
 
 /**
- * Whoever signs in over the account that is there finds a window that knows nothing of it. The window and its pages hold that
- * account's names everywhere (files on their way, calls that wait, projects, notices), and the core sends no new lists for a
- * sign-in: so all of it starts anew, before anything is drawn under the new name. Only what was just said stays.
+ * The window and its pages hold the account's names everywhere (files on their way, calls that wait, projects, notices), and
+ * answers about it are still on their way. So all of it starts anew when the account goes, before anything is drawn without
+ * it: at a sign-out, and when somebody signs in over it. What was said last still stands on the sign-in page; once somebody
+ * is signed in, only what is about that sign-in stays, and the window of before says nothing any more.
  */
 export default function MainApp() {
-  const [begun, setBegun] = useState<{ n: number; handed: Handed }>({ n: 0, handed: { status: null, toast: null } });
-  const startAnew = useCallback((handed: Handed) => setBegun(({ n }) => ({ n: n + 1, handed })), []);
-  return <MainWindow key={begun.n} handed={begun.handed} onSignedInOver={startAnew} />;
+  const [begun, setBegun] = useState<{ n: number; status: AppStatus | null }>({ n: 0, status: null });
+  const [toast, setToast] = useState<(Toast & { from: number }) | null>(null);
+  const heardFrom = useRef(0);
+  const say = useCallback((n: number, next: Parameters<SetToast>[0]) => {
+    if (typeof next === "function") return setToast((now) => (next(now) ? now : null));
+    if (n >= heardFrom.current || next?.ofSignIn) setToast(next && { ...next, from: n });
+  }, []);
+  const accountChanged = useCallback((n: number, status: AppStatus, anew: boolean) => {
+    const from = anew ? n + 1 : n;
+    if (anew) setBegun({ n: from, status });
+    if (!status.paired) return;
+    heardFrom.current = from;
+    setToast((now) => (now && (now.ofSignIn || now.from >= from) ? now : null));
+  }, []);
+  return <MainWindow key={begun.n} n={begun.n} first={begun.status} toast={toast} say={say} onAccount={accountChanged} />;
 }
 
-function MainWindow({ handed, onSignedInOver }: { handed: Handed; onSignedInOver: (handed: Handed) => void }) {
-  const [status, setStatusNow] = useState<AppStatus | null>(handed.status);
+function MainWindow({ n, first, toast, say, onAccount }: {
+  n: number;
+  /** The status it starts with (the window before had it already). */
+  first: AppStatus | null;
+  /** The toast: one at a time, the newest; a click goes to its target. */
+  toast: Toast | null;
+  say: (n: number, next: Parameters<SetToast>[0]) => void;
+  /** Another account is here now, or none; `anew`: there was one before. */
+  onAccount: (n: number, status: AppStatus, anew: boolean) => void;
+}) {
+  const setToast = useCallback<SetToast>((next) => say(n, next), [n, say]);
+  const [status, setStatusNow] = useState<AppStatus | null>(first);
   // Statuses an action, an event or a page handed over (signing out's, say): a status read that was asked before one of
   // them and answered after it is older than what shows, so it is dropped (it would put the signed-in app back).
   const statusHanded = useRef(0);
@@ -423,25 +448,6 @@ function MainWindow({ handed, onSignedInOver }: { handed: Handed; onSignedInOver
   // the copies of a sign-in that is over go, but for what still waits to be sent). The remembered account's views show
   // and change here only; they are sent once account_get confirms the same server, email and workspace.
   const liveViews = viewsAccount(status?.serverUrl, account?.email, account?.workspace?.id);
-  // The places' memory is one sign-in's: another sign-in (or none) starts every place afresh.
-  useEffect(() => {
-    // The people's pictures asked for are the last sign-in's too (the core forgets its copies then).
-    forgetPersonPictures();
-    forgetUnsavedLines();
-    libraryPlace.current = null;
-    lastProject.current = null;
-    lastSettings.current = null;
-    setAskProject((a) => ({ id: null, seq: a.seq + 1 }));
-    setActivityShow("all");
-    setLibraryScope(ALL_SCOPE);
-    // And what was asked of the Library for the last sign-in: a Library opened later (a notice, a shared item) never
-    // applies it.
-    setScopeRequest(null);
-    setLibraryViewV2(null);
-    setOpenRequest(null);
-    setReviewV2(null);
-    setFiltersRequest(null);
-  }, [signIn]);
   useEffect(() => {
     if (signIn !== undefined) settleViewsAccount(signIn);
   }, [signIn]);
@@ -461,24 +467,28 @@ function MainWindow({ handed, onSignedInOver }: { handed: Handed; onSignedInOver
   // An echoledger://open link waiting to be opened (since v1.5), and a request link it pointed at.
   const [linkRequest, setLinkRequest] = useState<{ url: string; seq: number } | null>(null);
   const [requestFocus, setRequestFocus] = useState<{ id: string; seq: number } | null>(null);
-  // The toast: one at a time, the newest; a click goes to its target.
-  const [toast, setToast] = useState<Toast | null>(handed.toast);
-  // Signed out, or somebody signed in over the account that was there: the warning closed, the full sheet's day, the files on
-  // their way, what its recordings took, its plan and the recording that stood open were the account's before.
-  const lastSignIn = useRef<string | null>(null);
+  // What is kept outside the pages (the warning closed, the files on their way, what its recordings took, its plan, the sheets
+  // that are open, typed words, pictures) is the account's as well, and goes with it.
+  const lastSignIn = useRef<string | null | undefined>(undefined);
   useLayoutEffect(() => {
     const before = lastSignIn.current;
-    if (signIn !== undefined) lastSignIn.current = signIn;
-    if (signIn === undefined || before === null || before === signIn) return;
-    forgetStorageMemory();
-    resetUploadsNow();
-    forgetTook();
-    resetReadyIn();
-    forgetEntitlements();
-    setRestoredRecording(null);
-    rememberMainView({ recordingId: null });
-    // A notice with somewhere to go is about something of the account before.
-    if (signIn !== null) onSignedInOver({ status, toast: toast?.target || toast?.action ? null : toast });
+    if (!status || before === signIn) return;
+    lastSignIn.current = signIn;
+    if (before) {
+      forgetStorageMemory();
+      resetUploadsNow();
+      forgetTook();
+      resetReadyIn();
+      resetSyncClock();
+      forgetEntitlements();
+      forgetPersonPictures();
+      forgetUnsavedLines();
+      closeUpgradeSheet();
+      closeChangePlan();
+      closeFreeUp();
+      rememberMainView({ recordingId: null });
+    }
+    if (before !== undefined) onAccount(n, status, !!before);
   }, [signIn]);
   // REC-03: what only a screen reader hears (aria-live), when a message would get in the way: emptied after a while,
   // so the same words are said again the next time.
@@ -494,15 +504,14 @@ function MainWindow({ handed, onSignedInOver }: { handed: Handed; onSignedInOver
     window.addEventListener(SPEAK_EVENT, said);
     return () => window.removeEventListener(SPEAK_EVENT, said);
   }, []);
-  const toastSeq = useRef(handed.toast?.id ?? 0);
   // The server holding the work (maintenance, a refused version) is news, never a failure (v1.6, P2.7).
-  const showToast = useCallback((text: string, error = false, target?: NoticeTarget) => {
-    setToast({ id: ++toastSeq.current, text, error: error && !isHoldMessage(text), target });
-  }, []);
+  const showToast = useCallback((text: string, error = false, target?: NoticeTarget, ofSignIn = false) => {
+    setToast({ id: ++toasts, text, error: error && !isHoldMessage(text), target, ofSignIn });
+  }, [setToast]);
   /** A message with one action (the sidebar's Undo after a label is deleted, labels_v2); the new design's toast shows it. */
   const sayWithAction = useCallback((text: string, action?: { label: string; run: () => void }, error?: boolean) => {
-    setToast({ id: ++toastSeq.current, text, error: !!error && !isHoldMessage(text), target: NO_TARGET, action });
-  }, []);
+    setToast({ id: ++toasts, text, error: !!error && !isHoldMessage(text), target: NO_TARGET, action });
+  }, [setToast]);
   // After a call where one side was never heard (Phase 1C): why and how to fix it, until dismissed.
   const [oneSided, setOneSided] = useState<OneSided | null>(null);
   // "Only your voice was recorded" is about the call before: the next recording ends it.
@@ -642,11 +651,12 @@ function MainWindow({ handed, onSignedInOver }: { handed: Handed; onSignedInOver
 
   // App lock (B16): the core decides; the window follows "lock:changed" and reports use to reset the timer.
   useEffect(() => {
-    api.lockStatus().then(setLock).catch(() => undefined);
+    const un = listenTo("lock:changed", (s) => s && setLock(s));
+    // Asked once it listens: a lock that ends just now, with the sign-in it was for, is missed by neither.
+    un.then(() => api.lockStatus()).then(setLock).catch(() => undefined);
     const report = activityReporter(() => void api.lockTouch().catch(() => undefined));
     window.addEventListener("pointerdown", report);
     window.addEventListener("keydown", report);
-    const un = listenTo("lock:changed", (s) => s && setLock(s));
     return () => {
       window.removeEventListener("pointerdown", report);
       window.removeEventListener("keydown", report);
@@ -760,8 +770,8 @@ function MainWindow({ handed, onSignedInOver }: { handed: Handed; onSignedInOver
 
   useEffect(() => {
     let alive = true;
-    // After a sign-in over an account the window begins at the Library: what stood open was that account's.
-    const restore = (handed.status ? Promise.resolve(null) : loadMainView()).then((view) => {
+    // After an account the window begins at the Library: what stood open was that account's.
+    const restore = (first ? Promise.resolve(null) : loadMainView()).then((view) => {
       if (!alive) return;
       if (view) {
         setTab(view.tab);
@@ -774,7 +784,7 @@ function MainWindow({ handed, onSignedInOver }: { handed: Handed; onSignedInOver
       listen<AppStatus>("app:status", (e) => setStatus(e.payload)),
       // The core's notices: words, or words with where they go (v1.6.1).
       listen<NoticePayload>("app:error", (e) => { const n = noticeOf(e.payload); showToast(n.text, true, n.target); }),
-      listen<NoticePayload>("app:toast", (e) => { const n = noticeOf(e.payload); showToast(n.text, false, n.target); }),
+      listen<NoticePayload>("app:toast", (e) => { const n = noticeOf(e.payload); showToast(n.text, false, n.target, n.ofSignIn); }),
       // See plans beside captions the plan refused, or a dictation it refused (API 2.0.0-ch): the sheet at that plan.
       listen<{ plan: string | null }>("plan:upgrade", (e) => openUpgradeSheet(null, { plan: e.payload?.plan ?? null })),
       listenTo("capture:one_sided", (said) => said && oneSidedShown(said) && setOneSided(said)),

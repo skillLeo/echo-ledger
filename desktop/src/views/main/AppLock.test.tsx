@@ -134,6 +134,7 @@ describe("the main window follows the lock", () => {
     render(<MainApp />);
     fireEvent.click(await screen.findByRole("button", { name: "Forgot your PIN?" }));
     respond("lock_status", lockStatus({ enabled: false, locked: false, hasPin: false }));
+    respond("app_status", makeStatus({ paired: false }));
     fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
     await flushAsync();
     await emitEvent("lock:changed", lockStatus({ enabled: false, locked: false, hasPin: false }));

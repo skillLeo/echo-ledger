@@ -10,6 +10,8 @@ import { language, wordsIn, type Lang } from "../i18n";
 let current: Entitlements | null | undefined = undefined;
 const listeners = new Set<() => void>();
 let reading: Promise<void> | null = null;
+/** Counts the accounts that were here: an answer asked for in another one isn't this one's. */
+let person = 0;
 
 function set(next: Entitlements | null | undefined) {
   current = next;
@@ -30,6 +32,7 @@ export function refreshEntitlements(): Promise<void> {
 
 /** Another sign-in, or none: nothing is known about the next account, and an answer on its way isn't about it. */
 export function forgetEntitlements(): void {
+  person++;
   reading = null;
   promoMissing = false;
   set(undefined);
@@ -66,8 +69,9 @@ export function noteUpgradeRequest(request: UpgradeRequest): void {
 
 /** Reads the newest request again (`GET /api/upgrade-requests/latest`), which carries the payment details in full. */
 export function refreshUpgradeRequest(): Promise<void> {
+  const whose = person;
   return api.latestUpgradeRequest().then((r) => {
-    if (r) noteUpgradeRequest(r);
+    if (r && whose === person) noteUpgradeRequest(r);
   }, () => undefined);
 }
 

@@ -1474,9 +1474,12 @@ fn a_lock_without_its_sign_in_never_gets_into_the_next_one() {
         // The last person's list is empty before the window hears that the lock is open.
         "if !same_person && let Ok(mut library) = state.library.try_lock() {\n        *library = LibraryCache::default();\n    }\n",
         "    let lock_ended = end_app_lock(app);\n    drop(one_at_a_time);",
-        "    if lock_ended {\n        let _ = app.emit(\"app:toast\", crate::words::tr(LOCK_ENDED));",
+        "    if lock_ended {\n",
+        "app.emit(\"app:toast\", serde_json::json!({\"text\": crate::words::tr(LOCK_ENDED), \"ofSignIn\": true}));",
     ];
     assert!(order.map(|step| at(&adopt, step)).is_sorted(), "{adopt}");
+    // The window that starts anew for a sign-in over an account reads that word, and drops every other notice.
+    assert!(include_str!("../../../src/lib/notice.ts").contains("payload?.ofSignIn"));
     let catalogue: std::collections::HashMap<String, String> = serde_json::from_str(include_str!("../../../src/i18n/ur.json")).unwrap();
     assert!(catalogue.contains_key(LOCK_ENDED));
 }

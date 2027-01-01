@@ -34,6 +34,13 @@ const sidebar = () => document.querySelector(".sidebar") as HTMLElement;
 /** A page's button in the sidebar (breadcrumbs and menus name the same pages). */
 const nav = (name: string) => within(sidebar()).getByRole("button", { name });
 
+/** The core says that nobody is signed in any more, and says so too when it is asked. */
+async function signedOut() {
+  const status = makeStatus({ paired: false });
+  respond("app_status", status);
+  await emitEvent("app:status", status);
+}
+
 async function renderPaired(status: Partial<AppStatus> = {}) {
   mockBackend(status);
   const view = render(<MainApp />);
@@ -122,7 +129,7 @@ describe("MainApp start-up and pairing gate", () => {
 
   it("goes back to the pairing form when the backend reports the device was unpaired", async () => {
     await renderPaired();
-    await emitEvent("app:status", makeStatus({ paired: false }));
+    await signedOut();
     expect(await screen.findByRole("heading", { name: "Sign in to EchoLedger" })).toBeInTheDocument();
   });
 
@@ -153,7 +160,7 @@ describe("MainApp start-up and pairing gate", () => {
   it("keeps the 'signed out on the server' error visible on the sign-in form", async () => {
     await renderPaired();
     await emitEvent("app:error", "This computer was signed out on the server. Sign in again to upload.");
-    await emitEvent("app:status", makeStatus({ paired: false }));
+    await signedOut();
     expect(await screen.findByRole("heading", { name: "Sign in to EchoLedger" })).toBeInTheDocument();
     const toast = screen.getByRole("alert");
     expect(toast).toHaveTextContent("This computer was signed out on the server. Sign in again to upload.");
@@ -772,8 +779,12 @@ describe("MainApp top bar (v1.6, P4.3)", () => {
 
   it("signs out from the avatar menu after the confirmation", async () => {
     answerConfirm().mockReturnValue(true);
-    respond("unpair", makeStatus({ paired: false, serverUrl: null, deviceName: null }));
     await renderPaired();
+    respondWith("unpair", () => {
+      const status = makeStatus({ paired: false, serverUrl: null, deviceName: null });
+      respond("app_status", status);
+      return status;
+    });
     fireEvent.click(screen.getByRole("button", { name: /^Account menu:/ }));
     fireEvent.click(screen.getByRole("menuitem", { name: "Sign out" }));
     // The sign-in page is compiled when first shown: under load that took longer than the suite's 3 s wait.

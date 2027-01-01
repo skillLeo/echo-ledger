@@ -59,14 +59,18 @@ export function reservedNames(): string[] {
 let lists: ListItem[] | null = null;
 const listeners = new Set<() => void>();
 let unlisten: (() => void) | null = null;
+/** Counts how often nothing showed them any more: what was asked for before is not what is shown now (another sign-in). */
+let forgotten = 0;
 const emit = () => listeners.forEach((l) => l());
 const setShared = (next: ListItem[] | null) => {
   lists = next;
   emit();
 };
 async function reloadShared() {
+  const asked = forgotten;
   try {
-    setShared((await api.lists()) ?? null);
+    const read = (await api.lists()) ?? null;
+    if (asked === forgotten) setShared(read);
   } catch {
     // Labels are an extra: the Library works without them.
   }
@@ -85,6 +89,7 @@ function subscribe(listener: () => void) {
       unlisten?.();
       unlisten = null;
       lists = null;
+      forgotten++;
     }
   };
 }

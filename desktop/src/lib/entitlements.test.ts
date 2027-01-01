@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { act, renderHook } from "@testing-library/react";
-import { PAID_FEATURES, allFeatures, badgeText, featureWords, featuresSummary, forgetEntitlements, freeLine, isLocked, lowestPlan, needsOwnKey, offeredFreeLine, pendingRequest, planName, refreshEntitlements, resetEntitlementsForTests, useEntitlements } from "./entitlements";
+import { PAID_FEATURES, allFeatures, badgeText, featureWords, featuresSummary, forgetEntitlements, freeLine, isLocked, lowestPlan, needsOwnKey, offeredFreeLine, pendingRequest, planName, refreshEntitlements, refreshUpgradeRequest, resetEntitlementsForTests, useEntitlements } from "./entitlements";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -114,6 +114,18 @@ describe("reading the entitlements", () => {
     const own = makeEntitlements();
     await act(async () => answers[1]!(own));
     expect(result.current?.plans).toHaveLength(own.plans.length);
+  });
+
+  it("nor is an upgrade request that was read before it", async () => {
+    let answer: (r: unknown) => void = () => undefined;
+    respondWith("upgrade_request_latest", () => new Promise((resolve) => { answer = resolve; }));
+    respond("entitlements_get", makeEntitlements());
+    const { result } = renderHook(() => useEntitlements());
+    await act(() => refreshEntitlements());
+    void refreshUpgradeRequest();
+    await act(async () => { forgetEntitlements(); await refreshEntitlements(); });
+    await act(async () => answer({ id: "r-before", status: "pending", plan: "business" }));
+    expect(result.current?.upgrade_request ?? null).toBeNull();
   });
 });
 

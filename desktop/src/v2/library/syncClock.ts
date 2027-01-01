@@ -34,17 +34,22 @@ export function syncLibrary({ asked = false, quiet = false }: { asked?: boolean;
   set({ syncing: true });
   const ended = () => (clock.asked ? { asked: false, answered: clock.answered + 1 } : {});
   // Over before anyone hears it is: a sync started by a listener (the Library's own) is a new one, not this one.
-  running = api.refreshLibrary(quiet && !asked).then((items) => {
+  const mine: Promise<LibraryItem[]> = api.refreshLibrary(quiet && !asked).then((items) => {
+    // Forgotten meanwhile (another sign-in): it is nobody's list any more.
+    if (running !== mine) return items;
     running = null;
     if (Array.isArray(items)) listCame(items);
     set({ at: Date.now(), syncing: false, error: null, ...ended() });
     return items;
   }, (e) => {
-    running = null;
-    set({ syncing: false, error: errorMessage(e), ...ended() });
+    if (running === mine) {
+      running = null;
+      set({ syncing: false, error: errorMessage(e), ...ended() });
+    }
     throw e;
   });
-  return running;
+  running = mine;
+  return mine;
 }
 
 /** Status lines in the window (the panel's, UX-05), each with whether it can show how a sync went now. */
@@ -69,7 +74,7 @@ export function useSyncSpeaker(shows: boolean) {
  */
 export const syncSaid = () => [...speakers.values()].some(Boolean);
 
-/** For tests: forget the last sync. */
+/** Another sign-in, or none (MainApp), and tests: nothing was synced, and nothing is on its way. */
 export function resetSyncClock() {
   clock = { at: null, syncing: false, error: null, asked: false, answered: 0 };
   running = null;
