@@ -54,6 +54,7 @@ import com.echoledger.mobile.data.SegmentDto
 import com.echoledger.mobile.data.TranscriptDto
 import com.echoledger.mobile.data.TranscriptViewsDto
 import com.echoledger.mobile.data.ViewCheckDto
+import com.echoledger.mobile.net.ApiClient
 import com.echoledger.mobile.ui.LocalListenAgain
 import com.echoledger.mobile.ui.LocalPeopleNames
 import com.echoledger.mobile.ui.MainViewModel
@@ -496,7 +497,7 @@ private fun V2RecordingPage(
     var lineActions by remember(item.id) { mutableStateOf<LineUi?>(null) }
     // A finished transcript in the person's own Library can be edited line by line.
     val editable = library.any { it.id == item.id } && t?.kind == "final" && t.status == "completed"
-    var editing by remember(item.id) { mutableStateOf<LineUi?>(null) }
+    var editing by remember(item.id) { mutableStateOf<LineEdit?>(null) }
     var learn by remember(item.id) { mutableStateOf(emptyList<com.echoledger.mobile.data.LearnOfferDto>()) }
     var vocabulary by remember(item.id) { mutableStateOf(emptyList<String>()) }
     // UX-23: the speaker named from a line's menu (its key: "Me", "Client", "Speaker 2").
@@ -524,7 +525,7 @@ private fun V2RecordingPage(
                 say(res.getString(R.string.v2_rec_copied))
             },
             onRenameSpeaker = if (library.any { it.id == item.id }) ({ naming = line }) else null,
-            onEdit = if (editable) ({ editing = line }) else null
+            onEdit = if (editable) ({ t?.let { editing = LineEdit(it.id, line.index, line.segment) } }) else null
         )
     }
     // Edit line (the computer's Edit text), then "Always write X as Y" for the project, else new words for the vocabulary.
@@ -533,19 +534,34 @@ private fun V2RecordingPage(
         val before = line.segment.text
         var saving by remember(line) { mutableStateOf(false) }
         var failed by remember(line) { mutableStateOf(false) }
-        EditLineSheet(before, saving, failed, onSave = { words ->
-            val id = t?.id
-            if (id != null && !saving) {
+        EditLineSheet(before, saving, failed, newer = line.newer, onSave = { words ->
+            if (!saving) {
                 saving = true
                 failed = false
                 scope.launch {
-                    val edited = vm.editLine(id, line.index, words)
+                    val answer = vm.editLine(line.transcriptId, line.index, words, was = before)
                     saving = false
+                    if (answer is ApiClient.EditedLine.Newer) {
+                        // Nothing was saved: the page shows what is there now, and the typed words wait in the sheet.
+                        page.takeNewer(answer.now)
+                        if (answer.now.id != line.transcriptId) vm.refreshQuietly()
+                        val there = line.on(answer.now)
+                        when {
+                            // Closed while it was saving: the sheet can't say it any more.
+                            editing !== line -> say(res.getString(R.string.v2_vm_ws_the_line_could_not_be_saved))
+
+                            there == null -> failed = true
+
+                            else -> editing = there
+                        }
+                        return@launch
+                    }
+                    val edited = (answer as? ApiClient.EditedLine.Saved)?.transcript
                     if (edited == null) {
                         failed = true
                         return@launch
                     }
-                    if (editing == line) editing = null
+                    if (editing === line) editing = null
                     page.takeChanged(edited)
                     learn = edited.learn
                     val offered = com.echoledger.mobile.core.VocabularyTerms.newTerms(before, words, neverNumbers = people)

@@ -171,6 +171,13 @@ class RecordingPage internal constructor(
         if (showAs != ShowAs.ORIGINAL) chooseView(showAs)
     }
 
+    /** What the recording shows by [now], sent by the server in the place of an edit: newer words, or another version. */
+    fun takeNewer(now: TranscriptDto) {
+        if (now.id == transcript?.id) return takeChanged(now)
+        version = TranscriptVersion.CURRENT
+        takeRead(now)
+    }
+
     /**
      * The transcript as the server has it now. Another one (Current and Previous, the better one after Improve) starts in
      * its own words, as on the computer, and then opens in its default view.

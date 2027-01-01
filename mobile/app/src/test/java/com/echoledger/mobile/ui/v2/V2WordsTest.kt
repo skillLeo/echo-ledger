@@ -92,6 +92,15 @@ class V2WordsTest {
         }
     }
 
+    /** Newer words of another device in the line that was edited: said as the computer says it, in both languages. */
+    @Test
+    fun theLineWithANewerTextIsToldInTheComputersWords() {
+        val computer = Json.parseToJsonElement(File("../../desktop/src/i18n/ur.json").readText()).jsonObject
+        val english = strings("values").getValue("v2_line_newer").replace("\\'", "'")
+        assertEquals("This line has a newer text now. What you typed wasn't saved:", english)
+        assertEquals(computer.getValue(english).jsonPrimitive.content, strings("values-ur")["v2_line_newer"])
+    }
+
     /**
      * The place a recording goes to is called Trash, as on the computer (go.trash) and in its Urdu (ردی): never
      * "Recently deleted", in its title or in a line that points to it, in any string file or in text written in the

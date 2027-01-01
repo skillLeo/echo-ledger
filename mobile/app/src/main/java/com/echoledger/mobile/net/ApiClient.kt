@@ -858,17 +858,37 @@ class ApiClient(
         return call(request("transcripts/$id/suggestions/$suggestion").post(body).build(), TranscriptDto.serializer())!!
     }
 
+    /** What came of a line's new words. */
+    sealed interface EditedLine {
+        /** They are saved: the transcript as it is afterwards, with `learn` for a recording in a project (since v1.4). */
+        data class Saved(val transcript: TranscriptDto) : EditedLine
+
+        /** Nothing is saved ([com.echoledger.mobile.core.Problems.NEWER_TEXT]): what the recording shows [now]. */
+        data class Newer(val now: TranscriptDto) : EditedLine
+    }
+
     /**
-     * `PATCH /api/transcripts/{id}` (since v1.1): line [index]'s new words; the transcript as it is now, with `learn` for a
-     * recording in a project (since v1.4).
+     * `PATCH /api/transcripts/{id}` (since v1.1): line [index]'s new words. [was] (since 2.0.0-TBD): the words that stood there
+     * when the person began, so that newer ones of another device are never written over.
      */
-    suspend fun editLine(id: String, index: Int, text: String): TranscriptDto {
+    suspend fun editLine(id: String, index: Int, text: String, was: String): EditedLine {
         val edit = buildJsonObject {
             put("index", index)
             put("text", text)
+            put("was", was)
         }
         val body = buildJsonObject { put("edits", kotlinx.serialization.json.JsonArray(listOf(edit))) }.toString().toRequestBody(jsonType)
-        return call(request("transcripts/$id").patch(body).build(), TranscriptDto.serializer())!!
+        return try {
+            EditedLine.Saved(call(request("transcripts/$id").patch(body).build(), TranscriptDto.serializer())!!)
+        } catch (e: ApiException) {
+            EditedLine.Newer(transcriptOfNow(e) ?: throw e)
+        }
+    }
+
+    private fun transcriptOfNow(e: ApiException): TranscriptDto? {
+        if (e.status != 409 || e.code !in com.echoledger.mobile.core.Problems.NEWER_TEXT) return null
+        val now = e.body?.get("transcript") ?: return null
+        return runCatching { ApiJson.decodeFromJsonElement(TranscriptDto.serializer(), now) }.getOrNull()
     }
 
     suspend fun sessionDetail(id: String): SessionDetailDto = call(request("sessions/$id").get().build(), SessionDetailDto.serializer())!!

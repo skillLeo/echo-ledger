@@ -34,6 +34,12 @@ object Problems {
     /** The same for a transcript's views. */
     const val VIEWS_PAUSED = "Views are paused for now. Your recording and transcript are safe: try again later."
 
+    /**
+     * The codes of an edited line that nothing was saved of, since 2.0.0-TBD: it says something else by now (`409
+     * line_changed`), or the recording has another version (`409 transcript_replaced`). The page shows what is there now.
+     */
+    val NEWER_TEXT = setOf("line_changed", "transcript_replaced")
+
     /** The sentence for [e]; [fallback] says what did not work ("The link could not be made.") when nothing better is known. */
     fun text(e: Throwable?, fallback: String): String = when (e) {
         null -> fallback

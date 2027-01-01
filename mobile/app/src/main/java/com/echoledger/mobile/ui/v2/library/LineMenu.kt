@@ -4,6 +4,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -20,6 +22,7 @@ import com.echoledger.mobile.R
 import com.echoledger.mobile.core.ViewChecks
 import com.echoledger.mobile.data.LearnOfferDto
 import com.echoledger.mobile.data.SegmentDto
+import com.echoledger.mobile.data.TranscriptDto
 import com.echoledger.mobile.data.ViewCheckDto
 import com.echoledger.mobile.ui.LocalPeopleNames
 import com.echoledger.mobile.ui.v2.components.EchoBanner
@@ -173,18 +176,41 @@ private fun NamesNotHere(speakers: Int, unread: Boolean, onReadAgain: () -> Unit
 }
 
 /**
+ * The line being edited: line [index] of the transcript [transcriptId], as it was when the person began, whatever the page
+ * shows by now. [newer]: it said something else when the words were to be saved, and [segment] is what it says since.
+ */
+internal data class LineEdit(val transcriptId: String, val index: Int, val segment: SegmentDto, val newer: Boolean = false) {
+    /**
+     * The same edit where the recording shows [now]: on its line, which in another version is the one at the same moment (the
+     * last that starts at or before the middle of this one). Null when there is none.
+     */
+    fun on(now: TranscriptDto): LineEdit? {
+        val middle = (segment.startMs + segment.endMs) / 2.0
+        val there = if (now.id == transcriptId) index else now.segments.indexOfLast { it.startMs <= middle }.coerceAtLeast(0)
+        return now.segments.getOrNull(there)?.let { LineEdit(now.id, there, it, newer = true) }
+    }
+}
+
+/**
  * Edit line: the line's own words (never a Show as view's), saved when they changed. The sheet stays, with the words as
- * typed, while they are [saving] and when the save [failed]; the caller closes it once they are saved.
+ * typed, while they are [saving] and when the save [failed]; the caller closes it once they are saved. [newer]: [text] is
+ * what another device wrote there meanwhile; it stands above the typed words, which go only when the person tries again.
  */
 @Composable
-fun EditLineSheet(text: String, saving: Boolean, failed: Boolean, onSave: (String) -> Unit, onDismiss: () -> Unit) {
+fun EditLineSheet(text: String, saving: Boolean, failed: Boolean, onSave: (String) -> Unit, onDismiss: () -> Unit, newer: Boolean = false) {
     var words by remember { mutableStateOf(text) }
-    val changed = words.trim().isNotEmpty() && words.trim() != text.trim()
+    // A save that failed may have gone through all the same: after one, the words that stood there before are saved too.
+    val toSave = words.trim().isNotEmpty() && (failed || words.trim() != text.trim())
     EchoBottomSheet(onDismiss = onDismiss, title = stringResource(R.string.v2_line_edit)) {
         Column(
-            Modifier.fillMaxWidth().padding(horizontal = EchoTokens.Layout.pagePaddingMobile, vertical = EchoTokens.Space.s8),
+            Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
+                .padding(horizontal = EchoTokens.Layout.pagePaddingMobile, vertical = EchoTokens.Space.s8),
             verticalArrangement = Arrangement.spacedBy(EchoTokens.Space.s12)
         ) {
+            if (newer) {
+                Text(text, style = EchoV2.type.content(text, EchoV2.type.body), color = EchoV2.colors.textPrimary)
+                EchoBanner(stringResource(R.string.v2_line_newer), EchoBannerKind.Warning)
+            }
             EchoTextField(
                 words,
                 { words = it.take(LINE_MAX) },
@@ -194,10 +220,10 @@ fun EditLineSheet(text: String, saving: Boolean, failed: Boolean, onSave: (Strin
                 singleLine = false
             )
             EchoButton(
-                stringResource(R.string.v2_rec_save),
+                stringResource(if (newer) R.string.v2_try_again else R.string.v2_rec_save),
                 { onSave(words.trim()) },
                 Modifier.fillMaxWidth(),
-                enabled = changed,
+                enabled = toSave,
                 loading = saving
             )
         }

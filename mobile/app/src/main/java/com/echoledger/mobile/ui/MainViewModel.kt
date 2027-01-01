@@ -1998,6 +1998,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         // Making or moving a project into an archived one (UX-09, 2.0.0-ai).
         "project_archived" -> com.echoledger.mobile.core.Problems.PROJECT_ARCHIVED
 
+        // An edited line met newer words, and the answer did not bring them (the page shows them otherwise).
+        in com.echoledger.mobile.core.Problems.NEWER_TEXT -> failed
+
         // The server's own words; a connection's or a library's never reach the screen (P-024).
         else -> if (e is ApiException) {
             com.echoledger.mobile.core.VendorNames.plain(e.message, failed)
@@ -2008,9 +2011,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     suspend fun bundle(clientId: String) = workspaceCall("The text could not be made.") { it.bundle(clientId) }
 
-    /** A transcript line's new words; the transcript as it is afterwards (with its learn offers), null when it failed. */
-    suspend fun editLine(transcriptId: String, index: Int, text: String) =
-        workspaceCall("The line could not be saved.") { it.editLine(transcriptId, index, text) }
+    /**
+     * A transcript line's new words in the place of those it [was]: saved, or not because newer ones are there; null when it
+     * failed, the reason in the message.
+     */
+    suspend fun editLine(transcriptId: String, index: Int, text: String, was: String) =
+        workspaceCall("The line could not be saved.") { it.editLine(transcriptId, index, text, was) }
 
     /** "Always write X as Y" for the project; null, the reason in the message, when it was refused. */
     suspend fun addReplacement(from: String, to: String, clientId: String?) =
