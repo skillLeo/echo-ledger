@@ -1,4 +1,11 @@
-# Live Assist contract — revision 1.10.13 (frozen 2026-11-17 for the sprint; 1.9.0-t 2026-12-19; 1.9.0-u 2026-12-20; 1.9.0-v 2026-12-21; 1.9.0-w 2026-12-22; 1.10.0 2026-12-22; 1.10.1 2026-12-22; 1.10.2 2026-12-22; 1.10.3 2026-12-22; 1.10.4 2026-12-22; 1.10.5 2026-12-22; 1.10.6 2026-12-22; 1.10.7 2026-12-22; 1.10.8 2026-12-22; 1.10.9 2026-12-23; 1.10.10 2026-12-23; 1.10.11 2026-12-23; 1.10.12 2026-12-27; 1.10.13 2027-01-01)
+# Live Assist contract — revision 1.10.TBD (frozen 2026-11-17 for the sprint; 1.9.0-t 2026-12-19; 1.9.0-u 2026-12-20; 1.9.0-v 2026-12-21; 1.9.0-w 2026-12-22; 1.10.0 2026-12-22; 1.10.1 2026-12-22; 1.10.2 2026-12-22; 1.10.3 2026-12-22; 1.10.4 2026-12-22; 1.10.5 2026-12-22; 1.10.6 2026-12-22; 1.10.7 2026-12-22; 1.10.8 2026-12-22; 1.10.9 2026-12-23; 1.10.10 2026-12-23; 1.10.11 2026-12-23; 1.10.12 2026-12-27; 1.10.13 2027-01-01; 1.10.TBD 2027-01-01)
+
+1.10.TBD (a call over the change of the month; built on 1.10.13): each second of a session counts in the month it falls
+in, by the console's clock. So `plan.seconds_left`, the relay token's `budget.seconds_left` and `grace_left_secs`, and
+`limits.assist_seconds` in `GET /api/me/entitlements` count a session that runs over the 1st from 00:00 on; until now the
+new month had nothing of it. A relay token asked for shortly before the month changes may end earlier than after 15
+minutes: about a minute after the change, but never within 3 minutes. So an app that refreshes 2 minutes before
+`expires_at` has the new month's minutes soon after midnight. No field changes; the apps need no change.
 
 1.10.13 (a report's action items stay in the report; built on 1.10.12; docs/API.md 2.0.0-dh): `action_items` are what the
 model proposes to do next, so a report writes nothing into a project's memory, and `memory_added` is `0` in reports made
@@ -350,7 +357,9 @@ body, another workspace's ids answer `404`, errors as `{"message", "code"}`.
 
 Every LLM and STT call goes through the per-user budget and usage ledger (feature `live_assist`). An assist-hour is
 wall-clock session time while the session is on, whichever transport carries it, less the seconds the relay reports as
-lost to our own failures (`POST /api/internal/assist/uncharged`, at most 30 minutes a session).
+lost to our own failures (`POST /api/internal/assist/uncharged`, at most 30 minutes a session). Each second counts in the
+month it falls in, by the console's clock (since 1.10.TBD): a session that runs over the 1st takes only its seconds since
+then from the new month.
 
 ### Tiers and counts per person (since 1.9.0-v, V23-15)
 
@@ -594,9 +603,9 @@ person's prep, bubble or saved CV answers 404. Limits and errors are **codes** (
    "captions": null,
    "plan": {"modes": ["fast", "balanced"], "seconds_left": 31200, "seconds_total": 36000}}
   ```
-  `plan`: the session's modes and its allowance, live or Practice's: `seconds_left` this month (this session's time so
-  far counted) and, since 1.9.0-r, `seconds_total`, the month's whole allowance. A live start asking for `balanced` on a
-  plan whose live modes stop below it runs the best mode it has (`session.mode` says which).
+  `plan`: the session's modes and its allowance, live or Practice's: `seconds_left` this month (this session's time in
+  this month so far counted) and, since 1.9.0-r, `seconds_total`, the month's whole allowance. A live start asking for
+  `balanced` on a plan whose live modes stop below it runs the best mode it has (`session.mode` says which).
   **Transport (since 1.9.0-q).** `transports` lists what the app can use (`relay`, `http`); absent means
   `["relay"]` (apps before 1.9.0-q). The server picks one for the whole session from Admin › Settings › Live Assist
   connection: **Dedicated relay** (the default: always the relay on the VPS; `503 relay_unavailable` while it is
@@ -659,6 +668,7 @@ person's prep, bubble or saved CV answers 404. Limits and errors are **codes** (
   pairs each hint with its question; `me` turns use the app's own ref.
 - `POST /api/assist/sessions/{id}/token` → `200` with new `relay` and `stt` blocks, (since 1.9.0-w) `captions` and (since 1.9.0-r) `plan`, as at the
   start with what is left now (`stt` is `null`, since 1.10.11 always) (tokens last at most 15 minutes;
+  since 1.10.TBD one may end earlier, about a minute after the month changes, but never within 3 minutes;
   apps refresh 2 minutes early and on a relay `error.code = "token_expired"`). In HTTP mode it answers `transport`,
   `"relay": null`, a fresh `http` block (its `ready` holds the mode as it is now) and `stt`; the app still refreshes
   every 13 minutes, which keeps the session on (a session not refreshed for 20 minutes is ended).
@@ -769,8 +779,9 @@ does not cover it.
 
 A compact signed token (HS256, the `assist_relay` secret): `iss` "echoledger", `aud` "assist-relay", `sub` user id,
 `ws` workspace id, `sid` assist session id, `plan`, `modes` (allowed), `models` (allowed ids), `budget`
-(`seconds_left`, `cents_left`), `practice`, `iat`, `exp` (≤ 15 minutes), `jti`. The relay rejects a bad signature, a
-wrong `aud`, an expired token, or a token whose `sid` does not match the socket's session.
+(`seconds_left`, `cents_left`), `practice`, `iat`, `exp` (≤ 15 minutes, earlier when the month
+changes), `jti`. The relay rejects a bad signature, a wrong `aud`, an expired token, or a token whose `sid` does not match
+the socket's session.
 
 Since CA-A10 `screen_looks_left`; since 1.9.0-v the plan claims (services/assist-relay/PROTOCOL.md "Plan claims"):
 `tiers` (of `light`, `standard`, `best`), `features` (of `screen_help`, `project_folder`), `deeper_left` (the month's

@@ -12,6 +12,7 @@ use App\Models\Device;
 use App\Models\Plan;
 use App\Services\Assist\AssistPlans;
 use App\Services\Assist\AssistTransport;
+use App\Services\Assist\RelayToken;
 use App\Services\CredentialVault;
 use App\Services\SettingsRepository;
 use Illuminate\Database\Events\QueryExecuted;
@@ -81,6 +82,36 @@ function newMonthGraced(string $session): void
     $call = assistSessionOf($session);
     AssistUsage::query()->create(['assist_session_id' => $call->id, 'workspace_id' => $call->workspace_id, 'user_id' => $call->user_id, 'suggestion_id' => 'graced-'.now()->getTimestamp(),
         'provider' => 'anthropic', 'model' => 'claude-haiku-5-5', 'mode' => 'fast', 'kind' => 'answer', 'outcome' => 'done', 'cost_usd' => 0.001, 'grace' => true, 'occurred_at' => now()]);
+}
+
+/**
+ * A Free call that is on while January ends, until 00:20. Its app asks for the next token as both apps do: 2 minutes before the
+ * last one ends by its own clock, which is [$fast] seconds fast, and at once when that has passed. How often it asked from 23:45
+ * on, and in how many seconds of February the relay had minutes left on its token (without the grace).
+ *
+ * @return array{asked: int, answered: int, next: int}
+ */
+function newMonthApp(object $test, string $start, int $fast = 0): array
+{
+    $february = newMonthTime('2027-02-01 00:00');
+    $test->travelTo(newMonthTime("2027-01-31 {$start}"));
+    $api = (fn () => $this->api(Fx::token(assistPerson('free'))))->call($test);
+    $call = ['platform' => 'desktop', 'mode' => 'fast'];
+    $answer = $api->postJson('/api/assist/sessions', $call)->assertCreated();
+    $id = $answer->json('session.id');
+    $asked = $answered = 0;
+    while (now()->lt($february->copy()->addMinutes(20)) && $asked < 60) {
+        $asked += now()->gte($february->copy()->subMinutes(15)) ? 1 : 0;
+        $left = relayClaims($answer->json('relay.token'))['budget']['seconds_left'];
+        // An ask takes a second.
+        $next = Carbon::parse($answer->json('relay.expires_at'))->subSeconds(120 + $fast)->max(now()->addSecond());
+        $answered += (int) max(0, now()->max($february)->diffInSeconds(now()->addSeconds($left)->min($next)));
+        $test->travelTo($next);
+        $answer = $api->postJson("/api/assist/sessions/{$id}/token")->assertOk();
+    }
+    $api->postJson("/api/assist/sessions/{$id}/end")->assertOk();
+
+    return ['asked' => $asked, 'answered' => $answered, 'next' => $api->postJson('/api/assist/sessions', $call)->status()];
 }
 
 describe('a call from 31 December 23:30 to 1 January 00:40, with a new token every 13 minutes', function () {
@@ -279,18 +310,95 @@ describe('what January has of the calls before and after midnight, at 00:40', fu
         expect($left)->toBe([285, 272, 290, 280, 270]);
     });
 
-    it('has nothing of a call whose app went away in December, and minutes of one that went at midnight, before the job ends them and after', function (string $from, string $token, int $seconds) {
+    it('has nothing of a call whose app went away in December, and minutes of one that went at midnight, before the job ends them and after', function (string $from, string $token, int $seconds, string $transport = 'relay') {
         $device = assistPerson('pro');
         $this->travelTo(newMonthTime('2027-01-01 10:00'));
         $call = newMonthCall($device, $from, token: $token);
+        $call->update(['transport' => $transport]);
         expect(newMonthUsed($device))->toBe($seconds);
 
         Artisan::call('assist:sweep');
         expect($call->fresh()->status)->toBe('ended')->and(newMonthUsed($device))->toBe($seconds);
     })->with([
         'on for days in the list' => ['2026-12-27 10:00', '2026-12-27 10:13', 0],
-        'its last token ran out at 00:05' => ['2026-12-31 23:30', '2026-12-31 23:50', 300],
+        'its last token ran out at 00:01' => ['2026-12-31 23:30', '2026-12-31 23:50', 60],
+        'its last token ran out at 00:02:30' => ['2026-12-31 23:30', '2026-12-31 23:59:30', 150],
+        'HTTP mode, where it was good for 15 minutes' => ['2026-12-31 23:30', '2026-12-31 23:50', 300, 'http'],
     ]);
+});
+
+describe('a relay token when the month changes', function () {
+    it('ends a minute after it at the latest, but lives 3 minutes at least', function (string $asked, string $ends) {
+        $this->travelTo(newMonthTime('2027-01-31 23:30'));
+        $api = $this->api(Fx::token(assistPerson('pro')));
+        $id = $api->postJson('/api/assist/sessions', ['platform' => 'desktop', 'mode' => 'fast'])->assertCreated()->json('session.id');
+        $this->travelTo(newMonthTime($asked));
+        AssistSession::query()->withoutGlobalScopes()->whereKey($id)->update(['last_token_at' => now()]);
+        $refreshed = $api->postJson("/api/assist/sessions/{$id}/token")->assertOk()->json('relay');
+        $api->postJson("/api/assist/sessions/{$id}/end")->assertOk();
+        $started = $api->postJson('/api/assist/sessions', ['platform' => 'desktop', 'practice' => true])->assertCreated()->json('relay');
+
+        foreach ([$refreshed, $started] as $relay) {
+            $claims = relayClaims($relay['token']);
+            expect([$claims['iat'], $claims['exp']])->toBe([now()->getTimestamp(), newMonthTime($ends)->getTimestamp()])
+                ->and($relay['expires_at'])->toBe(newMonthTime($ends)->toAtomString());
+        }
+    })->with([
+        'on a normal day' => ['2027-02-10 23:50', '2027-02-11 00:05'],
+        'at 23:45' => ['2027-01-31 23:45', '2027-02-01 00:00'],
+        'at 23:46' => ['2027-01-31 23:46', '2027-02-01 00:01'],
+        'at 23:50' => ['2027-01-31 23:50', '2027-02-01 00:01'],
+        'at 23:58' => ['2027-01-31 23:58', '2027-02-01 00:01'],
+        'a second before midnight' => ['2027-01-31 23:59:59', '2027-02-01 00:02:59'],
+        'at 00:00' => ['2027-02-01 00:00', '2027-02-01 00:15'],
+        'midnight in London, 05:00 on the console' => ['2027-02-01 04:55', '2027-02-01 05:10'],
+    ]);
+
+    it('lets who had used up the old month have the new one\'s minutes soon after midnight', function (string $start, int $answered) {
+        $call = newMonthApp($this, $start);
+
+        // Of February's 15 minutes; the call took them all, so there is none for the next one.
+        expect($call['answered'])->toBe($answered)->and($call['asked'])->toBeLessThanOrEqual(5)->and($call['next'])->toBe(402);
+    })->with([
+        'a call from 23:20' => ['23:20', 900], 'from 23:27' => ['23:27', 900], 'from 23:30' => ['23:30', 900], 'from 23:33' => ['23:33', 900],
+        'from 23:50, with January\'s minutes at midnight' => ['23:50', 900],
+        'one whose app asks at half a minute past' => ['23:32:30', 870],
+    ]);
+
+    it('is not asked for again and again by an app whose clock is fast', function (int $fast, int $answered) {
+        $call = newMonthApp($this, '23:30', $fast);
+
+        expect($call['asked'])->toBeLessThanOrEqual(15)->and($call['answered'])->toBeGreaterThanOrEqual($answered);
+    })->with([
+        'ten seconds' => [10, 840], 'half a minute' => [30, 840], '50 seconds' => [50, 840],
+        // From a minute on it asks again at once: then the token has its 15 minutes, as on any day.
+        'a minute' => [60, 290], 'a minute and a half' => [90, 350], 'five minutes' => [300, 770],
+    ]);
+
+    it('leaves the phone that only follows the call its 15 minutes: nothing is counted from its token', function () {
+        $this->travelTo(newMonthTime('2027-01-31 23:58'));
+        $call = newMonthCall(assistPerson('pro'), '2027-01-31 23:30');
+        $phone = app(RelayToken::class)->companion($call);
+
+        expect($phone['expires_at'])->toBe(now()->addMinutes(15)->toAtomString())
+            ->and(relayClaims($phone['token'])['budget'])->toBe(['seconds_left' => 0, 'cents_left' => 0]);
+    });
+
+    it('is not needed in HTTP mode, which counts at each message: the first question after midnight is answered', function () {
+        app(SettingsRepository::class)->set('assist.connection', AssistTransport::SHARED);
+        fakeAssistModels();
+        $this->travelTo(newMonthTime('2027-01-31 23:30'));
+        [$api, $id] = httpSession($this, 'free');
+        $question = function (string $time, string $turn) use ($api, $id): array {
+            $this->travelTo(newMonthTime($time));
+
+            return assistNames(assistLive($api, $id, ['type' => 'turn_final', 'turn_id' => $turn, 'channel' => 'other', 'language' => 'en',
+                'text' => 'What is your notice period?', 'start_ms' => 1000, 'end_ms' => 2000, 'silence_ms' => 700]));
+        };
+
+        expect($question('2027-01-31 23:50', 'o-1'))->not->toContain('suggestion_start')
+            ->and($question('2027-02-01 00:00:10', 'o-2'))->toContain('mode_changed')->toContain('suggestion_start');
+    });
 });
 
 it('asks for the month\'s calls once, by the index of the person\'s calls, and nothing more when none was on since the 1st', function () {
