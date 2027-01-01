@@ -1782,6 +1782,13 @@ mod tests {
             };
             let wanted: Vec<(String, bool)> = ["a", "b", "here", "unread"].map(|id| (id.to_string(), own.contains(&id))).to_vec();
             let waiting = PendingStore::load(&paths::pending(dir)).read_by(reader);
+            // What the window offers of each follows from it, and the core refuses the same.
+            let (mut locked, files): (Vec<String>, _) = (waiting.ui_items().into_iter().filter(|i| i.someone_elses).map(|i| i.id).collect(), crate::pending::DecisionFiles::in_dir(dir));
+            locked.sort();
+            let refused = |id: &&str| files.may_change(id, reader).is_err_and(|e| e.to_string() == crate::pending::SOMEONE_ELSES);
+            assert_eq!(locked, ["a", "b", "here", "unread"].into_iter().filter(refused).collect::<Vec<_>>());
+            assert_eq!(locked, wanted.iter().filter(|(_, reads)| !reads).map(|(id, _)| id.clone()).collect::<Vec<_>>());
+            assert_eq!(files.may_change("gone", reader).unwrap_err().to_string(), crate::pending::NOT_WAITING);
             assert_eq!(said(waiting.ui_items().into_iter().map(|i| (i.id, [i.title, i.caller_name.or(i.first_line), i.client_name.or(i.client_id)])).collect()), wanted);
             let skipped = SkippedStore::load(&paths::skipped(dir)).read_by(reader).ui_items(now);
             assert_eq!(said(skipped.into_iter().map(|i| (i.id, [i.title, i.caller_name, None])).collect()), wanted);
@@ -1792,6 +1799,11 @@ mod tests {
                 assert_eq!(said(queue.ui_items(reader).into_iter().map(|i| (i.id, [i.title, i.client_id, None])).collect()), wanted);
             }
         }
+        // For who reads it: the file knows nothing of it, and every word is still there.
+        let file = std::fs::read_to_string(paths::pending(dir)).unwrap();
+        assert!(!file.contains("someone_elses") && ["here", "a", "b", "unread"].iter().all(|name| file.contains(&format!("Call of {name}"))), "{file}");
+        let catalogue: std::collections::HashMap<String, String> = serde_json::from_str(include_str!("../../src/i18n/ur.json")).unwrap();
+        assert!(catalogue.contains_key(crate::pending::SOMEONE_ELSES));
         // Whatever shows them leaves the words out: the list, the card after a call with its confirmations, the skipped ones
         // twice; and once it is known who is signed in, they come back.
         let actions = include_str!("actions.rs");

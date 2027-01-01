@@ -10,7 +10,7 @@ import type { LibraryItem, PendingItem, UploadItem } from "../../lib/ipc";
 import type { NoticeTarget } from "../../lib/notice";
 import { MAIN_LANGUAGES, MORE_LANGUAGES, menuLabel } from "../../lib/languages";
 import { formatDuration, formatWhen, sourceAppLabel, whenParts } from "../../lib/format";
-import { claimTitle, heldLine, importProgressText, pendingTitle, queueSource, uploadTitle, waitingLine, waitingSummary } from "../../lib/pending";
+import { claimTitle, heldLine, importProgressText, pendingTitle, queueSource, someoneElsesLine, uploadTitle, waitingLine, waitingSummary } from "../../lib/pending";
 import type { LibraryQueueState } from "../../views/main/LibraryQueue";
 import { Banner, Button, Card, Dialog, Icons, List, ListRow, Progress, Status, TextField } from "../components";
 import { Menu, type MenuItem } from "../components/Menu";
@@ -100,7 +100,7 @@ export function queueCovers(q: LibraryQueueState): { waiting: boolean; failed: b
 export function queueFor(q: LibraryQueueState, projectId: string): LibraryQueueState {
   const mine = (u: UploadItem) => u.clientId === projectId;
   return {
-    ...q, pending: [], held: [], claim: null, failed: q.failed.filter(mine), verifying: q.verifying.filter(mine), importing: q.importing.filter(mine),
+    ...q, pending: [], own: [], held: [], claim: null, failed: q.failed.filter(mine), verifying: q.verifying.filter(mine), importing: q.importing.filter(mine),
     storageFull: q.storageFull.filter(mine), uploads: q.uploads.filter(mine),
   };
 }
@@ -253,11 +253,13 @@ export function QueueV2({ queue: q, reviewRequest, openWaiting = false, parts = 
           </div>
           {shown && (
             <div id="queue-pending-list" className="el-library-top">
-              <div className="el-page__actions">
-                <Button size="sm" variant="primary" disabled={bulkBusy} onClick={() => void q.keepAll()}>{t("Transcribe all")}</Button>
-                <Button size="sm" disabled={bulkBusy} onClick={() => void q.keepAudioAll()}>{CALL_WORDS.save_audio_all}</Button>
-                <Button size="sm" disabled={bulkBusy} onClick={() => void q.discardAll()}>{t("Delete all")}</Button>
-              </div>
+              {q.own.length > 0 && (
+                <div className="el-page__actions">
+                  <Button size="sm" variant="primary" disabled={bulkBusy} onClick={() => void q.keepAll()}>{t("Transcribe all")}</Button>
+                  <Button size="sm" disabled={bulkBusy} onClick={() => void q.keepAudioAll()}>{CALL_WORDS.save_audio_all}</Button>
+                  <Button size="sm" disabled={bulkBusy} onClick={() => void q.discardAll()}>{t("Delete all")}</Button>
+                </div>
+              )}
               {learn && (
                 <div role="group" aria-label={t("Remember the language")}>
                   <Banner icon={Icons.LanguagesIcon}
@@ -272,16 +274,18 @@ export function QueueV2({ queue: q, reviewRequest, openWaiting = false, parts = 
               <List label={t("Waiting recordings")}>
                 {pending.map((item) => {
                   const title = pendingTitle(item);
-                  const line = item.firstLine ?? (item.recovered ? t("Recovered after a problem") : null);
+                  const line = item.firstLine ?? (item.recovered && !item.someoneElses ? t("Recovered after a problem") : null);
+                  const other = item.someoneElses ? someoneElsesLine() : null;
                   const isBusy = bulkBusy || busy === item.id;
                   return (
                     <ListRow key={item.id} title={title} strong leading={avatar(item)} metaLines={metaLines()}
-                      meta={item.restoredDelete ? <>
+                      meta={other || item.restoredDelete ? <>
                         {meta(item, item.startedAt, item.durationMs, item.clientName, line)}
-                        <span className="el-queue-restored" data-testid="restored-delete" dir={lineDir(CALL_WORDS.restored_delete)}>{CALL_WORDS.restored_delete}</span>
+                        {other && <span className="el-queue-other" data-testid="someone-elses" dir={lineDir(other)}>{other}</span>}
+                        {item.restoredDelete && <span className="el-queue-restored" data-testid="restored-delete" dir={lineDir(CALL_WORDS.restored_delete)}>{CALL_WORDS.restored_delete}</span>}
                       </> : meta(item, item.startedAt, item.durationMs, item.clientName, line)}
                       control={<span className="el-page__actions" role="group" aria-label={title} data-testid={`pending-${item.id}`}>
-                        <Menu label={t("More for :title", { title })} items={() => more(item)} button={{ size: "sm", variant: "quiet", icon: Icons.MoreIcon, disabled: isBusy }} />
+                        {!other && <Menu label={t("More for :title", { title })} items={() => more(item)} button={{ size: "sm", variant: "quiet", icon: Icons.MoreIcon, disabled: isBusy }} />}
                         <Button size="sm" disabled={isBusy} onClick={() => void q.discard(item)}>{t("Delete")}</Button>
                         <Button size="sm" disabled={isBusy} onClick={() => void q.keepAudio(item)}>{CALL_WORDS.save_audio_only}</Button>
                         <Button size="sm" disabled={isBusy} onClick={() => void q.keep(item)}>{t("Transcribe")}</Button>

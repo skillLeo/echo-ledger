@@ -1255,7 +1255,7 @@ async fn start_as(app: &AppHandle, prep_id: Option<String>, mode: Option<String>
     // The card comes on now, saying it listens, never waiting for the relay's `ready`: a relay connection that takes its
     // time (a slow network, reconnects) once left the card blank for minutes while the call ran.
     let call = state.capture.info();
-    let caller = call.as_ref().and_then(|i| crate::pending::running_caller_name(state.recording_caller.of(&i.client_ref)));
+    let caller = call.as_ref().and_then(|i| crate::pending::running_caller_name(crate::actions::caller_here(&state, &i.client_ref)));
     let named = card::Named {
         title: prep.as_ref().map(|p| p.title.trim().to_string()).filter(|t| !t.is_empty()).or(caller),
         source_app: call.filter(|_| !practice).map(|i| i.source_app),
@@ -3022,7 +3022,7 @@ pub fn on_recording_started(app: &AppHandle, info: &crate::audio::RecordingInfo)
             if state.assist.session_id().is_some() || state.capture.info().map(|i| i.client_ref) != Some(info.client_ref.clone()) {
                 return;
             }
-            let caller = state.recording_caller.of(&info.client_ref).and_then(|c| c.name);
+            let caller = crate::actions::caller_here(&state, &info.client_ref).and_then(|c| c.name);
             let call = CallStart { mode: info.mode, started_at: info.started_at, source_app: &info.source_app, caller: caller.as_deref() };
             let (decision, offer) = {
                 let armed = state.assist.armed();

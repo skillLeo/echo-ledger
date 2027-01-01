@@ -1299,6 +1299,60 @@ fn our_own_note_of_a_lock_follows_the_key_store() {
 }
 
 #[test]
+fn a_change_the_key_store_refuses_notes_no_lock_that_only_the_file_has() {
+    use crate::lock::{AppLock, LockFile};
+    use crate::net::keychain::{MemoryStore, TokenStore};
+    // It gives the sign-in and refuses every PIN: the one of before 2.4.1 counts from its file.
+    struct NoLock(MemoryStore);
+    impl TokenStore for NoLock {
+        fn load(&self) -> Result<Option<String>, String> {
+            self.0.load()
+        }
+        fn save(&self, token: &str) -> Result<(), String> {
+            self.0.save(token)
+        }
+        fn forget(&self) -> Result<(), String> {
+            self.0.forget()
+        }
+        fn sign_out(&self, ending: Option<crate::sign_outs::Ending>) -> Result<(), String> {
+            self.0.sign_out(ending)
+        }
+        fn sign_outs(&self, change: &mut dyn FnMut(&mut Vec<crate::sign_outs::Ending>)) -> Result<Vec<crate::sign_outs::Ending>, String> {
+            self.0.sign_outs(change)
+        }
+        fn app_lock(&self) -> Result<Option<AppLock>, String> {
+            Ok(None)
+        }
+        fn set_app_lock(&self, _: Option<AppLock>) -> Result<(), String> {
+            Err("busy".into())
+        }
+    }
+    let dir = tempfile::tempdir().unwrap();
+    LockFile { pin_hash: Some(crate::lock::hash_pin("2468")) }.save(&paths::app_lock(dir.path())).unwrap();
+    let mut state = crate::AppState::load(dir.path().to_path_buf(), None);
+    state.token_store = Box::new(NoLock(MemoryStore::default()));
+    signed_in(&state, "7|eld_A");
+    state.update_settings(|s| s.app_lock = true).unwrap();
+    let mut state = next_start(state);
+    for change in ["off", "another PIN"] {
+        assert!(state.lock.is_locked(), "{change}");
+        check_pin(&state, "2468").unwrap();
+        state.lock.prove(std::time::Instant::now());
+        assert!(if change == "off" { switch_app_lock(&state, false) } else { set_pin(&state, "1357") }.is_err(), "{change}");
+        assert!(!paths::app_lock_kept(dir.path()).exists(), "{change}: the key store has none");
+        state = next_start(state);
+        assert!(state.token.lock().unwrap().is_some(), "{change}: nobody is signed out because the key store was busy");
+    }
+    // One the key store has stays noted when it refuses the change.
+    let dir = tempfile::tempdir().unwrap();
+    let mut state = with_a_lock(dir.path());
+    state.token_store = Box::new(NoLock(MemoryStore::default()));
+    state.lock.prove(std::time::Instant::now());
+    assert!(switch_app_lock(&state, false).is_err());
+    assert!(paths::app_lock_kept(dir.path()).exists());
+}
+
+#[test]
 fn a_sign_in_that_came_without_the_lock_is_nobody_s() {
     use crate::net::keychain::TokenStore;
     // A Mac: 2.3.0, 2.3.4 or 2.4.0 signed somebody in while the lock was on. They write their one item anew, without what
@@ -1417,6 +1471,8 @@ fn a_lock_without_its_sign_in_never_gets_into_the_next_one() {
     let adopt = body("async fn adopt_registration(");
     let order = [
         "*state.token.lock().unwrap() = Some(registered.token);",
+        // The last person's list is empty before the window hears that the lock is open.
+        "if !same_person && let Ok(mut library) = state.library.try_lock() {\n        *library = LibraryCache::default();\n    }\n",
         "    let lock_ended = end_app_lock(app);\n    drop(one_at_a_time);",
         "    if lock_ended {\n        let _ = app.emit(\"app:toast\", crate::words::tr(LOCK_ENDED));",
     ];
@@ -1706,7 +1762,8 @@ fn another_person_who_signs_in_finds_nothing_of_the_last_one() {
     let asked = at("let same_person = crate::owner::same_person(state.owner().as_ref(), &incoming);");
     let memory = at("    if !same_person {\n        crate::dictation::cancel(app);\n");
     assert!(asked < lock && at("roll_back_keychain(&state, previous, settings_back, &signing_in);") < memory && memory < at("refresh_library_inner(app)"), "{adopt}");
-    assert!(memory < at("*library = LibraryCache::default();") && at("*library = LibraryCache::default();") < at("remove_file(paths::library(&state.data_dir))"), "a refresh that was on its way has written by then");
+    let list = memory + adopt[memory..].find("*library = LibraryCache::default();").expect("their list again");
+    assert!(list < at("remove_file(paths::library(&state.data_dir))"), "a refresh that was on its way has written by then");
     assert!(at("remove_file(paths::library(&state.data_dir))") < at("crate::taskbar::recent_now(app);"), "Windows' own list of them too");
     // The same person who signs in again goes on dictating, into their own list.
     assert!(adopt.contains("    } else {\n        // Their own dictation goes on through it, and its text into their list.\n        state.dictation_sign_in.store("), "{adopt}");

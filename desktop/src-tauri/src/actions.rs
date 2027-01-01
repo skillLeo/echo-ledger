@@ -1411,6 +1411,16 @@ pub async fn call_choice_now(app: &AppHandle, choice: CallChoice) -> AppResult<(
     Ok(())
 }
 
+/// Who the running recording is with, for the sign-in here: nobody of a call that somebody else began before it. Whatever shows
+/// or sends the caller asks here; the rules after a call ([`default_choice`]) are the recording's own, whoever is here.
+pub fn caller_here(state: &crate::AppState, client_ref: &str) -> Option<crate::net::models::CallerDto> {
+    let caller = state.recording_caller.of(client_ref)?;
+    let started = state.recording_sign_ins.of(client_ref);
+    // Nearly always the sign-in it began in is still here, and nothing more is read (the pill asks every second).
+    let same = started.as_ref().is_none_or(|s| s.number == state.sign_in_number());
+    (same || crate::owner::may_read(recording_owner_locked(state, started.as_ref()).as_ref(), crate::notifications::signed_in(state).as_ref())).then_some(caller)
+}
+
 /// Which of the pill's two choices happens to the running recording `info` when none is made: the account's rules while
 /// they apply, else this computer's "After a call" (`after_call::by_default`).
 pub fn default_choice(state: &crate::AppState, info: &crate::audio::RecordingInfo) -> Option<CallChoice> {
@@ -2381,10 +2391,7 @@ pub fn after_call_state(app: &AppHandle) -> AfterCallState {
     let reader = crate::notifications::signed_in(&state);
     let waiting = DecisionFiles::in_dir(&state.data_dir).load().read_by(reader.as_ref());
     let uploads = UploadQueue::load(&paths::uploads(&state.data_dir));
-    let read = |call: CallDone| {
-        let owner = waiting.find(&call.id).map(|d| d.owner.as_ref()).or_else(|| uploads.items.iter().find(|u| u.id() == call.id).map(|u| u.owner.as_ref()));
-        if owner.is_some_and(|owner| crate::owner::may_read(owner, reader.as_ref())) { call } else { call.without_words() }
-    };
+    let read = |call: CallDone| call.read_by(&waiting, &uploads, reader.as_ref());
     let (held, done): (Vec<CallDone>, Option<CallDone>) = (held.into_iter().map(read).collect(), done.map(read));
     let group = group.map(|(calls, left)| (calls.into_iter().map(read).collect::<Vec<_>>(), left));
     let ask = card.and_then(|id| waiting.find(&id).filter(|d| d.counting() && d.chosen().is_none()).map(|d| d.item_with_screens(&screens)));
@@ -2591,7 +2598,9 @@ pub fn pending_rename(app: &AppHandle, id: &str, title: &str) -> AppResult<pendi
     let state = app.state::<crate::AppState>();
     let updated = {
         let _guard = state.queue_lock.lock().unwrap_or_else(|p| p.into_inner());
-        DecisionFiles::in_dir(&state.data_dir).rename(id, title)?
+        let files = DecisionFiles::in_dir(&state.data_dir);
+        files.may_change(id, crate::notifications::signed_in(&state).as_ref())?;
+        files.rename(id, title)?
     };
     emit_pending(app);
     refresh_after_call(app);
@@ -2764,7 +2773,9 @@ pub fn pending_set_language(app: &AppHandle, id: &str, language: Option<String>)
     let language = crate::settings::language_or_none(language.as_deref());
     let updated = {
         let _guard = state.queue_lock.lock().unwrap_or_else(|p| p.into_inner());
-        DecisionFiles::in_dir(&state.data_dir).set_language(id, language)?
+        let files = DecisionFiles::in_dir(&state.data_dir);
+        files.may_change(id, crate::notifications::signed_in(&state).as_ref())?;
+        files.set_language(id, language)?
     };
     emit_pending(app);
     refresh_after_call(app);
@@ -2844,9 +2855,8 @@ fn mark_language(marks: &mut Option<(String, Vec<crate::net::models::LanguageMar
 
 pub async fn pending_assign_client(app: &AppHandle, id: &str, client_id: Option<String>) -> AppResult<pending::PendingItem> {
     let state = app.state::<crate::AppState>();
-    if DecisionFiles::in_dir(&state.data_dir).load().find(id).is_none() {
-        return Err(AppError::msg(pending::NOT_WAITING));
-    }
+    let files = DecisionFiles::in_dir(&state.data_dir);
+    files.may_change(id, crate::notifications::signed_in(&state).as_ref())?;
     let client_name = match (&client_id, state.api()) {
         (Some(wanted), Ok(api)) => api.clients().await.ok().and_then(|list| {
             list["data"].as_array()?.iter().find(|c| c["id"].as_str() == Some(wanted.as_str()))?["name"].as_str().map(str::to_string)
@@ -2855,7 +2865,9 @@ pub async fn pending_assign_client(app: &AppHandle, id: &str, client_id: Option<
     };
     let updated = {
         let _guard = state.queue_lock.lock().unwrap_or_else(|p| p.into_inner());
-        DecisionFiles::in_dir(&state.data_dir).assign_client(id, client_id, client_name)?
+        // Somebody else may have signed in while the name was asked for.
+        files.may_change(id, crate::notifications::signed_in(&state).as_ref())?;
+        files.assign_client(id, client_id, client_name)?
     };
     crate::madad::filing::by_hand(updated.dir());
     emit_pending(app);
@@ -3765,6 +3777,8 @@ struct Round {
     ends: Vec<crate::net::uploader::CallEnd>,
     uploads: UploadQueue,
     waiting: std::collections::HashSet<String>,
+    /// Whether a call waits or was skipped here whose words the sign-in here may not read.
+    unread: bool,
 }
 
 /// Why a round sends nothing (never shown: the round ends quietly).
@@ -3786,14 +3800,12 @@ fn read_round(state: &crate::AppState) -> Round {
         eprintln!("[echoledger] taking back the work set aside: {e}");
     }
     let uploads = UploadQueue::load(&paths::uploads(data_dir));
+    let skipped = SkippedFiles::in_dir(data_dir).load().items.into_iter().map(|c| c.decision);
+    let undecided: Vec<PendingDecision> = DecisionFiles::in_dir(data_dir).load().items.into_iter().chain(skipped).collect();
+    let here = signed.as_ref().ok().and_then(|(_, sign_in)| sign_in.owner.as_ref());
+    let unread = undecided.iter().any(|d| !crate::owner::may_read(d.owner.as_ref(), here));
     // Every recording still deciding, queued or skipped keeps its screens.
-    let waiting = uploads
-        .items
-        .iter()
-        .map(PendingUpload::id)
-        .chain(DecisionFiles::in_dir(data_dir).load().items.into_iter().map(|d| d.id))
-        .chain(SkippedFiles::in_dir(data_dir).load().items.into_iter().map(|c| c.decision.id))
-        .collect();
+    let waiting = uploads.items.iter().map(PendingUpload::id).chain(undecided.into_iter().map(|d| d.id)).collect();
     Round {
         signed,
         checked,
@@ -3809,6 +3821,7 @@ fn read_round(state: &crate::AppState) -> Round {
         ends: EndQueue::load(&paths::ends(data_dir)).items,
         uploads,
         waiting,
+        unread,
     }
 }
 
@@ -3817,7 +3830,7 @@ async fn run_upload_cycle(app: &AppHandle) {
     let data_dir = state.data_dir.clone();
     // Recordings kept here for full storage go again once the last word on the storage has room (no request here).
     crate::storage::release_held(app);
-    let Round { signed, checked, read_for, mut usage, mut discards, mut ends, mut uploads, waiting } = read_round(&state);
+    let Round { signed, checked, read_for, mut usage, mut discards, mut ends, mut uploads, waiting, unread } = read_round(&state);
     crate::screens::sweep(app, waiting);
     // The lines of calls that are over wait for their recordings (madad); some go without being sent.
     let last_records = crate::madad::last_records::here(&data_dir);
@@ -3833,7 +3846,7 @@ async fn run_upload_cycle(app: &AppHandle) {
     // The account signed in here is not known yet (an install from before v1.5, or one the sign-in could not read):
     // asked for before anything that may be another account's waits for good.
     let unknown = current.as_ref().is_none_or(|c| c.email.is_none()) && !checked;
-    let others_waiting = uploads.held(current.as_ref()) > 0;
+    let others_waiting = unread || uploads.held(current.as_ref()) > 0;
     let known_v1 = state.server_config.lock().unwrap_or_else(|p| p.into_inner()).as_ref().is_some_and(|c| !c.is_v1_1());
     let usage_to_send = !usage.is_empty() && !known_v1;
     let lines_to_send = |current: Option<&crate::owner::Owner>| crate::madad::is_on() && last_records.is_due(current, Instant::now());
@@ -6263,6 +6276,92 @@ mod upload_round_tests {
         let open = body(code(), "pub(crate) async fn ensure_server_session(");
         let orphan = &open[at(open, "Attach::Orphan => {")..];
         assert!(orphan.contains("delete_sessions(&state, Some(&now), &[id])?;") && !orphan.contains("recording_sign_ins"), "{orphan}");
+    }
+
+    #[test]
+    fn a_call_that_somebody_else_began_names_nobody_in_the_next_sign_in() {
+        use crate::net::models::CallerDto;
+        use crate::owner::Owner;
+        let server = "https://ledger.example.test";
+        let (ayesha, sara) = (Owner::new(server, Some("ayesha@example.test")), Owner::new(server, Some("sara@example.test")));
+        let data = tempfile::tempdir().unwrap();
+        let state = signed_in(data.path(), &ayesha, Some("AYESHA-TOKEN"));
+        let bilal = CallerDto { name: Some("Bilal".into()), number: Some("+92 300 0000000".into()), source: None };
+        super::bind_recording(&state, "rec-ayesha");
+        state.recording_caller.set("rec-ayesha", bilal.clone());
+        let named = || super::caller_here(&state, "rec-ayesha");
+        assert_eq!(named(), Some(bilal.clone()), "her own call");
+        // She signs out while it runs, then Sara signs in, then Ayesha again.
+        {
+            let _guard = state.queue_lock.lock().unwrap();
+            state.end_sign_in(Some(ayesha.clone()));
+            *state.token.lock().unwrap() = None;
+        }
+        assert_eq!(named(), None, "nobody is signed in");
+        sign_in_as(&state, &ayesha, &sara, "SARA-TOKEN");
+        assert_eq!(named(), None, "Sara sees a call, not with whom");
+        sign_in_as(&state, &sara, &ayesha, "AYESHA-TOKEN");
+        assert_eq!(named(), Some(bilal.clone()), "hers again");
+        // Nobody signed in or out since it began, whoever that was.
+        let out = tempfile::tempdir().unwrap();
+        let state = signed_in(out.path(), &ayesha, None);
+        super::bind_recording(&state, "rec-signed-out");
+        state.recording_caller.set("rec-signed-out", bilal.clone());
+        assert_eq!(super::caller_here(&state, "rec-signed-out"), Some(bilal));
+        // Whoever shows or sends a caller asks there. The rules after a call are the recording's own.
+        for (file, code) in [("commands.rs", include_str!("commands.rs")), ("madad/mod.rs", include_str!("madad/mod.rs")), ("madad/after.rs", include_str!("madad/after.rs")), ("assist/live.rs", include_str!("assist/live.rs"))] {
+            assert!(code.contains("crate::actions::caller_here(&state, ") && !code.contains("recording_caller.of("), "{file}");
+        }
+        let own = code().split("\n#[cfg(test)]\nmod ").next().unwrap();
+        assert_eq!(own.matches("recording_caller.of(").count(), 2, "here and in the rules after a call");
+        assert!(body(own, "pub fn default_choice(").contains("recording_caller.of("));
+    }
+
+    #[test]
+    fn a_title_a_project_or_a_language_is_changed_only_of_ones_own_recording() {
+        // Looked at under the same lock as the change, so nobody signs in between; the project's name is asked for first,
+        // and only for somebody who may change it.
+        for (command, steps) in [
+            ("pub fn pending_rename(", &["queue_lock.lock()", "files.may_change(id, crate::notifications::signed_in(&state).as_ref())?;", "files.rename(id, title)?"][..]),
+            ("pub fn pending_set_language(", &["queue_lock.lock()", "files.may_change(id, crate::notifications::signed_in(&state).as_ref())?;", "files.set_language(id, language)?"]),
+            ("pub async fn pending_assign_client(", &["files.may_change(id, crate::notifications::signed_in(&state).as_ref())?;\n    let client_name", "api.clients().await", "queue_lock.lock()", "files.may_change(id, crate::notifications::signed_in(&state).as_ref())?;\n        files.assign_client(", ]),
+        ] {
+            let text = body(code(), command);
+            assert!(steps.iter().map(|step| at(text, step)).is_sorted(), "{text}");
+        }
+    }
+
+    #[test]
+    fn who_is_here_is_asked_for_while_a_call_s_words_are_left_out() {
+        use crate::net::sync::paths;
+        use crate::owner::Owner;
+        use crate::pending::{PendingDecision, PendingStore};
+        use crate::skipped::{SkipReason, SkippedCall, SkippedStore};
+        let server = "https://ledger.example.test";
+        let (ayesha, unread) = (Owner::new(server, Some("ayesha@example.test")), Owner::new(server, None));
+        let call = |dir: &std::path::Path, owner: Option<&Owner>| {
+            let (folder, now) = (dir.join("call"), chrono::Utc::now());
+            let mut call = PendingDecision::recovered(folder.clone(), folder.join("recording.flac"), folder.join("mic.wav"), folder.join("system.wav"), 3_000, now, now, now);
+            call.owner = owner.cloned();
+            call
+        };
+        for (here, owner, left_out) in [(&unread, Some(&ayesha), true), (&unread, None, false), (&ayesha, Some(&ayesha), false), (&ayesha, None, false)] {
+            for skipped in [false, true] {
+                let data = tempfile::tempdir().unwrap();
+                let state = signed_in(data.path(), here, Some("TOKEN"));
+                let call = call(data.path(), owner);
+                if skipped {
+                    SkippedStore { items: vec![SkippedCall { decision: call, reason: SkipReason::TooShort, skipped_at: chrono::Utc::now() }] }.save(&paths::skipped(data.path())).unwrap();
+                } else {
+                    PendingStore { items: vec![call] }.save(&paths::pending(data.path())).unwrap();
+                }
+                let round = super::read_round(&state);
+                assert_eq!((round.unread, round.waiting.len()), (left_out, 1), "{here:?} {owner:?} {skipped}");
+            }
+        }
+        // With nothing at all to send: the round goes on to ask, as it does for an upload of somebody else.
+        let cycle = body(code(), "async fn run_upload_cycle(");
+        assert!(at(cycle, "let others_waiting = unread || uploads.held(current.as_ref()) > 0;") < at(cycle, "&& !(unknown && others_waiting) {\n        return;"), "{cycle}");
     }
 
     #[test]

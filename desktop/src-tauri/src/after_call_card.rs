@@ -1553,6 +1553,7 @@ mod tests {
             screens: 0,
             restored_delete: false,
             recovered: false,
+            someone_elses: false,
         };
         AfterCallState { ask: Some(item), ..Default::default() }
     }

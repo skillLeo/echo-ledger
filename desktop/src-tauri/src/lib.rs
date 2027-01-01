@@ -558,12 +558,13 @@ impl AppState {
     /// In the key store first: what it does not take is not changed.
     pub fn set_app_lock(&self, lock: Option<lock::AppLock>) -> Result<(), String> {
         let on = lock.as_ref().is_some_and(|lock| lock.on);
+        let noted = paths::app_lock_kept(&self.data_dir).exists();
         if !on {
             self.note_lock(false);
         }
         let kept = self.token_store.set_app_lock(lock.clone());
-        // Refused: the one before is still there.
-        self.note_lock(if kept.is_ok() { on } else { self.lock.known().flatten().is_some_and(|lock| lock.on) });
+        // Refused: noted as before. The key store has what it had, perhaps nothing (`take_in`: a PIN that stays in its file).
+        self.note_lock(if kept.is_ok() { on } else { noted });
         kept?;
         self.lock.know(lock);
         Ok(())

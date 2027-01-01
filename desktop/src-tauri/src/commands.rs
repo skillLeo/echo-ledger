@@ -396,7 +396,11 @@ async fn adopt_registration(app: &AppHandle, api: &ApiClient, registered: crate:
     // account.json names this sign-in now, and its token replaced any a sign-in before it kept: their marks go.
     forget_sign_in_mark(&state.data_dir, &signing_in, true);
     state.cut_short_replaced();
-    // No PIN of before opens this sign-in, whoever set it there: also who signs in over their own sign-in sets one again.
+    // No PIN of before opens this sign-in, whoever set it there: also who signs in over their own sign-in sets one again. The list
+    // behind it is empty by then (nothing waits here; one that is read just now goes below).
+    if !same_person && let Ok(mut library) = state.library.try_lock() {
+        *library = LibraryCache::default();
+    }
     let lock_ended = end_app_lock(app);
     drop(one_at_a_time);
     crate::sign_outs::replaced(&state, ends);
@@ -2189,7 +2193,7 @@ pub fn recording_state_now(app: &AppHandle) -> RecordingState {
         screens_auto: info.as_ref().is_none_or(|i| crate::screens::automatic_for(&state.settings().screen_auto_off, &i.source_app)),
         missing: if info.is_some() { state.recording_missing.lock().unwrap_or_else(|p| p.into_inner()).clone() } else { Vec::new() },
         device_note: if info.is_some() { state.device_status.lock().unwrap_or_else(|p| p.into_inner()).note(std::time::Instant::now()) } else { None },
-        caller_name: info.as_ref().and_then(|i| crate::pending::running_caller_name(state.recording_caller.of(&i.client_ref))),
+        caller_name: info.as_ref().and_then(|i| crate::pending::running_caller_name(crate::actions::caller_here(&state, &i.client_ref))),
         call_choice: info.as_ref().and_then(|i| crate::actions::call_choice_of(&state, &i.client_ref)),
         start_banner: info.as_ref().is_some_and(|i| crate::actions::start_banner_shows(&state, &i.client_ref)),
         consent_reminder: consent_reminder(info.as_ref().map(|i| i.mode), state.settings().recording_reminder),

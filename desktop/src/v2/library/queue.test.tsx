@@ -5,7 +5,7 @@
 // for another account) is in the sidebar's Needs you, and what is on its way (imports, uploads being checked) in the
 // other views.
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { PendingItem, UploadItem } from "../../lib/ipc";
 import { callsOf, emitEvent, fail, flushAsync, resetTauriMock, respond, respondWith } from "../../test/tauri";
 import { makeItem, makePendingItem, makeTranscript, makeUploadItem } from "../../test/fixtures";
@@ -137,6 +137,46 @@ describe("waiting recordings at the top of the v2 Library", () => {
     expect(within(rowOf("Came back")).getByTestId("restored-delete")).toHaveTextContent("Deleted just before EchoLedger closed. Choose again.");
     expect(within(rowOf("Plain")).queryByTestId("restored-delete")).toBeNull();
     for (const name of ["Transcribe", "Save audio only", "Delete"]) expect(within(rowOf("Came back")).getByRole("button", { name })).toBeInTheDocument();
+  });
+
+  it("a recording of another account says only that, and can be kept or deleted: no name, project or language of it", async () => {
+    // As the core sends it: its words are left out.
+    const theirs = (id: string) => makePendingItem(id, { title: null, callerName: null, clientId: null, clientName: null, firstLine: null, recovered: true, sourceApp: "whatsapp", someoneElses: true });
+    await show([makePendingItem("p1", { title: "Board call" }), theirs("p2"), makePendingItem("p3", { title: "Budget" })]);
+    expect(screen.getByTestId("waiting-line")).toHaveTextContent("3 calls waiting");
+    fireEvent.click(review());
+    const row = rowOf("WhatsApp call");
+    expect(within(row).getByTestId("someone-elses")).toHaveTextContent("This recording was made with another account. You can keep it or delete it.");
+    expect(row).not.toHaveTextContent("Recovered after a problem");
+    expect(within(row).queryByRole("button", { name: /^More for / })).toBeNull();
+    expect(screen.getAllByTestId("someone-elses")).toHaveLength(1);
+    expect(within(rowOf("Board call")).getByRole("button", { name: "More for Board call" })).toBeInTheDocument();
+    for (const name of ["Transcribe", "Save audio only", "Delete"]) expect(within(row).getByRole("button", { name })).toBeEnabled();
+    // The buttons for all of them leave it out, and count without it.
+    const confirm = answerConfirm().mockReturnValue(true);
+    respond("pending_delete", 2);
+    fireEvent.click(screen.getByRole("button", { name: "Delete all" }));
+    await act(flushAsync);
+    expect(confirm).toHaveBeenCalledWith("Delete all 2 recordings? You can undo it for a few seconds.");
+    expect(callsOf("pending_delete")).toEqual([{ ids: ["p1", "p3"] }]);
+    // It alone is left: there is nothing for them to do, and its own buttons work.
+    for (const name of ["Transcribe all", "Save all as audio only", "Delete all"]) expect(screen.queryByRole("button", { name })).toBeNull();
+    fireEvent.click(within(rowOf("WhatsApp call")).getByRole("button", { name: "Transcribe" }));
+    await act(flushAsync);
+    expect(callsOf("pending_keep")).toEqual([{ id: "p2" }]);
+  });
+
+  it("Transcribe all and Save all as audio only leave a recording of another account where it is", async () => {
+    for (const [button, command] of [["Transcribe all", "pending_keep"], ["Save all as audio only", "pending_keep_audio"]]) {
+      resetTauriMock();
+      await show([makePendingItem("p1", { title: "Board call" }), makePendingItem("p2", { title: null, firstLine: null, sourceApp: "whatsapp", someoneElses: true })]);
+      fireEvent.click(review());
+      fireEvent.click(screen.getByRole("button", { name: button }));
+      await act(flushAsync);
+      expect(callsOf(command)).toEqual([{ id: "p1" }]);
+      expect(rowOf("WhatsApp call")).toBeInTheDocument();
+      cleanup();
+    }
   });
 
   it("a recording recovered after a problem says so on its row in the page's own words, English or Urdu", async () => {

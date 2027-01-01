@@ -2096,6 +2096,8 @@ export interface PendingItem {
   restoredDelete?: boolean;
   /** Recovered after a restart or a problem: its row says so (it has no first line yet). */
   recovered?: boolean;
+  /** Made with another account: the core left its words out, and it can be kept or deleted, nothing else. */
+  someoneElses?: boolean;
 }
 
 /** A kept recording in the upload queue. */
