@@ -2,7 +2,7 @@
 // 128, 143, 145-147, DT-LIB-066, 073): Share (classic's dialog: links, people, sending), the project link, the
 // automatic title chip, the engine and script lines, bookmarks, the keys hint, Details, and the row's labels and
 // Recovered chip.
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -22,6 +22,8 @@ const ITEM: LibraryItem = makeItem("s1", {
 
 describe("the recording page's details", () => {
   beforeEach(() => {
+    // The year of its recording: a row says another year's with it.
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date(2026, 10, 18, 12) });
     resetTauriMock();
     respond("library_list", [ITEM]);
     respond("library_refresh", [ITEM]);
@@ -31,6 +33,8 @@ describe("the recording page's details", () => {
     respond("shares_of", { data: [] });
     Object.assign(HTMLMediaElement.prototype, { play: vi.fn(() => Promise.resolve()), pause: vi.fn() });
   });
+
+  afterEach(() => void vi.useRealTimers());
 
   it("the row: its labels and the Recovered chip", async () => {
     render(<LibraryV2 />);

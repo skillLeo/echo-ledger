@@ -55,6 +55,7 @@ import com.echoledger.mobile.ui.v2.library.V2RecordingContent
 import com.echoledger.mobile.ui.v2.theme.EchoLanguage
 import com.echoledger.mobile.ui.v2.theme.EchoV2
 import com.echoledger.mobile.ui.v2.theme.EchoV2Theme
+import com.echoledger.mobile.util.FixedClockRule
 import com.github.takahirom.roborazzi.captureScreenRoboImage
 import java.io.File
 import org.junit.Assert.assertEquals
@@ -78,6 +79,10 @@ import org.robolectric.annotation.GraphicsMode
 class RecordingPageShotsTest {
     @get:Rule
     val compose = createAndroidComposeRule<ComponentActivity>()
+
+    /** A day in the recording's year: another year's is said with its year, and the top of the page gets higher. */
+    @get:Rule
+    val clock = FixedClockRule()
 
     private val out = File(File(System.getProperty("screenshots.dir") ?: "build/screenshots"), "phone/recording-page")
     private val record = System.getProperty("roborazzi.test.record") == "true"
