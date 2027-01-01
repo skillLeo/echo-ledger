@@ -1074,7 +1074,8 @@ which task and on what terms is in the Privacy Policy.
   can unlock it too. The window locks after the time you choose. Recording carries on while it is locked. Turning the
   lock off or changing the PIN asks for your PIN first. Signing out turns the lock off: set a PIN again after you sign in.
 - **Phone:** **Settings → Privacy & security → App lock**. It uses your fingerprint, face or phone PIN, so your
-  phone needs a screen lock first. **Hide content in Recents and screenshots** keeps your recordings private.
+  phone needs a screen lock first. To keep EchoLedger's own screens out of screenshots and Recents too, turn on
+  **Settings → Privacy & security → Privacy & data → Block screenshots of EchoLedger**.
 - **Web console:** open **Security** to add a passkey, turn on two-step sign-in and see who signed in. Adding a
   passkey, linking or unlinking Google, turning on two-step sign-in or choosing a first password first asks
   **Confirm it's you**: your password, or a code from your authenticator app when

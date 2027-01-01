@@ -267,7 +267,7 @@ export / import settings · capture test, test the other side, copy diagnostics.
 |---|---|---|---|---|
 | ☐ | 96 | In **Settings → Privacy & security**, turn on **App lock** and cancel the prompt. | The switch stays off. | V-A1 |
 | ☐ | 97 | Turn it on again and unlock. Turn it off and cancel the prompt. Choose "Immediately", leave the app and come back. | The switch stays on. The app asks to unlock before anything shows. | V-A1, V-A2 |
-| ☐ | 98 | Turn on **Hide content in Recents and screenshots**, open the app switcher. | The thumbnail is blank and screenshots are blocked. | V-A5 |
+| ☐ | 98 | In **Settings → Privacy & security → Privacy & data**, turn on **Block screenshots of EchoLedger**, open the app switcher. | The thumbnail is blank and screenshots are blocked. | V-A5 |
 | ☐ | 99 | Search "quiet" in **Settings**. | The setting is found and its group opens scrolled to it. | S-2 |
 | ☐ | 100 | In **About**, export the settings, change a few, then import the file. | "Settings imported" and the changes are back. The file holds no server address, token, lock or consent. | S-3 |
 | ☐ | 101 | Add the home-screen widget at 2×1, 2×2 and 4×2. | Each size shows its content. With the app lock on it shows no titles or text. | §17 V-A4, V-A7 |
