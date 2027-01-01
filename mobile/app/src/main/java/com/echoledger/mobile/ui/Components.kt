@@ -177,13 +177,13 @@ fun formatDuration(ms: Long?): String {
 }
 
 /**
- * "Oct 24 · 9:32 AM" in the viewer's own time zone. The server sends UTC offsets; `toLocalDateTime()` would keep the
- * UTC wall clock, so the instant is converted to [zone] first.
+ * "Oct 24 · 9:32 AM" in the viewer's own time zone, of another year "Oct 24 2026 · 9:32 AM". The server sends UTC offsets;
+ * `toLocalDateTime()` would keep the UTC wall clock, so the instant is converted to [zone] first.
  */
 fun formatWhen(iso: String?, zone: java.time.ZoneId = AppClock.zone(), locale: java.util.Locale = java.util.Locale.getDefault()): String =
     runCatching {
-        java.time.OffsetDateTime.parse(iso).atZoneSameInstant(zone)
-            .format(java.time.format.DateTimeFormatter.ofPattern("MMM d · h:mm a", locale))
+        val at = java.time.OffsetDateTime.parse(iso).atZoneSameInstant(zone)
+        at.format(java.time.format.DateTimeFormatter.ofPattern(AppClock.withYear("MMM d", at) + " · h:mm a", locale))
     }.getOrDefault("")
 
 /** A quiet warning row with one action: offline, or a part of the screen that did not load (C6). */

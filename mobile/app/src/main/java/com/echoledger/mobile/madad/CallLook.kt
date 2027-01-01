@@ -57,7 +57,7 @@ internal class CallLanguage(val code: String, val texts: CallTexts) {
 
     fun value(value: CallValue): String? = texts.values.of(value, code)
 
-    fun day(date: String): String? = texts.values.day(date, code)
+    fun day(date: String): String? = texts.values.dayNow(date, code)
 }
 
 internal val LocalCallColors = staticCompositionLocalOf { CallColors.Dark }

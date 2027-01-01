@@ -94,6 +94,9 @@ object PlanFormat {
     private fun format(d: LocalDate, pattern: DateTimeFormatter, locale: Locale): String =
         d.format(if (locale.language == "en") pattern else pattern.withLocale(locale).withDecimalStyle(DecimalStyle.STANDARD))
 
+    private fun inRow(d: LocalDate, today: LocalDate, locale: Locale): String =
+        format(d, if (d.year == today.year) day else dayYear, locale)
+
     /** A row's date: "9 Dec" this year, else "9 Dec 2026"; in [locale]'s month names (a v2 screen passes its own). */
     fun shortDate(
         iso: String?,
@@ -102,7 +105,7 @@ object PlanFormat {
         locale: Locale = Locale.ENGLISH
     ): String? {
         val d = calendarDay(iso, zone) ?: return null
-        return format(d, if (d.year == today.year) day else dayYear, locale)
+        return inRow(d, today, locale)
     }
 
     /** A row's date with the year always: "9 Dec 2026"; in [locale]'s month names. */
@@ -131,9 +134,9 @@ object PlanFormat {
         return java.time.temporal.ChronoUnit.DAYS.between(today, d)
     }
 
-    /** The 1st of next month, the day minutes reset when the server does not say (Asia/Karachi). */
+    /** The 1st of next month as a row says it, the day minutes reset when the server does not say (Asia/Karachi). */
     fun nextReset(today: LocalDate = LocalDate.now(ZoneId.of("Asia/Karachi")), locale: Locale = Locale.ENGLISH): String =
-        format(today.withDayOfMonth(1).plusMonths(1), day, locale)
+        inRow(today.withDayOfMonth(1).plusMonths(1), today, locale)
 
     /** An IBAN in groups of four: "PK36 SCBL 0000 0011 2345 6702". */
     fun groupIban(iban: String): String = iban.replace(" ", "").chunked(4).joinToString(" ")

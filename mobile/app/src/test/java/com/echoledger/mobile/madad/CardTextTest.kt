@@ -1,6 +1,10 @@
 package com.echoledger.mobile.madad
 
+import com.echoledger.mobile.util.AppClock
+import com.echoledger.mobile.util.FixedClockRule
 import java.io.File
+import java.time.Instant
+import java.time.ZoneOffset
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.jsonObject
 import org.junit.Assert.assertEquals
@@ -8,10 +12,17 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
 
-/** What the cards say, on the samples the computer reads too (docs/madad-samples/cards) and on the saved story. */
+/**
+ * What the cards say, on the samples the computer reads too (docs/madad-samples/cards) and on the saved story: read on 18
+ * December 2026, as in the story.
+ */
 class CardTextTest {
+    @get:Rule
+    val clock = FixedClockRule(Instant.parse("2026-12-18T09:00:00Z"))
+
     private val languages = listOf("en", "ar", "ur")
 
     private fun card(name: String): CallCard {
@@ -38,11 +49,11 @@ class CardTextTest {
         assertEquals(listOf("This changed in the same call", "Before | 50%", "Now | 30%"), said("2-changed-in-call"))
         assertEquals(listOf("This was never agreed", "Mobile app | 150 SAR per hour"), said("3-extra-work"))
         assertEquals(
-            listOf("That day is a day off", "day off | Monday 22 February | Founding Day", "good | Tuesday 23 February"),
+            listOf("That day is a day off", "day off | Monday 22 February 2027 | Founding Day", "good | Tuesday 23 February 2027"),
             said("4-day-off")
         )
         assertEquals(
-            listOf("That day may be a day off", "Eid al-Fitr | Wednesday 10 March", "good | Monday 8 March"),
+            listOf("That day may be a day off", "Eid al-Fitr | Wednesday 10 March 2027", "good | Monday 8 March 2027"),
             said("4-day-off-expected")
         )
         assertEquals(
@@ -60,6 +71,41 @@ class CardTextTest {
             said("8-other-words-clock")
         )
         assertEquals(listOf("Agreed. Both said yes"), said("9-both-yes"))
+    }
+
+    /** In January the promise of last December is another one than one of this December; what is near then has no year. */
+    @Test
+    fun `a day of another year has its year on a card`() {
+        AppClock.fix(Instant.parse("2027-01-04T09:00:00Z"), ZoneOffset.UTC)
+        assertEquals(
+            listOf("A promise is still open", "The new photos | Sunday 20 December 2026", "Now | Monday 28 December 2026"),
+            said("5-promise")
+        )
+        assertEquals(listOf("الأحد 20 ديسمبر 2026", "الإثنين 28 ديسمبر 2026"), text("5-promise", "ar")!!.boxes.map { it.text.plain() })
+        assertEquals(listOf("اتوار 20 دسمبر 2026", "پیر 28 دسمبر 2026"), text("5-promise", "ur")!!.boxes.map { it.text.plain() })
+        assertEquals(
+            listOf("That day is a day off", "day off | Monday 22 February | Founding Day", "good | Tuesday 23 February"),
+            said("4-day-off")
+        )
+    }
+
+    /** The two clocks over New Year: the day that is not in this year has its year, the other one has none. */
+    @Test
+    fun `two clocks over New Year say which day is in another year`() {
+        AppClock.fix(Instant.parse("2027-01-01T05:00:00Z"), ZoneOffset.UTC)
+        val mine = """{"city":"Riyadh","time":"01:30","date":"2027-01-01"}"""
+        val theirs = """{"city":"New York","time":"17:30","date":"2026-12-31"}"""
+        val vars = CallJson.parseToJsonElement("""{"said":"tonight","clock":{"me":$mine,"them":$theirs}}""").jsonObject
+        val text = cardText(card("8-other-words-clock").copy(vars = vars), SavedCall.words("en"), "James", about = null, hidden = true)!!
+        assertEquals(listOf("Friday 1 January", "Thursday 31 December 2026"), text.boxes.drop(1).map { it.under?.plain() })
+    }
+
+    /** A deal that is a day itself: one year apart they are two deals. */
+    @Test
+    fun `a day that was agreed has its own year`() {
+        val words = SavedCall.words("en")
+        fun on(year: Int) = words.value(CallValue("date", CallJson.parseToJsonElement("""{"day":14,"month":1,"year":$year}""")))
+        assertEquals(listOf("14 January 2027", "14 January 2028"), listOf(on(2027), on(2028)))
     }
 
     @Test

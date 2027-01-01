@@ -116,7 +116,9 @@ class ProfileMeterTest {
         assertEquals("Resets 1 Jan 2027", ProfileMeters.resetsLine(en, m, zone, today))
         assertEquals(true, ProfileMeters.resetsLine(ur, m, zone, today)!!.contains("کو دوبارہ شروع"))
         // Without the server's day: the first of next month.
-        assertEquals("Resets 1 Jan", ProfileMeters.resetsLine(en, meter(plan("free", LimitDto(120, 68))), zone, today))
+        val unsaid = meter(plan("free", LimitDto(120, 68)))
+        assertEquals("Resets 1 Jan 2027", ProfileMeters.resetsLine(en, unsaid, zone, today))
+        assertEquals("in January it is of this year", "Resets 1 Feb", ProfileMeters.resetsLine(en, unsaid, zone, LocalDate.of(2027, 1, 1)))
     }
 
     @Test
