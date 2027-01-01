@@ -150,7 +150,8 @@ describe("the Overview and who you are", () => {
     await setup({ e: sampleEntitlements("free"), account: { ...ACCOUNT, deletes_at: "2026-12-09T10:00:00Z" } });
     const row = await screen.findByTestId("state-row");
     expect(row).toHaveAttribute("data-state", "deleting");
-    expect(row).toHaveTextContent("Your account will be deleted on 9 Dec.");
+    // A day of another year says the year too.
+    expect(row).toHaveTextContent(`Your account will be deleted on ${new Date().getFullYear() === 2026 ? "9 Dec" : "9 Dec 2026"}.`);
     fireEvent.click(within(row).getByRole("button", { name: "Cancel deletion" }));
     expect(await screen.findByRole("heading", { name: "Privacy & data", level: 1 })).toBeInTheDocument();
   });
@@ -497,6 +498,15 @@ describe("Sign out", () => {
     fireEvent.click(within(list()).getByRole("button", { name: "Sign out" }));
     fireEvent.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "Sign out" }));
     await waitFor(() => expect(onUnpaired).toHaveBeenCalled());
+  });
+
+  it("says that the app lock goes with it, where one is on", async () => {
+    const line = "App lock turns off when you sign out. You can set a PIN again after you sign in.";
+    expect(signOutBody(0, true)).toBe(line);
+    expect(signOutBody(1, true)).toBe(`${signOutBody(1)} ${line}`);
+    await setup({ settings: { appLock: true } });
+    fireEvent.click(within(list()).getByRole("button", { name: "Sign out" }));
+    expect(screen.getByRole("alertdialog", { name: "Sign out of this computer?" })).toHaveTextContent(line);
   });
 
   it("says it of the recordings that failed to upload too, not only of those on their way", async () => {

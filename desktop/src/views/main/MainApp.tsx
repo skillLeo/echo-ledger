@@ -1381,7 +1381,8 @@ export default function MainApp() {
   const signOut = async () => {
     // Every recording that isn't in the account yet counts, those that failed or wait for space too.
     const uploads = await api.uploadList().then((list) => (Array.isArray(list) ? list : null), () => null);
-    if (!(await confirmAction({ title: t("Sign out of this computer?"), body: signOutBody(notUploaded(status, uploads)) ?? undefined, confirm: t("Sign out"), tone: "danger" }))) return;
+    const appLock = await api.lockStatus().then((lock) => !!lock?.enabled, () => false);
+    if (!(await confirmAction({ title: t("Sign out of this computer?"), body: signOutBody(notUploaded(status, uploads), appLock) ?? undefined, confirm: t("Sign out"), tone: "danger" }))) return;
     const next = await run(api.unpair);
     if (next) setStatus(next);
   };
