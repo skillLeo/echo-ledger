@@ -24,11 +24,13 @@ import { peopleNames } from "../../lib/placeNames";
 import { CallNotesV2, ConvertingLine, FindBar, HistoryDialog, LineEditor, notSavedText, ReplaceDialog, SpeakersDialog, WaitingWords } from "./TranscriptToolsV2";
 import { giveUpLine, hasNewerText, keepLine, lineRefused, lineSaved, onLineSaved, sayWordsWait, sendingLine, settleLines, useUnsavedLines, type UnsavedLine } from "./unsavedLines";
 import { isAnswerLost } from "../../lib/connection";
-import { convertingText, defaultViewOf, improvingView, transcribingLine, viewLang, viewName, viewPercent } from "../../lib/progress";
+import { convertingText, defaultViewOf, improvingView, viewLang, viewName, viewPercent } from "../../lib/progress";
 import { usePoll } from "../../lib/usePoll";
 import { canTryAgain, failureLine, languageLabel, needsKeyAction, normalizeLanguage, partsText, retryLine, scriptWarning, transcribedIn, usedBackupEngine } from "../../lib/languages";
 import { openSettings, openSettingsSection } from "../../lib/entitlements";
 import { playbackExpired } from "../shared/SharedReader";
+import { isFilmOf } from "../../lib/films";
+import { useOpenPage } from "../../lib/uploadsNow";
 import { needsPlayableCopy, playbackUrlNow, retryPlayback } from "../../lib/playable";
 import { bookmarksOf, namesOf, type Bookmark } from "../../lib/library";
 import { ShareDialog } from "../../views/main/ShareDialog";
@@ -253,6 +255,9 @@ export function RecordingPage({ item, startAt = null, onBack, onMessage, menu, o
   // After an edit: "Always write X as Y for Acme?" (one at a time), else the new words to add to the vocabulary.
   const [learn, setLearn] = useState<LearnOffer[]>([]);
   const [vocabTerms, setVocabTerms] = useState<string[]>([]);
+  // Until the server has its sound nothing of it can be played; once it has, the page asks for it.
+  const soundThere = rowState(item)?.key !== "waiting_to_upload";
+  useOpenPage(item.id);
   useEffect(() => {
     setLearn([]);
     setVocabTerms([]);
@@ -286,7 +291,7 @@ export function RecordingPage({ item, startAt = null, onBack, onMessage, menu, o
       live = false;
     };
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [item.id, transcriptId, attempt, detailAttempt]);
+  }, [item.id, transcriptId, attempt, detailAttempt, soundThere]);
   // The transcript; read again when the recording's transcript changes state under the same id (Try again: failed →
   // processing → completed), so the lines show without a floating message.
   const finalStatus = item.transcript?.final_status ?? null;
@@ -690,7 +695,9 @@ export function RecordingPage({ item, startAt = null, onBack, onMessage, menu, o
   // The server's label is English: in another language a known app's label is the app's own (sourceAppLabel: a name as
   // it is, "Voice note" in the window's words); in English the server's, as always.
   // Source other is a Recording (REC-02), whatever the server calls it.
-  const source = item.source_app === "other" ? recordingSourceLabel(item.source_app)
+  // A film brought in from a file is a Video: the server has every import as a voice note.
+  const source = item.source_app === "voice_note" && isFilmOf(item) ? t("Video")
+    : item.source_app === "other" ? recordingSourceLabel(item.source_app)
     : item.source_app && lang !== "en" && item.source_app in SOURCE_APP_LABELS ? sourceAppLabel(item.source_app)
       : item.source_app_label ?? (item.source_app ? sourceAppLabel(item.source_app) : null);
   // A voice note the server titled "Voice note" (its automatic title) reads in the window's words, as its Library row.
@@ -1288,7 +1295,7 @@ export function RecordingPage({ item, startAt = null, onBack, onMessage, menu, o
               </ul>
             )}
           </div>
-          <RecordingStepsV2 item={item} improving={barView !== null && tDetail?.kind === "final"} making={convertingText(barView, null)} percent={barPercent} say={onMessage} />
+          <RecordingStepsV2 item={item} improving={barView !== null && tDetail?.kind === "final"} making={convertingText(barView, null)} percent={barPercent} progress={item.transcript?.final_progress ?? tDetail?.progress} say={onMessage} />
           {/* What the plan leaves out here, each with the plan that has it (classic's locked chips; none when all are in). */}
           <p className="el-recording__locked el-caption" data-testid="locked-chips">
             {item.transcript?.final_status && <LockedChip feature="premium_engines" label={t("Premium engines")} />}
@@ -1320,7 +1327,7 @@ export function RecordingPage({ item, startAt = null, onBack, onMessage, menu, o
       {improveBanner && <div className="el-recording__improve">{improveBanner}</div>}
       <ImproveAnnouncer line={line} stopped={improveStopped} acted={improveActed} cancelFailed={cancelProblem !== null} />
       {screens && screens.length > 0 && <ScreensStrip screens={screens} onOpen={setScreenOpen} />}
-      <Card className="el-page__player">
+      {(soundThere || (detail.state === "ready" && detail.value.url)) && <Card className="el-page__player">
         {audioTrash ? (
           <AudioTrashLine id={item.id} state={audioTrash} say={(text, error) => (error ? sayProblem(onMessage, text) : onMessage(text))}
             onGone={() => setAudioTrash("gone")}
@@ -1373,7 +1380,7 @@ export function RecordingPage({ item, startAt = null, onBack, onMessage, menu, o
             )}
           </>
         )}
-      </Card>
+      </Card>}
       {canExport && (
         <div className="el-recording__actions" role="toolbar" aria-label={t("Share, copy and export")}>
           <Button icon={Icons.SendIcon} disabled={busy} onClick={sendToWhatsApp}>{t("Send to WhatsApp…")}</Button>
@@ -1458,8 +1465,8 @@ export function RecordingPage({ item, startAt = null, onBack, onMessage, menu, o
           ) : transcript.state === "ready" && transcript.value?.status === "completed" && transcript.value.segments.length === 0 ? (
             <EmptyState icon={Icons.TranscriptIcon} title={t("The transcript is empty")} body={t("No speech was detected in this recording.")} />
           ) : state === "processing" && item.transcript?.final_status ? (
-            <EmptyState icon={Icons.TranscriptIcon} title={t("Transcribing")}
-              body={<>{transcribingLine(item.transcript?.final_progress ?? tDetail?.progress)}<br />{t("The transcript appears here when it is ready. You can keep working meanwhile.")}</>} />
+            // The steps say how far it is; here stands only that the words come.
+            <EmptyState icon={Icons.TranscriptIcon} body={t("The transcript appears here when it is ready. You can keep working meanwhile.")} />
           ) : rowState(item)?.key === "waiting_to_upload" ? (
             <UploadPlace item={item} say={onMessage} />
           ) : state === "no_audio" ? (

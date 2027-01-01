@@ -3,8 +3,8 @@
 // ready", the "Filed by" line, and the offers after an edit (always write
 // a word this way for the project, add new words to the vocabulary). Same commands as classic. In the account's language.
 import { useEffect, useState } from "react";
-import { api, errorMessage, type FilingRule, type LearnOffer, type LibraryItem } from "../../lib/ipc";
-import { stepOf, stepStates, stoppedLine, type Step } from "../../lib/progress";
+import { api, errorMessage, type FilingRule, type LearnOffer, type LibraryItem, type TranscriptProgress } from "../../lib/ipc";
+import { etaText, stepOf, stepStates, stoppedLine, transcribingLine, type Step } from "../../lib/progress";
 import { openFreeUp } from "../../lib/storage";
 import { useSessionUpload, type UploadNow } from "../../lib/uploadsNow";
 import { itemState } from "../../lib/library";
@@ -36,15 +36,18 @@ export const NOTIFY_ASKED = notifyAsked("en");
 /**
  * Upload · Transcribe · Improve while a recording is on its way (nothing once it is ready), the one running marked for
  * screen readers too, and "Notify me when ready" while it uploads or is transcribed. The signs are the list's: a circle
- * not begun, the ring of the running one as far as the app knows, a tick.
+ * not begun, the ring of the running one as far as the app knows, a tick. The running one says all there is to say of it
+ * ("Uploading… 42% · about 2 min left"), and no other part of the page says it again.
  */
-export function RecordingStepsV2({ item, improving, making, percent = null, say }: {
+export function RecordingStepsV2({ item, improving, making, percent = null, progress, say }: {
   item: Pick<LibraryItem, "id" | "status" | "transcript">;
   /** The views are being written (the converting line says it in words). */
   improving: boolean;
   /** Which one, for a screen reader at the ring ("Converting to Roman Urdu…"), and how far it is in percent, once its first lines are written. */
   making?: string;
   percent?: number | null;
+  /** The newest word of its transcription: the parts done and the time left. */
+  progress?: TranscriptProgress | null;
   say: Say;
 }) {
   const { t } = useT();
@@ -58,11 +61,13 @@ export function RecordingStepsV2({ item, improving, making, percent = null, say 
   // An upload that stopped, or waits for space: no step runs, and the transcript's place says why (UploadPlace).
   if ((!step && !improving) || (step === "upload" && now && standsStill(now))) return null;
   const states = stepStates(step, improving, failed);
-  const parts = item.transcript?.final_progress;
+  const parts = progress ?? item.transcript?.final_progress;
   const far = improving ? percent : step === "upload" ? now?.percent ?? null : parts && parts.total >= 2 ? (parts.done / parts.total) * 100 : null;
   const words = (s: Step) => {
     const state = states[s];
-    return s === "upload" && state === "active" && line ? line : stepWords(s, state === "failed" ? "waiting" : state, t);
+    if (state === "active" && s === "upload" && line) return [line, etaText(now?.left)].filter(Boolean).join(" · ");
+    if (state === "active" && s === "transcribe") return transcribingLine(parts);
+    return stepWords(s, state === "failed" ? "waiting" : state, t);
   };
   const ask = async () => {
     setAsking(true);
@@ -80,7 +85,8 @@ export function RecordingStepsV2({ item, improving, making, percent = null, say 
       <ol className="el-rec-steps" aria-label={t("Progress")}>
         {STEPS.map((s) => (
           <li key={s} className={`el-rec-step el-rec-step--${states[s]}`} data-step={s} aria-current={states[s] === "active" ? "step" : undefined}>
-            {states[s] === "done" ? <Icon icon={Icons.CheckIcon} /> : <Ring size="line" value={states[s] === "active" ? far : null} still={now?.state === "queued"} label={s === "improve" && making ? making : words(s)} />}
+            {states[s] === "done" ? <Icon icon={Icons.CheckIcon} />
+              : <Ring size="line" value={states[s] === "active" ? far : null} still={now?.state === "queued"} label={s === "improve" && making ? making : stepWords(s, "active", t)} />}
             <span className="el-caption">{words(s)}</span>
             {states[s] === "done" && <span className="el-visually-hidden"> {t("(done)")}</span>}
           </li>
@@ -102,7 +108,7 @@ const standsStill = (now: UploadNow) => now.state === "failed" || now.state === 
  * the server refuses until it has the sound. An imported file is transcribed by itself then; a call may have been saved
  * as audio only, so nothing is promised for it.
  */
-export function UploadPlace({ item, say }: { item: Pick<LibraryItem, "id">; say: Say }) {
+export function UploadPlace({ item, say }: { item: Pick<LibraryItem, "id" | "file_name">; say: Say }) {
   const { t } = useT();
   const now = useSessionUpload(item.id);
   const [asking, setAsking] = useState(false);
@@ -129,10 +135,10 @@ export function UploadPlace({ item, say }: { item: Pick<LibraryItem, "id">; say:
         action={<Button variant="primary" onClick={openFreeUp}>{t("Free up space")}</Button>} />
     );
   }
+  // The steps say how far it is; here stands only that the words come.
   return (
-    <EmptyState icon={Icons.TranscriptIcon} title={now && now.state !== "queued" ? t("Uploading") : t("Waiting to upload")}
-      body={now?.imported ? t("The transcript appears here when it is ready. You can keep working meanwhile.")
-        : t("Waiting for the recording to finish uploading from the device that made it.")} />
+    <EmptyState icon={Icons.TranscriptIcon} body={now?.imported || item.file_name ? t("The transcript appears here when it is ready. You can keep working meanwhile.")
+      : t("Waiting for the recording to finish uploading from the device that made it.")} />
   );
 }
 

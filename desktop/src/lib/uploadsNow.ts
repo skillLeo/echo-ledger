@@ -191,16 +191,38 @@ const ofSession = (session: string | null | undefined): UploadNow | null => {
   if (session) for (const h of held.values()) if (h.item.sessionId === session && !h.item.heldFor) return h.now;
   return null;
 };
+/** The recording whose own page is open: that page says how far it is, and the window's status line doesn't say it again. */
+let openPage: string | null = null;
+export function useOpenPage(session: string): void {
+  useEffect(() => {
+    openPage = session;
+    tell();
+    return () => {
+      if (openPage !== session) return;
+      openPage = null;
+      tell();
+    };
+  }, [session]);
+}
+const GOING: readonly UploadItem["state"][] = ["queued", "uploading", "verifying"];
+
 /** What the window's status line says of the queue: the file that goes up now, else one that is checked, else one that waits for an answer. */
-export type Sending = { percent: number | null; paused: boolean; why: string | null };
-const NOTHING: Sending = { percent: null, paused: false, why: null };
+export type Sending = {
+  percent: number | null;
+  paused: boolean;
+  why: string | null;
+  /** How many of the queue an open page says already (0 or 1). */
+  apart: number;
+};
+const NOTHING: Sending = { percent: null, paused: false, why: null, apart: 0 };
 let sends = NOTHING;
 const sending = (): Sending => {
-  const mine = [...held.values()].filter((h) => !h.item.heldFor).map((h) => h.now);
+  const going = [...held.values()].filter((h) => !h.item.heldFor && GOING.includes(h.now.state));
+  const mine = going.filter((h) => !openPage || h.item.sessionId !== openPage).map((h) => h.now);
   const now = mine.find((u) => u.state === "uploading") ?? mine.find((u) => u.state === "verifying") ?? mine.find((u) => u.state === "queued" && u.lastError);
   const paused = now?.state === "queued";
-  const next = !now ? NOTHING : { percent: now.state === "verifying" ? 100 : now.percent, paused, why: paused ? now.lastError : null };
-  if (next.percent !== sends.percent || next.paused !== sends.paused || next.why !== sends.why) sends = next;
+  const next: Sending = { percent: !now ? null : now.state === "verifying" ? 100 : now.percent, paused, why: paused ? now.lastError : null, apart: going.length - mine.length };
+  if (next.percent !== sends.percent || next.paused !== sends.paused || next.why !== sends.why || next.apart !== sends.apart) sends = next;
   return sends;
 };
 
@@ -249,5 +271,6 @@ export function resetUploadsNow() {
   landing = [];
   dropped.clear();
   gone.clear();
+  openPage = null;
   tell();
 }

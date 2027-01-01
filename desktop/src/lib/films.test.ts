@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { isFilm, keepFilms, kindOfUpload, rememberFiles, resetFilms } from "./films";
+import { isFilm, isFilmOf, keepFilms, kindOfUpload, rememberFiles, resetFilms } from "./films";
 import { makeUploadItem } from "../test/fixtures";
 
 const file = (title: string | null, more = {}) => makeUploadItem("u", { imported: true, title, ...more });
@@ -17,6 +17,17 @@ describe("which imported files are films", () => {
     expect(kindOfUpload(file("Price list"))).toBe("sound");
     expect(kindOfUpload(file("plan"))).toBeNull();
     expect(kindOfUpload(file("Site visit", { imported: false })), "a recording made here is no file").toBeNull();
+  });
+
+  it("knows a film by a name that says it: WhatsApp's own, a phone's, or one with its ending", () => {
+    for (const name of ["WhatsApp Video 2027-01-01 at 09.14.22 (1)", "VID-20270101-WA0003", "VID_20270101_091422", "Site visit.mp4", "Standup.WEBM", "Talk.mov"]) {
+      expect(kindOfUpload(file(name)), name).toBe("film");
+      expect(isFilmOf({ id: "s1", file_name: name }), name).toBe(true);
+    }
+    for (const name of ["WhatsApp Ptt 2027-01-01 at 09.14.22", "PTT-20270101-WA0003", "WhatsApp Audio 2027-01-01 at 09.14.22", "Video of the site, block C", "Interview.m4a", null]) {
+      expect(kindOfUpload(file(name)), `${name}`).toBeNull();
+      expect(isFilmOf({ id: "s1", file_name: name }), `${name}`).toBe(false);
+    }
   });
 
   it("says nothing where it can't know: an import from elsewhere, or a film and a sound of one name", () => {

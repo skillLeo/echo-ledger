@@ -13,7 +13,7 @@
 import type { MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent, ReactNode } from "react";
 import { useId, useRef } from "react";
 import type { LibraryItem } from "../../lib/ipc";
-import { isFilm } from "../../lib/films";
+import { isFilmOf } from "../../lib/films";
 import { uploadLine } from "../../lib/progress";
 import { useSessionUpload } from "../../lib/uploadsNow";
 import { hasSourceLogo, SourceLogo } from "../../components/SourceLogos";
@@ -58,12 +58,14 @@ function UploadWords({ item, r }: { item: Pick<LibraryItem, "id">; r: RowModel }
  * On its way the circle is an outline (`ring`) and the letters have no colour; `ready`: it was on its way until now.
  */
 export function RowAvatar({ item, r, ring, ready = false }: {
-  item: Pick<LibraryItem, "id" | "source_app" | "source_app_label" | "source_device">;
+  item: Pick<LibraryItem, "id" | "source_app" | "source_app_label" | "source_device" | "file_name">;
   r: Pick<RowModel, "avatar" | "app">;
   ring?: ReactNode;
   ready?: boolean;
 }) {
-  const icon = r.avatar.icon === "mic" && isFilm(item.id) ? Icons.FilmIcon : AVATAR_ICONS[r.avatar.icon];
+  // A film's mark says what it is, and has no badge: the server's word for it is a voice note.
+  const film = r.avatar.icon === "mic" && isFilmOf(item);
+  const icon = film ? Icons.FilmIcon : AVATAR_ICONS[r.avatar.icon];
   // A voice note's badge says what its mark says: it comes with the colour, and leaves the ring whole until then.
   const late = !!ring && r.app === "voice_note";
   return (
@@ -72,7 +74,7 @@ export function RowAvatar({ item, r, ring, ready = false }: {
       {ring}
       <span className={`el-rec-avatar ${ring && !ready ? "el-rec-avatar--way" : `el-rec-avatar--tint-${r.avatar.tint}`}`} role="img" aria-label={sourceWords(item)}>
         {r.avatar.initials ? <span className="el-rec-avatar__initials" aria-hidden="true">{r.avatar.initials}</span> : <Icon icon={icon} />}
-        {(!late || ready) && (
+        {!film && (!late || ready) && (
           <span className={`el-rec-avatar__badge${late ? " el-rec-avatar__badge--late" : ""}`} aria-hidden="true">
             {hasSourceLogo(r.app) ? <SourceLogo app={r.app} size={14} />
               : <Icon icon={(p) => <Icons.SourceAppIcon app={r.app} {...p} />} />}

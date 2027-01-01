@@ -94,11 +94,11 @@ describe("how far an upload is", () => {
     act(() => noteUploads([file("a", "uploading", 20), file("b", "queued")]));
     expect(row.result.current?.percent).toBe(20);
     expect(recording.result.current?.percent).toBe(20);
-    expect(line.result.current).toEqual({ percent: 20, paused: false, why: null });
+    expect(line.result.current).toEqual({ percent: 20, paused: false, why: null, apart: 0 });
     expect(other.result.current, "the row of a file that waits is not drawn again").toBe(still);
     act(() => noteUploads([file("b", "queued")]));
     expect(row.result.current).toBeNull();
-    expect(line.result.current).toEqual({ percent: null, paused: false, why: null });
+    expect(line.result.current).toEqual({ percent: null, paused: false, why: null, apart: 0 });
   });
 
   it("a call has no percent and no time left: the core's number is of one of its files, and nobody here knows how many there are", () => {
@@ -107,22 +107,22 @@ describe("how far an upload is", () => {
     for (const [progress, at] of [[10, 0], [20, 20_000], [99, 180_000], [100, 190_000], [1, 200_000]]) {
       act(() => noteUploads([file("c", "uploading", progress, { imported: false })], at));
       expect(recording.result.current).toMatchObject({ percent: null, left: null });
-      expect(line.result.current).toEqual({ percent: null, paused: false, why: null });
+      expect(line.result.current).toEqual({ percent: null, paused: false, why: null, apart: 0 });
     }
     act(() => noteUploads([file("c", "verifying", 100, { imported: false })], 210_000));
-    expect(line.result.current, "all of them are there").toEqual({ percent: 100, paused: false, why: null });
+    expect(line.result.current, "all of them are there").toEqual({ percent: 100, paused: false, why: null, apart: 0 });
   });
 
   it("the status line: the file that goes up, else one that is checked, else one that waits for an answer", () => {
     const line = renderHook(() => useSending(false));
     const stopped = { lastError: "The server is busy." };
     act(() => noteUploads([file("a", "queued", 42, stopped), file("b", "verifying", 100), file("c", "uploading", 7)]));
-    expect(line.result.current).toEqual({ percent: 7, paused: false, why: null });
+    expect(line.result.current).toEqual({ percent: 7, paused: false, why: null, apart: 0 });
     act(() => noteUploads([file("a", "queued", 42, stopped), file("b", "verifying", 100)]));
-    expect(line.result.current).toEqual({ percent: 100, paused: false, why: null });
+    expect(line.result.current).toEqual({ percent: 100, paused: false, why: null, apart: 0 });
     act(() => noteUploads([file("a", "queued", 42, stopped), file("b", "queued")]));
     const paused = line.result.current;
-    expect(paused).toEqual({ percent: 42, paused: true, why: "The server is busy." });
+    expect(paused).toEqual({ percent: 42, paused: true, why: "The server is busy.", apart: 0 });
     act(() => noteUploads([file("a", "queued", 42, stopped), file("b", "queued", null, { title: "Renamed" })]));
     expect(line.result.current, "nothing new for it, so it isn't drawn again").toBe(paused);
   });
@@ -186,7 +186,7 @@ describe("how far an upload is", () => {
     const line = renderHook(() => useSending(false));
     act(() => noteUploads([file("a", "uploading", 10, { heldFor: "sara@example.com" })]));
     expect(recording.result.current).toBeNull();
-    expect(line.result.current).toEqual({ percent: null, paused: false, why: null });
+    expect(line.result.current).toEqual({ percent: null, paused: false, why: null, apart: 0 });
   });
 });
 

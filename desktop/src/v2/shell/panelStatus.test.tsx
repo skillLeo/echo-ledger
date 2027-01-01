@@ -10,6 +10,7 @@ import { resetSyncClock, syncLibrary, syncSaid } from "../library/syncClock";
 import { paletteCommands } from "../../views/main/CommandPalette";
 import { closeFreeUp, useFreeUpRequest } from "../../lib/storage";
 import type { UploadItem } from "../../lib/ipc";
+import { useOpenPage } from "../../lib/uploadsNow";
 import { makeStatus, makeUploadItem } from "../../test/fixtures";
 import { callsOf, emitEvent, fail, flushAsync, listenerCount, resetTauriMock, respond, respondWith } from "../../test/tauri";
 
@@ -115,6 +116,21 @@ describe("the panel's status line (UX-05)", () => {
   const line = () => screen.getByTestId("panel-status");
   const said = () => screen.getByTestId("panel-status-said");
   const items = (menu: HTMLElement) => [...menu.querySelectorAll('[role^="menuitem"]')].map((m) => m.textContent);
+
+  it("says nothing of the file whose own page is open: that page says how far it is (DS-11)", async () => {
+    const file = (id: string, over: Partial<UploadItem>) => makeUploadItem(id, { imported: true, title: id, sessionId: `s-${id}`, ...over });
+    respond("upload_list", [file("a", { state: "uploading", progress: 33 })]);
+    const Page = () => { useOpenPage("s-a"); return null; };
+    const { rerender } = render(<><Page /><PanelStatus {...props({ pending: 1 })} /></>);
+    await act(flushAsync);
+    expect(line()).not.toHaveTextContent("Uploading");
+    expect(line().querySelector(".el-ring")).toBeNull();
+    await act(() => emitEvent("uploads:changed", [file("a", { state: "uploading", progress: 40 }), file("b", {})]));
+    rerender(<><Page /><PanelStatus {...props({ pending: 2 })} /></>);
+    expect(line(), "another one still counts").toHaveTextContent("Uploading 1 recording…");
+    rerender(<PanelStatus {...props({ pending: 2 })} />);
+    expect(line(), "the page is closed").toHaveTextContent("Uploading 2 recordings…");
+  });
 
   it("uploading: the ring of the file that goes up now, as its row has it, following the core in any place; a Sync now keeps its own sign (DS-11)", async () => {
     const file = (id: string, over: Partial<UploadItem>) => makeUploadItem(id, { imported: true, title: id, ...over });

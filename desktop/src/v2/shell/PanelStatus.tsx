@@ -124,11 +124,11 @@ export function PanelStatus({ status, auto, pending, waiting, failed, held = 0, 
   // "Syncing…" only for a Sync now the person asked for (the panel's, the File menu's, ⌘R or F5, the search's).
   const syncing = clock.asked && clock.syncing;
   const line = panelLine({
-    status, auto, syncing, syncError: clock.error ?? null, syncedAt: syncedAt === undefined ? clock.at : syncedAt, pending, waiting, failed, held, paused: sending.paused ? pausedLine(sending.why) : null,
+    status, auto, syncing, syncError: clock.error ?? null, syncedAt: syncedAt === undefined ? clock.at : syncedAt, pending: pending - sending.apart, waiting, failed, held, paused: sending.paused ? pausedLine(sending.why) : null,
   });
   // How an asked sync went is this line's to show and say while nothing above a sync is on it (syncSaid): no notice
   // says it again. Otherwise the one who asked says an error.
-  const showsSync = lineShowsSync({ status, failed, held, pending, waiting });
+  const showsSync = lineShowsSync({ status, failed, held, pending: pending - sending.apart, waiting });
   useSyncSpeaker(showsSync);
   const button = useRef<HTMLButtonElement>(null);
   const [at, setAt] = useState<{ x: number; y: number } | null>(null);
