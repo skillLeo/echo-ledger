@@ -35,7 +35,9 @@ type Load<T> = { state: "loading" } | { state: "error"; message: string } | { st
 type ShowAs = "original" | TranscriptView;
 
 /** The words under the sender's line: what this view lets you do. */
-export const readOnlyLine = () => t("You can play and read it. Save to my library makes a copy you can change.");
+export const readOnlyLine = (sound = true) => (sound
+  ? t("You can play and read it. Save to my library makes a copy you can change.")
+  : t("You can read it. Save to my library makes a copy you can change."));
 /** Classic's words when the signed audio link has run out and a fresh one could not be had. */
 export const playbackExpired = () => t("Playback link expired. Open the recording again.");
 const SPEEDS = ["0.5", "0.75", "1", "1.25", "1.5", "1.75", "2"];
@@ -304,6 +306,7 @@ export function SharedReader({ item, busy, notify, onBack, onSave, onRemove }: {
     // The server keeps a sound and gives no address: a film somebody imported, say.
     stored: t("Only the transcript of this recording was sent to you, not its audio."),
     trash: t("Audio is in the Trash. The transcript stays."),
+    gone: t("This audio was deleted for good. The transcript stays."),
     none: t("Audio is not available (still uploading, deleted, or retention expired)."),
   }[detail.value.kept] : null;
 
@@ -334,7 +337,7 @@ export function SharedReader({ item, busy, notify, onBack, onSave, onRemove }: {
       </header>
 
       <Banner icon={Icons.InfoIcon} testId="reader-sent">
-        <span dir={lineDir(sent)}>{sent}</span>{" "}<span dir="auto">{readOnlyLine()}</span>
+        <span dir={lineDir(sent)}>{sent}</span>{" "}<span dir="auto">{readOnlyLine(!noSound)}</span>
       </Banner>
 
       <Card className="el-page__player">

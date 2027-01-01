@@ -590,11 +590,15 @@ describe("a shared recording, open read-only", () => {
       [{ recordings: stored, audio_deleted_at: "2026-11-01T10:00:00Z" }, "Audio is in the Trash. The transcript stays."],
       [{ recordings: [{ id: "r1", role: "primary", status: "uploading" }] }, "Audio is not available (still uploading, deleted, or retention expired)."],
       [{ recordings: [] }, "Audio is not available (still uploading, deleted, or retention expired)."],
+      // The Trash was emptied: its day stays, its file does not.
+      [{ recordings: [], audio_deleted_at: "2026-11-01T10:00:00Z" }, "This audio was deleted for good. The transcript stays."],
     ] as const) {
       respond("session_detail", { playback_url: null, speaker_names: {}, ...detail });
       await openReader();
       expect(screen.getByText(line)).toHaveAttribute("role", "status");
       expect(screen.queryByRole("slider", { name: "Position" })).toBeNull();
+      // Nothing to play, so nothing says it can be played.
+      expect(screen.getByTestId("reader-sent")).toHaveTextContent(/You can read it\. Save to my library makes a copy you can change\.$/);
       cleanup();
     }
   });

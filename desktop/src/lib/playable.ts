@@ -12,9 +12,12 @@ function primary(detail: Record<string, unknown>): Record<string, unknown> | und
   return recordings.find((r) => r.role === "primary") ?? recordings[0];
 }
 
-/** Where a session's sound is when its detail has no address to play it from: kept on the server, in the Trash, or not there (yet). */
-export function soundKept(detail: Record<string, unknown>): "stored" | "trash" | "none" {
-  if (detail.audio_deleted_at) return "trash";
+/**
+ * Where a session's sound is when its detail has no address to play it from: kept on the server, in the Trash, gone with the Trash
+ * (its day stays, its file does not), or not there (yet).
+ */
+export function soundKept(detail: Record<string, unknown>): "stored" | "trash" | "gone" | "none" {
+  if (detail.audio_deleted_at) return primary(detail) ? "trash" : "gone";
   return primary(detail)?.status === "ready" ? "stored" : "none";
 }
 
