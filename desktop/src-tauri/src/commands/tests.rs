@@ -1328,6 +1328,10 @@ fn the_lock_goes_off_and_gets_a_new_pin_only_after_the_old_one() {
     state.lock.prove(now);
     assert!(state.lock.take_proof(now + Duration::from_secs(119)));
     assert!(!state.lock.take_proof(now));
+    state.lock.prove(now);
+    state.lock.set_locked(true);
+    state.lock.set_locked(false);
+    assert!(!state.lock.take_proof(now), "a proof from before it was locked");
     // While the lock is off a PIN is set without the old one, and the lock goes on without a question.
     state.update_settings(|s| s.app_lock = false).unwrap();
     set_pin(&state, "8642").unwrap();

@@ -144,6 +144,8 @@ impl Lock {
 
     pub fn set_locked(&self, locked: bool) {
         self.locked.store(locked, Ordering::SeqCst);
+        // Whoever proved it before the lock came may be gone.
+        *self.proven.lock().unwrap_or_else(|p| p.into_inner()) = None;
         if !locked {
             self.touch();
         }
