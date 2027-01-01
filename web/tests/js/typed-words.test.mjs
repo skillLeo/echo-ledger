@@ -172,6 +172,60 @@ test('a better version comes while a line is typed in: the words move to the sam
     assert.deepEqual(waiting(), [[0, 'The price is 5,0']]);
 });
 
+test('a better version comes while a line has the keyboard: nothing changes under the hands, all that is typed waits after it', { skip }, async () => {
+    p.field = 0;
+    p.type(0, 'The price is 7');
+    improved();
+    p.load(server.state());
+    assert.deepEqual([p.d.id, fields()[0], waiting()], ['v1', 'The price is 7', []]);
+    // The person types on, in the same field; then another line gets the keyboard at once.
+    p.type(0, 'The price is 7,000 and not a rupee more.');
+    const left = p.leave(0, 'The price is 7,000 and not a rupee more.');
+    p.field = 2;
+    await left;
+    assert.deepEqual(server.calls, [[0, 'The price is 7,000 and not a rupee more.', 'The price is 4,000.', 'v1']]);
+    assert.deepEqual([p.d.id, waiting()], ['v1', [[0, 'The price is 7,000 and not a rupee more.']]]);
+    await p.leave(2, 'Good bye.');
+    assert.deepEqual([p.d.id, fields(), waiting()], ['v2', server.versions.v2.map((s) => s.text), [[1, 'The price is 7,000 and not a rupee more.']]]);
+    assert.deepEqual([server.calls.length, server.versions.v2[0].text, p.held], [1, 'Hello.', null]);
+});
+
+test('a line that is only looked at holds a better version back no longer than it has the keyboard', { skip }, async () => {
+    p.field = 1;
+    improved();
+    p.load(server.state());
+    assert.equal(p.d.id, 'v1');
+    // The same version's own news are shown at once.
+    server.version = 'v1';
+    elsewhere(0, 'The price is 4,500.');
+    p.load(server.state());
+    assert.equal(fields()[0], 'The price is 4,500.');
+    await p.leave(1, 'We need it by friday.');
+    assert.deepEqual([p.d.id, server.calls.length, waiting()], ['v2', 0, []]);
+    // Without the fields ("Done editing") there is nothing to hold it for.
+    p.field = 1; p.editing = false;
+    p.load(server.state());
+    assert.equal(p.d.id, 'v1');
+});
+
+test('the answer got lost, and the old words are typed back: they are sent too, for the server may have saved the first ones', { skip }, async () => {
+    server.offline = true;
+    await edit(0, 'The price is 5,000.');
+    server.offline = false;
+    elsewhere(0, 'The price is 5,000.'); // It had been saved.
+    await edit(0, 'The price is 4,000.');
+    assert.deepEqual(server.calls.at(-1), [0, 'The price is 4,000.', 'The price is 4,000.', 'v1']);
+    assert.deepEqual([fields()[0], waiting()], ['The price is 5,000.', [[0, 'The price is 4,000.']]]);
+    await p.again(p.waiting(0)[0]);
+    assert.deepEqual([server.versions.v1[0].text, fields()[0], waiting()], ['The price is 4,000.', 'The price is 4,000.', []]);
+    // It had not been saved: the old words stand there, and nothing waits.
+    server.offline = true;
+    await edit(0, 'The price is 5,000.');
+    server.offline = false;
+    await edit(0, 'The price is 4,000.');
+    assert.deepEqual([server.calls.length, fields()[0], waiting(), p.typed.length, p.error], [5, 'The price is 4,000.', [], 0, null]);
+});
+
 test('before the first line of a version the words wait under that line', { skip }, async () => {
     p.type(0, 'The price is 5,000.');
     server.version = 'v3';

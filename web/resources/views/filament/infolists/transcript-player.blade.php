@@ -56,7 +56,7 @@
             d: @js($data), active: -1, word: -1, raf: null, playing: false, now: 0, rate: 1, slowEnd: null, skipSilence: false, follow: true,
             editing: false, saving: null, error: null, copied: null, view: 'original', find: '', hitAt: 0, peaks: null,
             learn: [],{!! $offers ? ' vocab: [], vocabProject: null, forAi: false,' : '' !!} deciding: null, panel: 'transcript', shot: null, picked: false,
-            typed: [], typedCount: 0,
+            typed: [], typedCount: 0, field: null, held: null,
             init() {{!! $offers ? $checkCopies : '' !!}
                 // Show as: open in the default view (Settings) when it is made for this recording.
                 if (this.d.views && this.d.views.status === 'ready' && this.d.views.default && this.d.views[this.d.views.default]) this.view = this.d.views.default;
@@ -76,6 +76,9 @@
             // Since v1.5 (Phase 1C) the default view swaps in once it is made, unless the person chose one, and the line at
             // the top of the window stays where it was (Roman Urdu is longer than Urdu letters: no jump).
             load(next) {
+                // Another version has other lines. While one of them has the keyboard (field) it waits until the person leaves that
+                // line: no field gets another line's words under their hands.
+                if (next.id !== this.d.id) { if (this.editing && this.field !== null) { this.held = next; return; } this.held = null; }
                 const root = this.$el && this.$el.querySelectorAll ? this.$el : null;
                 const anchor = root ? [...root.querySelectorAll('[data-seg]')].find(el => el.getBoundingClientRect().bottom > 0) : null;
                 const seg = anchor ? anchor.dataset.seg : null, top = anchor ? anchor.getBoundingClientRect().top : 0;
@@ -208,7 +211,7 @@
             type(i, text) {
                 const t = this.typing(i), s = this.d.segments[i];
                 if (t) { t.text = text; return; }
-                this.typed.push({ key: ++this.typedCount, i, text, was: s.text, middle: (s.start_ms + s.end_ms) / 2, waits: false, sent: false, why: null });
+                this.typed.push({ key: ++this.typedCount, i, text, was: s.text, middle: (s.start_ms + s.end_ms) / 2, waits: false, sent: false, lost: false, why: null });
             },
             drop(t) { this.typed = this.typed.filter(w => w.key !== t.key); },
             same(a, b) { const words = t => t.replace(/\s+/g, ' ').trim(); return words(a) === words(b); },
@@ -219,13 +222,19 @@
                     if (box) box.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
                 });
             },
+            async leave(i, text) {
+                this.field = null;
+                await this.save(i, text);
+                if (this.held) this.load(this.held);
+            },
             async save(i, text) {
                 const now = this.d.segments[i].text;
                 if (!this.typing(i) && this.same(text, now)) return;
                 this.type(i, text);
                 const t = this.typing(i);
-                // The old words typed back, or the ones that stand there by now: nothing to save.
-                if ([t.was, now].some(w => w.trim() === text.trim())) { this.drop(t); return; }
+                // The old words typed back, or the ones that stand there by now: nothing to save. After a try whose answer got lost
+                // the server may have that one by now, so they are sent.
+                if (!t.lost && [t.was, now].some(w => w.trim() === text.trim())) { this.drop(t); return; }
                 await this.send(t, t.was);
             },
             // Try again: over the words that stand there now. When they have changed once more, the typed ones wait on.
@@ -237,7 +246,7 @@
                     if (next && next.error) { this.error = next.error; }
                     else if (next && next.clash) { t.waits = true; this.load(next); this.showTyped(t); }
                     else if (next) { this.drop(t); this.load(next); this.learn = next.learn || [];{!! $offers ? ' this.vocab = next.vocab || []; this.vocabProject = next.vocab_project || null;' : '' !!} }
-                } catch (e) { this.error = @js(__('The change could not be saved. Try again.')); }
+                } catch (e) { t.lost = true; this.error = @js(__('The change could not be saved. Try again.')); }
                 this.saving = null; t.sent = false; t.why = this.error;
             },
             // Always write X as Y for this project? (after an edit of a recording in a project)
@@ -690,7 +699,7 @@
                                 </template>
                                 <template x-if="editing">
                                     <textarea class="el-edit" rows="2" :aria-label="{{ Js::from(__('Line at :time')) }}.replace(':time', clock(d.segments[i].start_ms))" :disabled="!!(typing(i) || {}).sent"
-                                        :value="draft(i)" x-on:input="type(i, $el.value)" x-on:blur="save(i, $el.value)"
+                                        :value="draft(i)" x-on:focus="field = i" x-on:input="type(i, $el.value)" x-on:blur="leave(i, $el.value)"
                                         x-on:keydown.ctrl.enter.prevent="$el.blur()" x-on:keydown.meta.enter.prevent="$el.blur()"></textarea>
                                 </template>
                                 <template x-for="w in waiting(i)" :key="'w' + w.key">

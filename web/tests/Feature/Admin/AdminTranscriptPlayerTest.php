@@ -451,7 +451,7 @@ it('keeps the words typed in a line whose text is newer by now, and never saves 
     $xpath = new DOMXPath($player->ownerDocument);
     $field = $xpath->query('.//textarea[contains(@class, "el-edit")]', $player)->item(0);
     expect($field->getAttribute(':value'))->toBe('draft(i)')->and($field->getAttribute('x-on:input'))->toBe('type(i, $el.value)')
-        ->and($field->getAttribute('x-on:blur'))->toBe('save(i, $el.value)')
+        ->and($field->getAttribute('x-on:focus'))->toBe('field = i')->and($field->getAttribute('x-on:blur'))->toBe('leave(i, $el.value)')
         // A plain false for a line nobody typed in: Alpine takes an undefined out of "a.b" for "", and "" disables a field.
         ->and($field->getAttribute(':disabled'))->toStartWith('!!(');
     $box = $xpath->query('.//*[@data-seg or @*[name()=":data-seg"]]//*[contains(@class, "el-line-waiting")]', $player)->item(0);
