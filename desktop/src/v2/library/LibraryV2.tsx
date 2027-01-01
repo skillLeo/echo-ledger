@@ -48,6 +48,7 @@ import { recordingName, type SortKey } from "../../lib/library";
 import { beginRecordingDrag, dragJustEnded, dragLabel } from "../../lib/dragMove";
 import { changePreferences, DENSITIES, loadPreferences, PREFERENCES_EVENT, type Density, type Preferences } from "../../lib/shell";
 import { RecordingPage, type PaneHandle } from "./RecordingPage";
+import { asNew, importOpened } from "../../lib/importing";
 import { useRowViews } from "../../lib/rowViews";
 import { LibraryTop, type LibraryTopProps } from "./LibraryTop";
 import { filesOf, QueueV2, queueNeedsCount, queueNotice, useComing, useNotUploaded } from "./QueueV2";
@@ -299,6 +300,7 @@ export function LibraryV2({ onImport, onRecord, openRequest, viewRequest, review
       }
       setLastOpened(null);
       setOpened(rememberOpened(id));
+      importOpened(id);
       setReadHere((r) => (r.has(id) ? r : new Set(r).add(id)));
       // Read on every device (POST /api/sessions/{id}/opened). Offline it stays read here; the dot is only a hint.
       void api.markOpened(id).catch(() => undefined);
@@ -401,6 +403,7 @@ export function LibraryV2({ onImport, onRecord, openRequest, viewRequest, review
     if (now.items?.find((i) => i.id === id)?.opened === false && !now.readHere.has(id)) setHeld((h) => new Set(h).add(id));
     setHeldOpened((h) => h ?? now.opened);
     setOpened(rememberOpened(id));
+    importOpened(id);
     setReadHere((r) => (r.has(id) ? r : new Set(r).add(id)));
     void api.markOpened(id).catch(() => undefined);
   }, []);
@@ -2384,7 +2387,7 @@ export function LibraryV2({ onImport, onRecord, openRequest, viewRequest, review
                     } : undefined} />
                 ) : null,
                 // In a date group (Today, Yesterday, This week) a row says only the time: its heading says the day.
-                ...(collapsed.has(g.key) ? [] : g.items).map((item) => recordingRow(item, rowModel(readHere.has(item.id) ? { ...item, opened: true } : item, undefined, rowViews.summaryFor(item), TIME_ONLY_GROUPS.has(g.key)))),
+                ...(collapsed.has(g.key) ? [] : g.items).map((item) => recordingRow(item, rowModel(asNew(readHere.has(item.id) ? { ...item, opened: true } : item), undefined, rowViews.summaryFor(item), TIME_ONLY_GROUPS.has(g.key)))),
               ])}
             </List>
           )}

@@ -3,7 +3,7 @@
 // go to their day only when they are ready, so nobody looks for a film that changed its place in between. The group is the
 // same after a restart.
 import { useSyncExternalStore } from "react";
-import type { UploadItem } from "./ipc";
+import type { LibraryItem, UploadItem } from "./ipc";
 import { keptIds } from "./keptIds";
 
 const kept = keptIds("echoledger-importing");
@@ -26,6 +26,16 @@ export function importingDone(done: readonly string[]): void {
   if (left.length !== kept.all().length) keep(left);
 }
 
+/**
+ * Those that became ready while a page showed them, until somebody opens them: they have a name of their own since, and
+ * whoever had looked at one before still finds it by its file's name.
+ */
+const unopened = new Set<string>();
+export const importReady = (id: string) => void unopened.add(id);
+export const importOpened = (id: string) => void unopened.delete(id);
+/** The recording as its row shows it: not opened yet while nobody has since it became ready. */
+export const asNew = <T extends Pick<LibraryItem, "id" | "opened">>(item: T): T => (unopened.has(item.id) ? { ...item, opened: false } : item);
+
 const subscribe = (l: () => void) => {
   listeners.add(l);
   return () => {
@@ -36,4 +46,7 @@ const subscribe = (l: () => void) => {
 export const useImporting = (): readonly string[] => useSyncExternalStore(subscribe, kept.all, kept.all);
 
 /** For tests: as after a restart. */
-export const resetImporting = () => kept.forget();
+export const resetImporting = () => {
+  kept.forget();
+  unopened.clear();
+};

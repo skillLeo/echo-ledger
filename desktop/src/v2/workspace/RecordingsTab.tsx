@@ -5,6 +5,7 @@
 import { RecordingRow } from "../library/RecordingRow";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { api, type ClientFolder, type LibraryItem, type SearchResult, type ViewsSummary } from "../../lib/ipc";
+import { asNew } from "../../lib/importing";
 import { searchItems, sortItems, type SortKey } from "../../lib/library";
 import { projectRecordings } from "../../lib/projects";
 import { beginRecordingDrag, dragJustEnded, dragLabel } from "../../lib/dragMove";
@@ -92,7 +93,7 @@ export function RecordingsTab({ project, projects, items, itemsFailed, folders, 
       onClick={() => { if (!dragJustEnded()) onOpenRecording(item.id); }} />
   );
   const row = (item: LibraryItem) => {
-    const base = rowModel(item, undefined, viewsOf(item));
+    const base = rowModel(asNew(item), undefined, viewsOf(item));
     // A recording of one of its folders says the folder first.
     const inFolder = item.client && item.client.id !== project.id ? item.client.name : null;
     return draw(item, inFolder ? { ...base, meta: `${inFolder} · ${base.meta}` } : base, fresh.has(item.id));

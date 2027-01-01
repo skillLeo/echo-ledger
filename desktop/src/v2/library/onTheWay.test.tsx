@@ -509,6 +509,29 @@ describe("the whole way in one group", () => {
     expect(row().querySelector(".el-rec__meta")).toHaveTextContent(/^Haan ji, Thursday\.$/);
   });
 
+  it("the old name stands there too for somebody who had looked at it before it was ready, until it is opened then", async () => {
+    const named = { title: "Delivery dates with Kestrel Foods" };
+    respond("session_opened", undefined);
+    respond("transcript_detail", makeTranscript({ id: "t1" }));
+    await sent([s1({ status: "processing", transcript: words() }), OLD]);
+    const look = async () => {
+      fireEvent.click(document.querySelector("button[data-row-id=s1]")!);
+      await act(flushAsync);
+      fireEvent.click(screen.getByRole("button", { name: "Library" }));
+      await act(flushAsync);
+    };
+    await look();
+    // The server knows that it was opened; its own name comes only now.
+    await library([s1({ ...named, opened: true, status: "completed", transcript: ready }), OLD]);
+    const meta = () => rowOf(named.title).querySelector(".el-rec__meta");
+    expect(meta()).toHaveTextContent(/^from Interview$/);
+    await moment();
+    expect(titles(day())).toEqual([named.title, "Zoom with Acme"]);
+    expect(meta()).toHaveTextContent(/^from Interview$/);
+    await look();
+    expect(meta()).toHaveTextContent(/^Haan ji, Thursday\.$/);
+  });
+
   it("many: one line of them all, the one that goes up now in sight, else the one that will be ready first; Show all has them in their order", async () => {
     const all = [1, 2, 3, 4, 5].map((n) => file(`u${n}`, `File ${n}`));
     /** The core's queue from file `n` on: it goes up, with its id at the server, and the rest wait. */

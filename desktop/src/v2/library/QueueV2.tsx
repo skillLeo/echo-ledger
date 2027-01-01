@@ -13,7 +13,7 @@ import { MAIN_LANGUAGES, MORE_LANGUAGES, menuLabel } from "../../lib/languages";
 import { formatDuration, formatWhen, sourceAppLabel, whenParts } from "../../lib/format";
 import { claimTitle, heldLine, pendingTitle, queueSource, waitingLine, waitingSummary } from "../../lib/pending";
 import { stoppedLine } from "../../lib/progress";
-import { importingDone, useImporting } from "../../lib/importing";
+import { importingDone, importReady, useImporting } from "../../lib/importing";
 import { landed, takenOut } from "../../lib/uploadsNow";
 import type { LibraryQueueState } from "../../views/main/LibraryQueue";
 import { Banner, Button, Card, Dialog, Icons, List, ListRow, TextField } from "../components";
@@ -165,6 +165,7 @@ export function useComing(items: readonly LibraryItem[] | null, summaryFor: (ite
     importingDone(found.done);
     for (const id of found.ready) {
       if (leaving.current.has(id)) continue;
+      importReady(id);
       leaving.current.set(id, window.setTimeout(() => {
         leaving.current.delete(id);
         importingDone([id]);

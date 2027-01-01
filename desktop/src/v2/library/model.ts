@@ -294,7 +294,8 @@ export function rowModel(item: LibraryItem, now: Date = new Date(), views: Views
 export function comingModel(item: LibraryItem, views: ViewsSummary | null | undefined): RowModel {
   const parts = item.transcript?.final_progress;
   const r = rowModel(parts ? { ...item, transcript: { ...item.transcript!, final_progress: { ...parts, eta_seconds: null } } } : item, undefined, views);
-  if (!r.way) return r;
+  // Ready this moment: nobody has opened it since, whoever looked at it before.
+  if (!r.way) return rowModel({ ...item, opened: false }, undefined, views);
   return { ...r, title: item.file_name?.trim() || r.title, when: (r.way.step === "transcribe" && etaText(parts?.eta_seconds)) || "", duration: "" };
 }
 
