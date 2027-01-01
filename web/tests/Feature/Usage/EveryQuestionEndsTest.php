@@ -38,8 +38,10 @@ use App\Services\Assist\ClaudeAssistAskAi;
 use App\Services\Assist\ClaudeAssistPrepAi;
 use App\Services\Assist\ClaudeAssistReportAi;
 use App\Services\Assist\Http\Ai\AnthropicModels;
+use App\Services\Assist\Http\Ai\Deadline as StreamDeadline;
 use App\Services\Assist\Http\Ai\ModelFailure;
 use App\Services\Assist\Http\Ai\ModelRequest;
+use App\Services\Assist\Http\Ai\TimedTransport;
 use App\Services\Assist\Http\Prompt\Prompt;
 use App\Services\ClientAi\ClaudeClientAi;
 use App\Services\ClientAi\ClientWorkspace;
@@ -68,11 +70,14 @@ use App\Services\Usage\AiClient;
 use App\Services\Usage\Deadline;
 use App\Services\Usage\PaidCall;
 use App\Services\Views\ClaudeTranscriptConverter;
+use GuzzleHttp\Client as Http;
 use GuzzleHttp\Exception\ConnectException;
 use GuzzleHttp\Exception\ConnectTimeoutException;
 use GuzzleHttp\Exception\NetworkException;
 use GuzzleHttp\Exception\NetworkTimeoutException;
 use GuzzleHttp\Exception\ResponseTimeoutException;
+use GuzzleHttp\Exception\TransferException;
+use GuzzleHttp\Psr7\Request;
 use GuzzleHttp\Psr7\Response;
 use Http\Discovery\ClassDiscovery;
 use Http\Discovery\Strategy\DiscoveryStrategy;
@@ -232,6 +237,67 @@ it('ends at its limit when the answer stops in the middle', function (string $qu
     'what somebody says to a page' => ['what somebody says to a page', NotRead::class, 'time'],
     'an answer in a live call' => ['an answer in a live call', ModelFailure::class, ModelFailure::TIMEOUT],
 ]);
+
+it('ends at its limit when the head of the answer comes in pieces and never to its end', function (string $question) {
+    $this->ai = (new PretendAi)->start('pieces');
+    [$place, $within, , $asks] = questionsToClaude()[$question];
+
+    [$took, $error] = askedOfClaude($this, $place, $within, $asks);
+
+    expect($took)->toBeGreaterThan(0.5)->toBeLessThan(4.0)->and(saysLost($place, $error))->toBeTrue();
+})->with(['a title', 'the facts of a call', 'what somebody says to a page', 'an answer in a live call']);
+
+it('ends at its limit when the answer falls silent shortly before, and not a whole silence later', function () {
+    $this->ai = (new PretendAi)->start('fades');
+    $ask = fn (ClaudeFactModel $ai) => $ai->read('call', [new Line('L1', 'The website is five thousand riyals.', 'me')], [], fn (array $worst, Closure $call): array => $call(3600));
+
+    [$took, $error] = askedOfClaude($this, ClaudeFactModel::class, null, $ask);
+
+    // 3.6 seconds for all of it, and the last sign came after 1.8 of them.
+    expect($took)->toBeGreaterThan(3.5)->toBeLessThan(5.0)->and($error)->toBeInstanceOf(NotRead::class)->and($error->why)->toBe('time');
+});
+
+it('takes an answer that breaks off for none', function (string $question, string $error, string $why) {
+    $this->ai = (new PretendAi)->start('breaks_off');
+    [$place, $within, , $asks] = questionsToClaude()[$question];
+
+    [$took, $ended] = askedOfClaude($this, $place, $within, $asks);
+
+    expect($took)->toBeLessThan(0.9)->and($ended)->toBeInstanceOf($error)->and($ended->why ?? $ended->reason)->toBe($why);
+})->with([
+    'the facts of a call' => ['the facts of a call', NotRead::class, 'busy'],
+    'an answer in a live call' => ['an answer in a live call', ModelFailure::class, ModelFailure::UNAVAILABLE],
+]);
+
+it('takes an answer that breaks off for none also when its last words and its end come at the same moment', function () {
+    $this->ai = (new PretendAi)->start('breaks_off');
+    $body = (new TimedTransport(new StreamDeadline(5.0, 5.0)))->sendRequest(new Request('POST', getenv('ANTHROPIC_BASE_URL').'/v1/messages', [], '{"stream": true}'))->getBody();
+    usleep(500_000); // both are there by then
+    $words = '';
+    $read = function () use ($body, &$words): void {
+        while (! $body->eof()) {
+            $words .= $body->read(8192);
+        }
+    };
+
+    expect($read)->toThrow(TransferException::class)->and($words)->toContain('It costs');
+});
+
+it('ends a stream also where the host has switched off what cURL needs for it', function (string $says) {
+    $this->ai = (new PretendAi)->start($says);
+    $began = microtime(true);
+    $read = function (): void {
+        $deadline = new StreamDeadline(1.0, 1.0);
+        // A client of its own: PHP's stream carries the answer, as it does there.
+        $body = (new TimedTransport($deadline, new Http))->sendRequest(new Request('POST', getenv('ANTHROPIC_BASE_URL').'/v1/messages', [], '{"stream": true}'))->getBody();
+        while (! $body->eof()) {
+            $body->read(8192);
+            $deadline->working();
+        }
+    };
+
+    expect($read)->toThrow(RuntimeException::class)->and(microtime(true) - $began)->toBeGreaterThan(0.9)->toBeLessThan(4.0);
+})->with(['hangs', 'stops']);
 
 it('ends also while a large file is still on its way', function () {
     // Nobody reads what is sent here.
