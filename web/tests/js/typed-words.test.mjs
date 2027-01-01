@@ -195,15 +195,21 @@ test('a line that is only looked at holds a better version back no longer than i
     improved();
     p.load(server.state());
     assert.equal(p.d.id, 'v1');
-    // The same version's own news are shown at once.
-    server.version = 'v1';
-    elsewhere(0, 'The price is 4,500.');
-    p.load(server.state());
-    assert.equal(fields()[0], 'The price is 4,500.');
     await p.leave(1, 'We need it by friday.');
     assert.deepEqual([p.d.id, server.calls.length, waiting()], ['v2', 0, []]);
+    // The own version's news are shown at once; and when it is the recording's again meanwhile, the other one comes no more.
+    p.field = 1;
+    server.version = 'v1';
+    p.load(server.state());
+    server.version = 'v2';
+    elsewhere(0, 'Hello there.');
+    p.load(server.state());
+    assert.deepEqual([p.d.id, fields()[0]], ['v2', 'Hello there.']);
+    await p.leave(1, 'The price is four thousand.');
+    assert.equal(p.d.id, 'v2');
     // Without the fields ("Done editing") there is nothing to hold it for.
     p.field = 1; p.editing = false;
+    server.version = 'v1';
     p.load(server.state());
     assert.equal(p.d.id, 'v1');
 });

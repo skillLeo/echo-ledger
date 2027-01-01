@@ -1904,7 +1904,8 @@
             load(next) {
                 // Another version has other lines. While one of them has the keyboard (field) it waits until the person leaves that
                 // line: no field gets another line's words under their hands.
-                if (next.id !== this.d.id) { if (this.editing && this.field !== null) { this.held = next; return; } this.held = null; }
+                if (next.id !== this.d.id && this.editing && this.field !== null) { this.held = next; return; }
+                this.held = null;
                 const root = this.$el && this.$el.querySelectorAll ? this.$el : null;
                 const anchor = root ? [...root.querySelectorAll('[data-seg]')].find(el => el.getBoundingClientRect().bottom > 0) : null;
                 const seg = anchor ? anchor.dataset.seg : null, top = anchor ? anchor.getBoundingClientRect().top : 0;
