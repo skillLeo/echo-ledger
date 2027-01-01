@@ -68,7 +68,7 @@ export function dayGroups(items: LibraryItem[], now: Date = new Date()): { label
 
 /**
  * A row's state, in the glossary's words (docs/PLAN_V2_1_POLISH.md section 1; contract 2.0.0-r `facets.state`): Audio
- * only, Transcribing…, Failed · Retry (the only red on a row), Waiting to upload, Waiting (a call waiting for the person's
+ * only, Transcribing…, Transcription failed (the only red on a row), Waiting to upload, Waiting (a call waiting for the person's
  * choice after it), and No audio, grey too (nothing was heard: Retry would not help). A transcribed recording has none: its row
  * shows its first words.
  */
@@ -78,7 +78,7 @@ export type RowState = { key: RowStateKey; text: string; tone: "quiet" | "danger
 export const STATE_WORDS: Record<RowStateKey, string> = {
   get audio_only() { return t("Audio only"); },
   get transcribing() { return t("Transcribing…"); },
-  get failed() { return t("Failed · Try again"); },
+  get failed() { return t("Transcription failed"); },
   get no_audio() { return t("No audio"); },
   get waiting_to_upload() { return t("Waiting to upload"); },
   get waiting() { return t("Waiting"); },

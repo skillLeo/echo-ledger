@@ -437,8 +437,8 @@ describe("the words the page shows, from lib", () => {
     expect(etaText(12)).toBe(`تقریباً ${iso(`${iso(10)} سیکنڈ`)} باقی`);
     expect(convertingText("roman", 60)).toBe(`${iso("رومن اردو")} میں تبدیل ہو رہا ہے… ${iso(60)}%`);
     expect(uploadLine({ state: "uploading", progress: 42 })).toBe(`اپ لوڈ ہو رہی ہے… ${iso(42)}%`);
-    expect(stoppedLine({ lastError: "The server could not verify this upload." }).text).toBe("یہ پوری نہیں پہنچی۔ یہ اب بھی اس کمپیوٹر پر ہے۔");
-    expect(stoppedLine({ lastError: "سرور پر اس کی پوری آڈیو نہیں۔ “دوبارہ کوشش کریں” دبائیں۔" }).text, "as the core says it in Urdu").toBe("یہ پوری نہیں پہنچی۔ یہ اب بھی اس کمپیوٹر پر ہے۔");
+    expect(stoppedLine({ lastError: "The server could not verify this upload.", imported: true }).text).toBe("اپ لوڈ بیچ میں رک گیا۔ آپ کی فائل اس کمپیوٹر پر محفوظ ہے۔");
+    expect(stoppedLine({ lastError: "سرور پر اس کی پوری آڈیو نہیں۔ “دوبارہ کوشش کریں” دبائیں۔" }).text, "as the core says it in Urdu").toBe("اپ لوڈ بیچ میں رک گیا۔ آپ کی ریکارڈنگ اس کمپیوٹر پر محفوظ ہے۔");
     expect(stoppedLine({ lastError: "This file is too large for the server." }).text).toBe("یہ فائل سرور کے لیے بہت بڑی ہے۔ یہ اب بھی اس کمپیوٹر پر ہے۔");
     expect(stoppedLine({ lastError: "The server did not accept this." }).text).toBe("سرور نے اسے قبول نہیں کیا۔ یہ اب بھی اس کمپیوٹر پر ہے۔");
     expect(stoppedLine({ lastError: "The start time is not a date." }).text, "the server's own English keeps its direction").toBe(`${iso("The start time is not a date.")} یہ اب بھی اس کمپیوٹر پر ہے۔`);

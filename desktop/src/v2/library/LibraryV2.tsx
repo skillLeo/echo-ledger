@@ -51,6 +51,7 @@ import { RecordingPage, type PaneHandle } from "./RecordingPage";
 import { asNew, importOpened } from "../../lib/importing";
 import { useRowViews } from "../../lib/rowViews";
 import { LibraryTop, type LibraryTopProps } from "./LibraryTop";
+import { useTranscribeAgain } from "./tryAgain";
 import { filesOf, QueueV2, queueNeedsCount, queueNotice, useComing, useNotUploaded } from "./QueueV2";
 import { Glide } from "./Glide";
 import { useLibraryQueue } from "../../views/main/LibraryQueue";
@@ -870,6 +871,7 @@ export function LibraryV2({ onImport, onRecord, openRequest, viewRequest, review
   // A file brought in here stands with them until its recording is ready: then it goes to its day.
   const notUploaded = useNotUploaded(queue, items, quietSync);
   const coming = useComing(items, rowViews.summaryFor);
+  const transcribeAgain = useTranscribeAgain(say);
   const queueAway = baseView === "needs" || selecting || picked.size > 0;
   const filesHere = [...coming.map((i) => i.id), ...filesOf(queue, notUploaded.listed).map((f) => f.item.id)].join(" ");
   const listed = useMemo(() => {
@@ -2059,6 +2061,7 @@ export function LibraryV2({ onImport, onRecord, openRequest, viewRequest, review
   );
 
   /** A recording's row, the same in the list and in the group Importing. */
+  const again = (item: LibraryItem) => (choosing ? null : transcribeAgain(item));
   const recordingRow = (item: LibraryItem, r: RowModel) => (
     <RecordingRow key={item.id} item={item} r={r} compact={density === "compact"} choosing={choosing} picked={picked.has(item.id)}
       labels={rowLabels(item, listByKey, labelsV2)}
@@ -2071,7 +2074,7 @@ export function LibraryV2({ onImport, onRecord, openRequest, viewRequest, review
       important={!!item.important}
       menu={rowMenuOn ? { label: t("More for :title", { title: r.title }), open: !!rowMenuAt?.chevron && rowMenuAt.rowId === item.id, active: rowMenuAt?.rowId === item.id,
         onOpen: (chevron) => (rowMenuAt?.chevron && rowMenuAt.rowId === item.id ? setRowMenuAt(null) : openRowMenu(item, { anchor: chevron.getBoundingClientRect() }, true)) } : undefined}
-      actions={choosing || rowMenuOn ? undefined : rowActions(item, r)} />
+      actions={choosing || rowMenuOn ? undefined : rowActions(item, r)} again={again(item)} />
   );
 
   const labelName = (key: string) => lists?.find((l) => l.key === key)?.name ?? prepared.names.labels.get(key) ?? key;
@@ -2371,7 +2374,7 @@ export function LibraryV2({ onImport, onRecord, openRequest, viewRequest, review
               action={<Button onClick={() => show(ALL_SCOPE, {}, true)}>{t("Show all")}</Button>} />
           ) : layout === "table" ? (
             <LibraryTable viewsOf={rowViews.summaryFor} groups={groups} columns={columns} collapsed={collapsed} onFold={fold} selecting={choosing} picked={picked}
-              onRow={rowClick} onRowMenu={rowMenu} onRowPointerDown={rowDrag} recovered={recovered} onPick={pickRow}
+              onRow={rowClick} onRowMenu={rowMenu} onRowPointerDown={rowDrag} recovered={recovered} onPick={pickRow} again={again}
               onPickAll={() => (allPicked ? setPicked(new Set()) : pickAll())}
               rowActions={(item) => <Menu label={t("More for :title", { title: recordingName(item.title) })} items={() => menuFor([item.id])} button={{ variant: "quiet", size: "sm", icon: Icons.MoreIcon }} />} />
           ) : (

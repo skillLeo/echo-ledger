@@ -10,6 +10,7 @@ import { callsOf, emitEvent, fail, flushAsync, resetTauriMock, respond } from ".
 import { makeItem, makeTranscript, makeUploadItem } from "../../test/fixtures";
 import { answerConfirmForTests } from "../../lib/confirm";
 import { kindOfUpload, rememberFiles, resetFilms } from "../../lib/films";
+import { Icons } from "../components";
 import { resetImporting } from "../../lib/importing";
 import { MISSING_MS, resetUploadsNow } from "../../lib/uploadsNow";
 import { ImportSheetV2 } from "./ImportSheetV2";
@@ -198,7 +199,7 @@ describe("Cancel with the keyboard", () => {
 
 describe("a file that stopped", () => {
   const WHY = "The server could not verify this upload.";
-  const SAID = "It didn't arrive complete. It is still on this computer.";
+  const SAID = "Upload interrupted. Your file is safe on this computer.";
   it("stays in its place among the others, with its reason, Try again and Cancel", async () => {
     await show([file("u1", "Interview", { state: "failed", lastError: WHY }), file("u2", "Site visit", { state: "uploading", progress: 10 })]);
     expect(within(files()!).getAllByRole("listitem")).toHaveLength(2);
@@ -227,7 +228,7 @@ describe("a file that stopped", () => {
     expect(files()).toBeNull();
     expect(screen.getByRole("heading", { name: "Not uploaded · 2" })).toBeInTheDocument();
     expect(within(rowOf("Interview")).getByText(SAID)).toBeInTheDocument();
-    expect(within(rowOf("Board call")).getByText(SAID)).toHaveClass("el-way__line--stopped");
+    expect(within(rowOf("Board call")).getByText("Upload interrupted. Your recording is safe on this computer.")).toHaveClass("el-way__line--stopped");
     expect(rowOf("Interview")).not.toHaveTextContent("Not uploaded");
     for (const title of ["Interview", "Board call"]) expect(within(rowOf(title)).getAllByRole("button", { name: "Try again" })).toHaveLength(1);
   });
@@ -252,6 +253,92 @@ describe("a call that stopped", () => {
     await act(flushAsync);
     expect(document.body).not.toHaveTextContent(/on this computer/);
     expect(screen.getByRole("button", { name: "Try again" })).toBeInTheDocument();
+  });
+});
+
+describe("every row that failed", () => {
+  const failed = (id: string, title: string, over: Partial<LibraryItem> = {}, code: string | null = "provider_timeout") =>
+    makeItem(id, { title, status: "failed", language: "ur", duration_ms: 158_000, transcript: words({ final_status: "failed", final_error_code: code }), ...over });
+  const again = (title: string) => within(rowOf(title)).getByRole("button", { name: "Try again" });
+  const sign = (title: string) => rowOf(title).querySelector(".el-rec__line--2 .el-icon svg")!.innerHTML;
+  const warning = () => {
+    const { container, unmount } = render(<Icons.WarningIcon />);
+    const drawn = container.querySelector("svg")!.innerHTML;
+    unmount();
+    return drawn;
+  };
+  /** What stands at the end of its second line. */
+  const end = (title: string) => rowOf(title).querySelector(".el-rec__line--2")!.lastElementChild!;
+
+  it("has one sign and one Try again, in one place and one colour: a file, a call, and a recording that failed long ago", async () => {
+    await show([file("u1", "Interview", { state: "failed", lastError: null }), makeUploadItem("c1", { title: "Board call", state: "failed", lastError: null })], [failed("s1", "Site visit"), OLD]);
+    for (const title of ["Interview", "Board call", "Site visit"]) {
+      expect(sign(title), `${title}: a plain warning, not the arrow of doing it again`).toBe(warning());
+      expect(within(rowOf(title)).getAllByText("Try again"), title).toHaveLength(1);
+      expect(again(title), title).toHaveClass("el-way__act", "el-way__act--main");
+      expect(end(title), title).toHaveClass("el-way__acts");
+      expect(end(title).lastElementChild, title).toBe(again(title));
+    }
+    expect(rowOf("Site visit")).toHaveTextContent(/Transcription failed · 2m 38sTry again$/);
+  });
+
+  it("transcribes it again in its own language from where it stands, and the keyboard stays on its row", async () => {
+    await show([], [failed("s1", "Site visit"), OLD]);
+    respond("session_retranscribe", {});
+    again("Site visit").focus();
+    fireEvent.click(again("Site visit"));
+    await act(flushAsync);
+    expect(callsOf("session_retranscribe")).toEqual([{ id: "s1", language: "ur" }]);
+    expect(callsOf("session_detail"), "its page doesn't open for it").toEqual([]);
+    await library([failed("s1", "Site visit", { status: "processing", transcript: words() }), OLD]);
+    expect(rowOf("Site visit")).toHaveTextContent("Transcribing…");
+    expect(within(rowOf("Site visit")).queryByText("Try again")).toBeNull();
+    expect(document.activeElement).toBe(document.querySelector("button[data-row-id=s1]"));
+  });
+
+  it("one press is one try, and a server that refuses is heard", async () => {
+    await show([], [failed("s1", "Site visit"), OLD]);
+    let refuse: (why: string) => void = () => undefined;
+    respond("session_retranscribe", new Promise((_, no) => (refuse = no)));
+    fireEvent.click(again("Site visit"));
+    fireEvent.click(again("Site visit"));
+    await act(flushAsync);
+    expect(callsOf("session_retranscribe")).toHaveLength(1);
+    expect(again("Site visit")).toHaveAttribute("aria-disabled", "true");
+    await act(async () => refuse("Audio is in the Trash. The transcript stays."));
+    expect(screen.getByText("Audio is in the Trash. The transcript stays.")).toBeInTheDocument();
+    expect(again("Site visit")).not.toHaveAttribute("aria-disabled");
+  });
+
+  it.each([["no transcription key", "needs_transcription_key"], ["its sound never reached the server", "recording_missing"]])("offers none where trying again can't help: %s", async (_, code) => {
+    await show([], [failed("s1", "Site visit", {}, code), OLD]);
+    expect(rowOf("Site visit")).toHaveTextContent(/Transcription failed2m 38s$/);
+    expect(within(rowOf("Site visit")).queryByText("Try again")).toBeNull();
+  });
+
+  it("keeps its menu's arrow beside it, and has no Try again while recordings are picked", async () => {
+    list([failed("s1", "Site visit"), OLD]);
+    for (const [command, answer] of Object.entries({ bin_list: { data: [] }, pending_list: [], upload_list: [], list_clients: { data: [] } })) respond(command, answer);
+    render(<LibraryV2 rowMenu scopeRequest={{ scope: { kind: "view", view: "all" }, seq: 1 }} />);
+    await act(flushAsync);
+    expect(within(rowOf("Site visit")).getByRole("button", { name: "More for Site visit" })).toBeInTheDocument();
+    expect(rowOf("Site visit")).toHaveClass("el-rec--stopped");
+    expect(again("Site visit")).toBeInTheDocument();
+    fireEvent.click(within(rowOf("Zoom with Acme")).getByRole("checkbox", { name: "Select Zoom with Acme" }));
+    await act(flushAsync);
+    expect(within(rowOf("Site visit")).queryByText("Try again")).toBeNull();
+    expect(rowOf("Site visit")).toHaveTextContent(/Transcription failed2m 38s$/);
+  });
+
+  it("the table says the same in its Status", async () => {
+    window.localStorage.setItem("echoledger-v2-library-layout", "table");
+    await show([], [failed("s1", "Site visit"), OLD]);
+    const row = screen.getByRole("button", { name: "Site visit" }).closest("tr") as HTMLElement;
+    expect(within(row).getByText("Transcription failed").closest(".el-rec-state")).toHaveClass("el-rec-state--danger");
+    respond("session_retranscribe", {});
+    fireEvent.click(within(row).getByRole("button", { name: "Try again" }));
+    await act(flushAsync);
+    expect(callsOf("session_retranscribe")).toEqual([{ id: "s1", language: "ur" }]);
   });
 });
 
@@ -370,7 +457,7 @@ describe("from the queue to its place in the list", () => {
     expect(within(files()!).getByText("Interview").closest("li")).toHaveTextContent(/^InterviewUploaded$/);
     expect(ring("Interview")).toHaveAttribute("aria-valuenow", "100");
     await library([recording("s1", "Interview", { status: "failed", transcript: words({ final_status: "failed" }) }), OLD]);
-    expect(rowOf("Interview")).toHaveTextContent("Failed · Try again");
+    expect(rowOf("Interview")).toHaveTextContent(/Transcription failed.*Try again/);
     expect(files()).toBeNull();
   });
 
@@ -390,7 +477,7 @@ describe("from the queue to its place in the list", () => {
     await library([recording("s1", "Interview", { status: "processing", transcript: words() }), OLD]);
     expect(rowOf("Interview")).toHaveTextContent("Transcribing…");
     await library([recording("s1", "Interview", { status: "failed", transcript: words({ final_status: "failed", final_error_code: "provider_timeout" }) }), OLD]);
-    expect(rowOf("Interview")).toHaveTextContent("Failed · Try again");
+    expect(rowOf("Interview")).toHaveTextContent(/Transcription failed.*Try again/);
   };
 
   it("a Cancel that came too late changes nothing: the file is through, and its recording is never missing, whatever becomes of it", async () => {
@@ -530,7 +617,7 @@ describe("the whole way in one group", () => {
     await sent([s1({ status: "processing", transcript: words() }), OLD]);
     await library([s1({ status: "failed", transcript: words({ final_status: "failed", final_error_code: "provider_timeout" }) }), OLD]);
     expect(files()).toBeNull();
-    expect(rowOf("Interview")).toHaveTextContent("Failed · Try again");
+    expect(rowOf("Interview")).toHaveTextContent(/Transcription failed.*Try again/);
     expect(rowOf("Interview"), "nothing is ready").not.toHaveClass("el-rec--ready");
     await library([s1({ status: "processing", transcript: words() }), OLD]);
     expect(files()).toBeNull();

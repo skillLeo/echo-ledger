@@ -41,6 +41,7 @@ import { RecordingsTab } from "./RecordingsTab";
 import { useFrontRefresh, useLiveLibrary } from "../library/liveLibrary";
 import { Glide } from "../library/Glide";
 import { filesOf, QueueV2, queueFor, queueNotice, useComing, useNotUploaded } from "../library/QueueV2";
+import { useTranscribeAgain } from "../library/tryAgain";
 import { useLibraryQueue } from "../../views/main/LibraryQueue";
 import { useRowViews } from "../../lib/rowViews";
 import { FilesTab, fileLine } from "./FilesTab";
@@ -263,6 +264,7 @@ export function WorkspaceV2({
   const rowViews = useRowViews(own, live.quietSync);
   // A file brought into it stands with those that still go up until its recording is ready, as in the Library.
   const coming = useComing(own, rowViews.summaryFor);
+  const again = useTranscribeAgain(say);
   const above = useMemo(() => new Set([...notUploaded.queued, ...coming.map((i) => i.id)]), [notUploaded, coming]);
   // Classic's summary: how many, and when the last call was.
   const lastCall = useMemo(() => (own ? latestStart(own) : undefined), [own]);
@@ -330,7 +332,7 @@ export function WorkspaceV2({
       </header>
       <Tabs label={t("Project")} value={tabs.some((item) => item.value === tab) ? tab : tabs[0].value} onChange={setTab} tabs={tabs}>
         {tab === "overview" && v2 && (
-          <ProjectOverview projectName={project.name} recent={newest} ws={ws} aiOn={aiNotes && !askLocked && ws?.ai.configured !== false} summaryFor={rowViews.summaryFor}
+          <ProjectOverview projectName={project.name} recent={newest} ws={ws} aiOn={aiNotes && !askLocked && ws?.ai.configured !== false} summaryFor={rowViews.summaryFor} again={again}
             onAsk={aiNotesInPlan && !askLocked ? (question) => { setAsked({ question, seq: Date.now() }); setTab("ask"); } : null}
             onOpenRecording={onOpenRecording} onRecordings={() => setTab("recordings")} onRecordHere={onRecordHere} onRequest={onRequest}
             onRules={rules ? () => setTab("settings") : null} labelsV2={labelsV2} />
@@ -338,7 +340,7 @@ export function WorkspaceV2({
         {tab === "recordings" && !v2 && keepForever}
         {tab === "recordings" && (
           <RecordingsTab project={project} projects={all} items={items} itemsFailed={itemsFailed} folders={folders} onRetry={() => setAttempt((n) => n + 1)}
-            summaryFor={rowViews.summaryFor} above={above}
+            summaryFor={rowViews.summaryFor} above={above} again={again}
             onTheirWay={(row) => <QueueV2 queue={projectQueue} parts="progress" known={notUploaded} coming={coming.map((item) => ({ id: item.id, row: row(item) }))} onOpen={onOpenRecording} />}
             onOpenRecording={onOpenRecording} onOpenProject={onOpenProject} onMoveRecordings={onMoveRecordings} onLibrary={onLibrary}
             rules={v2 ? undefined : rulesPart} labelsV2={labelsV2} />

@@ -19,7 +19,7 @@ import type { LibraryQueueState } from "../../views/main/LibraryQueue";
 import { Banner, Button, Card, Dialog, Icons, List, ListRow, TextField } from "../components";
 import { Menu, type MenuItem } from "../components/Menu";
 import { SourceAvatar } from "./SourceAvatar";
-import { FileRow, WayAct, WayRow } from "./WayRow";
+import { FileRow, TryAgain, WayAct, WayRow } from "./WayRow";
 import { rowDuration, rowState, wayOf } from "./model";
 import { CALL_WORDS } from "../../lib/callChoice";
 import { heldRowLine, heldTooLong, openFreeUp, useKnownStorage } from "../../lib/storage";
@@ -355,8 +355,9 @@ export function QueueV2({ queue: q, reviewRequest, openWaiting = false, parts = 
   const filesId = useId();
   const root = useRef<HTMLDivElement>(null);
   /**
-   * Cancel with the keyboard takes the row it stands on: the keyboard goes on to the next row's action, or the one before
-   * it, else to the list's first recording, and never falls out of the page. A pointer leaves it alone.
+   * Cancel, Discard, Delete or Try again with the keyboard can take the row it stands on: the keyboard goes on to the next
+   * row's action, or the one before it, else to the list's first recording, and never falls out of the page. A pointer
+   * leaves it alone.
    */
   const leaves = useRef<{ row: Element; near: (Element | null)[] } | null>(null);
   useEffect(() => {
@@ -372,18 +373,19 @@ export function QueueV2({ queue: q, reviewRequest, openWaiting = false, parts = 
   const shown = open && pending.length > 0;
   /** Opens a recording's own page, once the server's list has one. */
   const opens = (item: UploadItem) => (onOpen && item.sessionId && known?.queued.has(item.sessionId) ? () => onOpen(item.sessionId!) : undefined);
-  const cancel = (item: UploadItem, keys: boolean) => {
+  /** What is done with one of these rows, and where the keyboard goes when that takes it. */
+  const act = (item: UploadItem, run: (item: UploadItem) => Promise<void>) => (keys: boolean) => {
     const row = root.current?.querySelector(`[data-way-id="${CSS.escape(item.sessionId ?? item.id)}"]`);
     if (row && keys) leaves.current = { row, near: [row.nextElementSibling, row.previousElementSibling] };
-    void q.cancelImport(item);
+    void run(item);
   };
   const inSight = many && !unfolded ? foldedFiles(files) : files;
   const fileRows = inSight.map((f) => (f.state === "coming" ? <Fragment key={f.key}>{f.row}</Fragment> : (
     <FileRow key={f.key} item={f.item} land={f.land} many={many && unfolded} compact={compact} busy={busy === f.item.id} onOpen={opens(f.item)}
-      onCancel={(keys) => cancel(f.item, keys)} onRetry={() => void q.retry(f.item)} />
+      onCancel={act(f.item, q.cancelImport)} onRetry={act(f.item, q.retry)} />
   )));
   /** Try again, where it can help. */
-  const again = (item: UploadItem) => stoppedLine(item).again && <WayAct main disabled={busy === item.id} onClick={() => void q.retry(item)}>{t("Try again")}</WayAct>;
+  const again = (item: UploadItem) => stoppedLine(item).again && <TryAgain busy={busy === item.id} onClick={act(item, q.retry)} />;
   const unfold = many && (unfolded || inSight.length < files.length) && (
     <WayAct expanded={unfolded} controls={filesId} onClick={() => setUnfolded((v) => !v)}>{unfolded ? t("Show less") : t("Show all")}</WayAct>
   );
@@ -481,7 +483,7 @@ export function QueueV2({ queue: q, reviewRequest, openWaiting = false, parts = 
         <Section title={t("Uploads that need you")} heading={tc("Uploads that need you · :count", failed.length)}>
           {failed.map((item) => (
             <WayRow key={item.id} item={item} compact={compact} stopped line={stoppedLine(item).text} acts={<>
-              <WayAct disabled={busy === item.id} onClick={() => void q.discardUpload(item)}>{t("Discard")}</WayAct>
+              <WayAct disabled={busy === item.id} onClick={act(item, q.discardUpload)}>{t("Discard")}</WayAct>
               {again(item)}
             </>} />
           ))}
@@ -495,7 +497,7 @@ export function QueueV2({ queue: q, reviewRequest, openWaiting = false, parts = 
             // The heading says where they are; longer than the days the server said (else the plan's now), the row asks for space.
             const days = item.storageFullDays ?? storageDays;
             return (
-              <WayRow key={item.id} item={item} compact={compact} reason quiet={<WayAct quiet disabled={busy === item.id} onClick={() => void q.deleteHeld(item)}>{t("Delete")}</WayAct>}
+              <WayRow key={item.id} item={item} compact={compact} reason quiet={<WayAct quiet disabled={busy === item.id} onClick={act(item, q.deleteHeld)}>{t("Delete")}</WayAct>}
                 line={<span data-testid="held-line">{upload(item, heldTooLong(item.storageFullAt, days) ? heldRowLine(item.storageFullAt, days) : t("Waiting for space"))}</span>} />
             );
           })}
@@ -517,7 +519,7 @@ export function QueueV2({ queue: q, reviewRequest, openWaiting = false, parts = 
           end={items.length > 1 && <WayAct disabled={bulkBusy} onClick={() => void q.discardHeld(items)}>{tc("Discard all :count", items.length)}</WayAct>}>
           {items.map((item) => (
             <WayRow key={item.id} item={item} compact={compact} line={pieces([queueSource(item), rowDuration(item.durationMs)].filter(Boolean))}
-              acts={<WayAct disabled={bulkBusy || busy === item.id} onClick={() => void q.discardUpload(item)}>{t("Discard")}</WayAct>} />
+              acts={<WayAct disabled={bulkBusy || busy === item.id} onClick={act(item, q.discardUpload)}>{t("Discard")}</WayAct>} />
           ))}
         </Section>
       ))}

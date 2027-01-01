@@ -147,21 +147,23 @@ export function pausedLine(why: string | null | undefined, lang?: Lang): string 
 const serversOwn = (said: string, lang?: Lang) => (lineDir(said, lang) === "ltr" ? isolate(said) : said);
 
 /**
- * Why an upload stopped, in a customer's words: what happened, and that it is still on this computer. The core keeps the
- * sound until the server has all of it. Only where a file can't be found here is that not true: an imported one is one
- * file, so it is gone and trying again can't help (`again`); a call goes up in up to three, and the core doesn't say
- * which of them is missing, so nothing is said of its sound.
+ * Why an upload stopped, in a customer's words: the reason, where a person can use one, else that it was interrupted; and
+ * that it is safe on this computer, as the core keeps the sound until the server has all of it. Only where a file can't be
+ * found here is that not true: an imported one is one file, so it is gone and trying again can't help (`again`); a call
+ * goes up in up to three, and the core doesn't say which of them is missing, so nothing is said of its sound.
  */
 export function stoppedLine(upload: { lastError?: string | null; imported?: boolean }, lang?: Lang): { text: string; again: boolean } {
   const { t } = wordsIn(lang);
   const why = upload.lastError;
   const fault = uploadFault(why);
-  if (fault === "gone") return upload.imported ? { text: t("This recording isn't on this computer any more"), again: false } : { text: t("Upload stopped"), again: true };
-  const what = fault === "incomplete" ? t("It didn't arrive complete.")
-    : fault === "deleted" ? t("This recording was deleted on the server, so its upload was stopped.")
-      : fault === "too large" ? t("This file is too large for the server.")
-        : fault === "refused" ? t("The server did not accept this.") : why && serversOwn(t(why), lang);
-  return { text: [what, t("It is still on this computer.")].filter(Boolean).join(" "), again: true };
+  if (fault === "gone") return upload.imported ? { text: t("This recording isn't on this computer any more"), again: false } : { text: t("Upload interrupted."), again: true };
+  const reason = fault === "deleted" ? t("This recording was deleted on the server, so its upload was stopped.")
+    : fault === "too large" ? t("This file is too large for the server.")
+      : fault === "refused" ? t("The server did not accept this.")
+        : fault === null && why ? serversOwn(t(why), lang) : null;
+  const text = reason ? [reason, t("It is still on this computer.")]
+    : [t("Upload interrupted."), upload.imported ? t("Your file is safe on this computer.") : t("Your recording is safe on this computer.")];
+  return { text: text.join(" "), again: true };
 }
 
 /** What the words for an upload need to know of it. */

@@ -1,7 +1,7 @@
 // A recording's row in the Library list (docs/PLAN_V2_1_POLISH.md UX-06 + DES-04): 56 px (44 px compact), a 32 px mark
 // (a caller's initials on a tinted circle, a voice note's mic, a meeting's calendar) with the app's 14 px badge, then two
 // lines: who or what and when; the first words or the state in the glossary's words, and how long ("2m 38s"). No device
-// badge, no pin, no coloured chip but Failed · Retry; a meeting's screens mark stays (the project and the bookmarks are
+// badge, no pin, nothing coloured but a failure and its Try again; a meeting's screens mark stays (the project and the bookmarks are
 // the Table's, the recording's and the filters'). On hover or keyboard focus the end side shows the row's actions
 // (Transcribe for Audio only · Pin · Label · ⋯) in place of when and how long; the row's height doesn't change.
 // On its way (uploading, transcribed, improved) its mark is an outline without a colour, the ring round it as far as the app
@@ -27,7 +27,7 @@ const AVATAR_ICONS = { mic: Icons.VoiceNoteIcon, calendar: Icons.CalendarIcon, p
 
 /**
  * Line 2's words: the first words, in the recording's own language (an Arabic line in the Arabic face), or the state
- * (grey; only Failed · Retry is in the danger colour, with its icon).
+ * (grey; only a failure is in the danger colour, with its sign).
  */
 export function RowMetaText({ r }: { r: Pick<RowModel, "meta" | "state" | "converting" | "words" | "wordsLang"> & Partial<Pick<RowModel, "from">> }) {
   const heard = r.words && r.wordsLang && r.meta.endsWith(r.words) ? r.words : null;
@@ -35,7 +35,7 @@ export function RowMetaText({ r }: { r: Pick<RowModel, "meta" | "state" | "conve
   const tone = failed ? " el-rec-state--danger" : r.state ? " el-rec-state--quiet" : "";
   return (
     <span className={`el-rec-state${tone}`} data-state={r.state?.key} data-testid={r.converting === "making" ? "row-converting" : undefined}>
-      {failed && <Icon icon={Icons.RefreshIcon} />}
+      {failed && <Icon icon={Icons.WarningIcon} />}
       {/* A file's Latin name opens the line, and the browser's "auto" would read the whole line by it. */}
       <span dir={r.from ? lineDir(r.meta) : "auto"}>{heard ? <>{r.meta.slice(0, -heard.length)}<span lang={r.wordsLang}>{heard}</span></> : r.meta}</span>
     </span>
@@ -119,6 +119,8 @@ export type RecordingRowProps = {
   onPick?: (e: ReactMouseEvent<HTMLElement>) => void;
   /** The hover actions (in place of when and how long), the ⋯ last. */
   actions?: ReactNode;
+  /** Try again, for one that failed: at the end of line 2, where a file that didn't go up has it (WayRow.tsx). */
+  again?: ReactNode;
   /** The recording you came back from (UX-25): a quiet tint, not the selection's. */
   last?: boolean;
   /** Not opened yet by this person: the dot before its title (the web's and the phone's). */
@@ -135,7 +137,7 @@ export type RecordingRowProps = {
   labelChips?: boolean;
 };
 
-export function RecordingRow({ item, r, compact, choosing, picked, labels, onLabel, recovered, onClick, onPointerDown, onContextMenu, onPick, actions, last = false, unread = false, current = false, fresh = false, menu, important = false, labelChips = false }: RecordingRowProps) {
+export function RecordingRow({ item, r, compact, choosing, picked, labels, onLabel, recovered, onClick, onPointerDown, onContextMenu, onPick, actions, again, last = false, unread = false, current = false, fresh = false, menu, important = false, labelChips = false }: RecordingRowProps) {
   const id = useId();
   // It was on its way until now: the circle fills and the words come, once; a row that comes ready simply is. A file's name
   // is then often a name of its own ("Delivery dates…"), which comes the same way.
@@ -145,8 +147,8 @@ export function RecordingRow({ item, r, compact, choosing, picked, labels, onLab
   const named = ready && onItsWay.current !== r.title;
   // Said with the row, though not all shown: pinned (its section says so), every label (up to three dots show), Recovered.
   const marks = [item.pinned ? t("Pinned") : null, menu && important ? t("Important") : null, ...labels.map((l) => l.name)].filter(Boolean).join(", ");
-  const described = [unread && `${id}-unread`, `${id}-meta`, marks && `${id}-marks`, recovered && `${id}-recovered`, `${id}-when`, `${id}-length`].filter(Boolean).join(" ");
-  const cls = ["el-rec", compact && "el-rec--compact", choosing && "el-rec--picking", picked && "el-rec--selected", last && !picked && !current && "el-rec--last", current && !picked && "el-rec--current", actions && !menu && "el-rec--actions", menu && "el-rec--menu-v2", menu?.active && "el-rec--menu-open", menu && unread && "el-rec--unread", fresh && "el-rec--fresh", r.way && "el-rec--way", ready && "el-rec--ready", named && "el-rec--named"].filter(Boolean).join(" ");
+  const described = [unread && `${id}-unread`, `${id}-meta`, marks && `${id}-marks`, recovered && `${id}-recovered`, `${id}-when`, !again && `${id}-length`].filter(Boolean).join(" ");
+  const cls = ["el-rec", compact && "el-rec--compact", again && "el-rec--stopped", choosing && "el-rec--picking", picked && "el-rec--selected", last && !picked && !current && "el-rec--last", current && !picked && "el-rec--current", actions && !menu && "el-rec--actions", menu && "el-rec--menu-v2", menu?.active && "el-rec--menu-open", menu && unread && "el-rec--unread", fresh && "el-rec--fresh", r.way && "el-rec--way", ready && "el-rec--ready", named && "el-rec--named"].filter(Boolean).join(" ");
   return (
     <li className={cls} onContextMenu={(e) => { e.preventDefault(); onContextMenu(e); }}>
       <button type="button" className="el-rec__hit" aria-labelledby={`${id}-title`} aria-describedby={described}
@@ -189,8 +191,11 @@ export function RecordingRow({ item, r, compact, choosing, picked, labels, onLab
           <span className="el-rec__end" id={`${id}-when`}><bdi>{r.when}</bdi></span>
         </span>
         <span className="el-rec__line el-rec__line--2 el-caption">
-          <span className="el-rec__meta" id={`${id}-meta`}>{r.screens > 0 && <><ScreensMark count={r.screens} />{" "}</>}<RowWords item={item} r={r} /></span>
-          <span className="el-rec__end" id={`${id}-length`}><bdi>{r.duration}</bdi></span>
+          <span className="el-rec__meta" id={`${id}-meta`}>{r.screens > 0 && <><ScreensMark count={r.screens} />{" "}</>}<RowWords item={item} r={r} />
+            {/* Its Try again stands at the end, so how long it is follows what happened. */}
+            {again && r.duration && <span className="el-rec__beside"><span aria-hidden="true">{" · "}</span><bdi>{r.duration}</bdi></span>}</span>
+          {!again && <span className="el-rec__end" id={`${id}-length`}><bdi>{r.duration}</bdi></span>}
+          {again && actions && !menu && <span className="el-rec__actions">{actions}</span>}
           {/* It stands over the length's end and takes its place under the pointer, so the row never moves as that comes and goes. */}
           {menu && (
             <button type="button" className="el-rec__chevron" aria-label={menu.label} title={menu.label} aria-haspopup="menu" aria-expanded={menu.open}
@@ -198,9 +203,10 @@ export function RecordingRow({ item, r, compact, choosing, picked, labels, onLab
               <Icon icon={Icons.ChevronDownIcon} />
             </button>
           )}
+          {again && <span className="el-way__acts">{again}</span>}
         </span>
       </span>
-      {actions && !menu && <span className="el-rec__actions">{actions}</span>}
+      {actions && !menu && !again && <span className="el-rec__actions">{actions}</span>}
     </li>
   );
 }

@@ -3,7 +3,7 @@
 // contract's summary, which costs nothing to read), only while its AI is on; an Ask box that opens Ask with the
 // question; its five newest recordings with View all. A project with nothing in it yet shows three first steps instead
 // (Record here, Request files, Add a filing rule). Every word is the window's language; the project's own text is its own.
-import { useState, type FormEvent } from "react";
+import { useState, type FormEvent, type ReactNode } from "react";
 import type { ClientWorkspace, LibraryItem, MemoryLine, ViewsSummary } from "../../lib/ipc";
 import { rowDate, timestamp } from "../../lib/format";
 import { fieldDir, lineDir, t, useLanguage } from "../../i18n";
@@ -37,6 +37,8 @@ export type ProjectOverviewProps = {
   /** The project's AI runs (on for it, in the plan, set up on the server): the summary shows. */
   aiOn: boolean;
   summaryFor?: (item: LibraryItem) => ViewsSummary | null;
+  /** A failed recording's Try again, as in the Library (tryAgain.tsx). */
+  again?: (item: LibraryItem) => ReactNode;
   onAsk?: ((question: string) => void) | null;
   onOpenRecording: (id: string, ms?: number) => void;
   onRecordings: () => void;
@@ -64,7 +66,7 @@ function Line({ line, onOpenRecording, date }: { line: MemoryLine; onOpenRecordi
   );
 }
 
-export function ProjectOverview({ projectName, recent, ws, aiOn, summaryFor, onAsk, onOpenRecording, onRecordings, onRecordHere, onRequest, onRules, labelsV2 = false }: ProjectOverviewProps) {
+export function ProjectOverview({ projectName, recent, ws, aiOn, summaryFor, again, onAsk, onOpenRecording, onRecordings, onRecordHere, onRequest, onRules, labelsV2 = false }: ProjectOverviewProps) {
   useLanguage();
   const labelsByKey = useLabelsByKey(labelsV2);
   const [question, setQuestion] = useState("");
@@ -146,7 +148,7 @@ export function ProjectOverview({ projectName, recent, ws, aiOn, summaryFor, onA
             {recent.slice(0, OVERVIEW_MAX).map((item) => (
               <RecordingRow key={item.id} item={item} r={rowModel(item, undefined, summaryFor ? summaryFor(item) : item.transcript?.views)} compact={false} choosing={false} picked={false}
                 labels={rowLabels(item, labelsByKey, labelsV2)} labelChips={labelsV2}
-                recovered={null} onContextMenu={() => undefined} onPointerDown={() => undefined} onClick={() => onOpenRecording(item.id)} />
+                recovered={null} again={again?.(item)} onContextMenu={() => undefined} onPointerDown={() => undefined} onClick={() => onOpenRecording(item.id)} />
             ))}
           </List>
         </section>

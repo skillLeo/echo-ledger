@@ -3,7 +3,7 @@
 // colour yet; while it goes up the ring goes round it; once the recording is ready the circle is filled (RecordingRow).
 // One line says how it stands, and at the row's end, where the others have their time, how long it still takes. Cancel
 // comes there with the pointer or the keyboard; what needs the person stays in sight.
-import { useId, type ReactNode } from "react";
+import { useId, useLayoutEffect, useRef, type ReactNode, type Ref } from "react";
 import type { UploadItem } from "../../lib/ipc";
 import { kindOfUpload } from "../../lib/films";
 import { uploadTitle } from "../../lib/pending";
@@ -28,12 +28,28 @@ function Sign({ item }: { item: UploadItem }) {
  * One small action at a row's or a heading's end, in words. `main`: the one thing that helps here (the accent). `quiet`:
  * only with the pointer or the keyboard on the row (always where there is no pointer). `expanded`, `controls`: it opens
  * and closes that list. What it runs hears whether the keyboard pressed it (a click without a pointer has no count).
+ * While it is `disabled` it does nothing and keeps the keyboard, which a disabled button would lose.
  */
-export function WayAct({ children, onClick, disabled, main = false, quiet = false, expanded, controls }: {
-  children: ReactNode; onClick: (keys: boolean) => void; disabled?: boolean; main?: boolean; quiet?: boolean; expanded?: boolean; controls?: string;
+export function WayAct({ children, onClick, disabled = false, main = false, quiet = false, expanded, controls, ref }: {
+  children: ReactNode; onClick: (keys: boolean) => void; disabled?: boolean; main?: boolean; quiet?: boolean; expanded?: boolean; controls?: string; ref?: Ref<HTMLButtonElement>;
 }) {
   const cls = ["el-way__act", main && "el-way__act--main", quiet && "el-way__act--quiet"].filter(Boolean).join(" ");
-  return <button type="button" className={cls} disabled={disabled} aria-expanded={expanded} aria-controls={controls} onClick={(e) => onClick(e.detail === 0)}>{children}</button>;
+  return <button type="button" ref={ref} className={cls} aria-disabled={disabled || undefined} aria-expanded={expanded} aria-controls={controls} onClick={(e) => !disabled && onClick(e.detail === 0)}>{children}</button>;
+}
+
+/**
+ * Try again, the same in every row that failed: at the end of its second line, in the accent. It goes once the row says
+ * something else; the keyboard then stays on the row.
+ */
+export function TryAgain({ busy, onClick }: { busy: boolean; onClick: (keys: boolean) => void }) {
+  const button = useRef<HTMLButtonElement>(null);
+  useLayoutEffect(() => {
+    const mine = button.current;
+    return () => {
+      if (mine && document.activeElement === mine) [...(mine.closest("li, tr")?.querySelectorAll<HTMLElement>(".el-rec__hit, [data-row-id], .el-way__act") ?? [])].find((b) => b !== mine)?.focus();
+    };
+  }, []);
+  return <WayAct main ref={button} disabled={busy} onClick={onClick}>{t("Try again")}</WayAct>;
 }
 
 /**
@@ -81,7 +97,7 @@ export function WayRow({ item, line, left = null, acts, quiet, ring, compact = f
           )}
         </span>
         <span className="el-rec__line el-rec__line--2 el-caption">
-          <span className={stopped ? "el-way__line el-way__line--stopped" : "el-way__line"} id={`${id}-line`} dir={piecesDir(line)}>{stopped && <Icon icon={Icons.RefreshIcon} />}{line}</span>
+          <span className={stopped ? "el-way__line el-way__line--stopped" : "el-way__line"} id={`${id}-line`} dir={piecesDir(line)}>{stopped && <Icon icon={Icons.WarningIcon} />}{line}</span>
           {acts && <span className="el-way__acts" role="group" aria-label={title}>{acts}</span>}
         </span>
       </span>
@@ -102,7 +118,7 @@ export function FileRow({ item, land = false, many = false, compact, busy, onOpe
   busy: boolean;
   onOpen?: () => void;
   onCancel: (keys: boolean) => void;
-  onRetry: () => void;
+  onRetry: (keys: boolean) => void;
 }) {
   const now = useUploadNow(item.id);
   const percent = land ? 100 : now ? now.percent : item.progress;
@@ -116,6 +132,6 @@ export function FileRow({ item, land = false, many = false, compact, busy, onOpe
       left={land ? null : etaText(now?.left)}
       ring={land || item.state === "uploading" || item.state === "verifying" ? { value: item.state === "verifying" ? 100 : percent } : paused && percent ? { value: percent, still: true } : undefined}
       quiet={land || item.state === "verifying" ? undefined : <WayAct quiet disabled={busy} onClick={onCancel}>{t("Cancel")}</WayAct>}
-      acts={stopped?.again && <WayAct main disabled={busy} onClick={onRetry}>{t("Try again")}</WayAct>} />
+      acts={stopped?.again && <TryAgain busy={busy} onClick={onRetry} />} />
   );
 }

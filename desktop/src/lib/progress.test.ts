@@ -82,24 +82,27 @@ describe("clear progress", () => {
   });
 
   const stopped = (lastError: string | null, imported = true) => stoppedLine({ lastError, imported }, "en");
-  it("one that stopped: what happened in a customer's words, and that it is still on this computer, where that is true", () => {
-    const here = "It is still on this computer.";
+  it("one that stopped: interrupted, and that it is safe on this computer, where that is true", () => {
     // The core checks the file's sum: nobody outside knows what that is.
-    for (const why of ["The server could not verify this upload.", "The server doesn't have all of its audio. Press Try again to upload it."]) {
-      expect(stopped(why)).toEqual({ text: `It didn't arrive complete. ${here}`, again: true });
+    for (const why of ["The server could not verify this upload.", "The server doesn't have all of its audio. Press Try again to upload it.", null]) {
+      expect(stopped(why)).toEqual({ text: "Upload interrupted. Your file is safe on this computer.", again: true });
+      expect(stopped(why, false), "nobody made a file of a call").toEqual({ text: "Upload interrupted. Your recording is safe on this computer.", again: true });
     }
+  });
+
+  it("one that stopped for a reason a person can use says the reason", () => {
+    const here = "It is still on this computer.";
     expect(stopped("This recording was deleted. Press Try again to upload it."))
       .toEqual({ text: `This recording was deleted on the server, so its upload was stopped. ${here}`, again: true });
     expect(stopped("This file is too large for the server.")).toEqual({ text: `This file is too large for the server. ${here}`, again: true });
     expect(stopped("Server returned 413: Request Entity Too Large").text).toBe(`This file is too large for the server. ${here}`);
     expect(stopped("Server returned 403: <html>Forbidden</html>").text).toBe(`The server did not accept this. ${here}`);
-    expect(stopped(null), "no reason came").toEqual({ text: here, again: true });
   });
 
   it("one whose file can't be found here: an imported one is gone, and trying again can't help; a call may lack a side file only, so nothing is said of its sound", () => {
     for (const why of ["I/O error: No such file or directory (os error 2)", "I/O error: Das System kann die angegebene Datei nicht finden. (os error 2)"]) {
       expect(stopped(why)).toEqual({ text: "This recording isn't on this computer any more", again: false });
-      expect(stopped(why, false)).toEqual({ text: "Upload stopped", again: true });
+      expect(stopped(why, false)).toEqual({ text: "Upload interrupted.", again: true });
     }
   });
 

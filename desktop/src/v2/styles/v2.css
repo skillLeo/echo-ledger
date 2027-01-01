@@ -3649,7 +3649,7 @@ span.el-rec__label { pointer-events: none; }
 .el-menu--row { min-inline-size: calc(var(--el-space-64) * 3.5); max-inline-size: min(calc(var(--el-space-64) * 4), calc(100% - var(--el-space-16))); }
 /* Its keys smaller and closer, as a system menu's, so Windows' long ones (Ctrl+Shift+L) keep each word on one line. */
 .el-menu--row .el-menu__shortcut { font-size: var(--el-text-caption-size); padding-inline-start: var(--el-space-12); white-space: nowrap; }
-/* Line 2's state: grey words; Failed · Retry and No audio in the danger colour (the only red on a row). */
+/* Line 2's state: grey words; a failure in the danger colour (the only red on a row). */
 .el-rec-state { display: inline-flex; align-items: center; gap: var(--el-space-4); min-inline-size: 0; max-inline-size: 100%; }
 .el-rec-state > span[dir] { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* The recording's own words in the line's size: their language gives them only its letters. */
@@ -3706,6 +3706,12 @@ span.el-rec__label { pointer-events: none; }
 .el-way .el-rec__title { font-weight: var(--el-text-body-weight); }
 .el-way .el-rec__line--2 { gap: var(--el-space-16); }
 .el-way__line { flex: 1; min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-variant-numeric: tabular-nums; }
+/* A recording that failed: its Try again stands at the end of its second line, as a file's does, so how long it is follows
+   the words, and what comes with the pointer (the arrow of its menu, or the buttons) comes before it and moves nothing. */
+.el-rec--stopped .el-rec__line--2 { gap: var(--el-space-16); }
+.el-rec__beside { flex: none; margin-inline-start: calc(-1 * var(--el-space-8)); white-space: pre; font-variant-numeric: tabular-nums; }
+.el-rec--menu-v2.el-rec--stopped .el-rec__chevron { margin-inline: 0; }
+.el-rec--stopped .el-rec__actions { position: static; margin-block: calc(-1 * var(--el-space-8)); }
 /* One that stopped: the red and the sign of every failure in the list (.el-rec-state--danger). */
 .el-way__line--stopped { color: var(--el-role-danger-default); }
 .el-way__line--stopped > .el-icon { vertical-align: text-bottom; margin-inline-end: var(--el-space-4); }
@@ -3724,13 +3730,13 @@ span.el-rec__label { pointer-events: none; }
 .el-way__end > * { grid-area: 1 / 1; }
 .el-way__acts { flex: none; display: inline-flex; align-items: center; gap: var(--el-space-16); margin-inline-start: auto; }
 .el-way__act {
-  position: relative; flex: none; border: 0; padding: 0; background: transparent; border-radius: var(--el-radius-sm);
+  position: relative; flex: none; border: 0; padding: var(--el-space-4) 0; margin-block: calc(-1 * var(--el-space-4)); background: transparent; border-radius: var(--el-radius-sm);
   color: var(--el-role-text-primary); font: inherit; cursor: pointer; transition: opacity var(--el-motion-fast) var(--el-motion-ease-out);
 }
-/* Small words, a large place to press. */
+/* Small words, a large place to press: 24 px of its own, as a row that opens lies under it, and more where nothing else is. */
 .el-way__act::after { content: ""; position: absolute; inset-block: calc(var(--el-space-12) * -1); inset-inline: calc(var(--el-space-8) * -1); }
 .el-way__act:hover { text-decoration: underline; text-underline-offset: var(--el-space-2); }
-.el-way__act:disabled { color: var(--el-role-text-disabled); cursor: default; text-decoration: none; }
+.el-way__act[aria-disabled="true"] { color: var(--el-role-text-disabled); cursor: default; text-decoration: none; }
 .el-way__act--main { color: var(--el-role-accent-text); font-weight: var(--el-text-body-strong-weight); }
 .el-way__act--quiet { opacity: 0; }
 .el-way:is(:hover, :focus-within) .el-way__act--quiet { opacity: 1; }
@@ -3748,6 +3754,8 @@ span.el-rec__label { pointer-events: none; }
   padding: var(--el-space-16) var(--el-space-8) var(--el-space-8);
   margin: calc(-1 * var(--el-space-16)) calc(-1 * var(--el-space-8)) calc(-1 * var(--el-space-8));
 }
+/* The sign of a failure stands at the middle of the line, as on a recording's row: the letters hang far below their line here. */
+:lang(ur) .el-way__line--stopped > .el-icon { vertical-align: middle; }
 /* A reason of two lines takes none under it: that would show the heads of a third. */
 :lang(ur) .el-way--reason .el-way__line { padding-block-end: 0; margin-block-end: 0; }
 /* Numbers in the list, its tabs and its title use the app's font with tabular figures, never the monospace one (UX-05,

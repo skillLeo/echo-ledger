@@ -29,7 +29,7 @@ const hitName = (title: string | null | undefined): string => title?.trim() || t
 /** A line of the app's own words around a name, read in its own words' direction (dir="auto" in English, as before). */
 const Said = ({ children }: { children: string }) => <span dir={lineDir(children)}>{children}</span>;
 
-export function RecordingsTab({ project, projects, items, itemsFailed, folders, onRetry, onOpenRecording, onOpenProject, onMoveRecordings, onLibrary, rules, summaryFor, onTheirWay, above, labelsV2 = false }: {
+export function RecordingsTab({ project, projects, items, itemsFailed, folders, onRetry, onOpenRecording, onOpenProject, onMoveRecordings, onLibrary, rules, summaryFor, onTheirWay, above, again, labelsV2 = false }: {
   project: { id: string; name: string };
   projects: readonly ClientFolder[];
   items: LibraryItem[] | null;
@@ -50,6 +50,8 @@ export function RecordingsTab({ project, projects, items, itemsFailed, folders, 
   onTheirWay?: (row: (item: LibraryItem) => ReactNode) => ReactNode;
   /** The recordings that stand up there: their own rows are left out, so none stands twice. */
   above?: ReadonlySet<string>;
+  /** A failed recording's Try again, as in the Library (tryAgain.tsx). */
+  again?: (item: LibraryItem) => ReactNode;
   /** labels_v2: the rows' labels as the Library's chips (icon and name), not dots. */
   labelsV2?: boolean;
 }) {
@@ -88,7 +90,7 @@ export function RecordingsTab({ project, projects, items, itemsFailed, folders, 
   const draw = (item: LibraryItem, r: RowModel, arrived: boolean) => (
     <RecordingRow key={item.id} item={item} r={r} compact={false} choosing={false} picked={false} fresh={arrived}
       labels={rowLabels(item, labelsByKey, labelsV2)} labelChips={labelsV2}
-      recovered={null} onContextMenu={() => undefined}
+      recovered={null} again={again?.(item)} onContextMenu={() => undefined}
       onPointerDown={(e) => { if (onMoveRecordings) beginRecordingDrag(e, () => ({ ids: [item.id], label: dragLabel([item.title]) }), onMoveRecordings); }}
       onClick={() => { if (!dragJustEnded()) onOpenRecording(item.id); }} />
   );
