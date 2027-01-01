@@ -62,6 +62,16 @@ class ClaudeAssistReportAi implements AssistReportAi
           call, or "". Never add a price, a date, a name or a promise that was not said in the call.
         TXT;
 
+    /** Behind the instructions when a part of the call is not in the input (`not_read` says which minutes). */
+    private const NOT_READ = <<<'TXT'
+        The call was too long to give you all of it: "not_read" says which minutes are missing from the transcript. Never
+        write that something was not said, not agreed, not asked or not answered because you do not find it: it may be in
+        those minutes.
+        TXT;
+
+    /** The stop reasons of an answer that did not come to its end: its own limit, or no room left in the model. */
+    public const CUT = ['max_tokens', 'model_context_window_exceeded'];
+
     private const LANGUAGES = [
         'urdu' => 'Urdu, in Urdu script',
         'roman_urdu' => 'Roman Urdu (Urdu in Latin letters, the way Pakistanis type it; English terms stay in English)',
@@ -82,7 +92,7 @@ class ClaudeAssistReportAi implements AssistReportAi
             $message = AiRest::ask(fn () => $this->client($key)->beta->messages->create(
                 model: $model,
                 maxTokens: (int) config('assist.report.max_output_tokens', 6000),
-                system: [['type' => 'text', 'text' => self::INSTRUCTIONS, 'cacheControl' => ['type' => 'ephemeral']]],
+                system: [['type' => 'text', 'text' => self::instructions($input), 'cacheControl' => ['type' => 'ephemeral']]],
                 messages: [['role' => 'user', 'content' => json_encode($input, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR)]],
                 outputConfig: ['effort' => 'medium', 'format' => ['type' => 'json_schema', 'schema' => self::schema()]],
                 // No retries here: every attempt is billed, and the report counts and charges each one it makes.
@@ -108,6 +118,12 @@ class ClaudeAssistReportAi implements AssistReportAi
         if ($message->stopReason === 'refusal') {
             throw new AssistReportFailed(self::UNAVAILABLE, $usage);
         }
+        // Cut on the way: what there is would read as the whole of it, so none of it is used.
+        if (in_array($message->stopReason, self::CUT, true)) {
+            Log::warning('Live Assist report was cut at its limit', ['stop_reason' => (string) $message->stopReason, 'output_tokens' => $usage['tokens']['output']]);
+
+            throw new AssistReportFailed(self::UNAVAILABLE, $usage, isCut: true);
+        }
         $text = '';
         foreach ($message->content as $block) {
             if (($block->type ?? null) === 'text') {
@@ -124,7 +140,13 @@ class ClaudeAssistReportAi implements AssistReportAi
 
     public function promptText(array $input): string
     {
-        return self::INSTRUCTIONS.json_encode(self::prepared($input), JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR).json_encode(self::schema(), JSON_THROW_ON_ERROR);
+        return self::instructions($input).json_encode(self::prepared($input), JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR).json_encode(self::schema(), JSON_THROW_ON_ERROR);
+    }
+
+    /** @param  array<string, mixed>  $input */
+    private static function instructions(array $input): string
+    {
+        return self::INSTRUCTIONS.(isset($input['not_read']) ? "\n\n".self::NOT_READ : '');
     }
 
     /**

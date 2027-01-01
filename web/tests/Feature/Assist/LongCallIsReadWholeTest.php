@@ -1,0 +1,338 @@
+<?php
+
+declare(strict_types=1);
+
+use Anthropic\Client;
+use App\Filament\Pages\LiveAssist\AssistReportPage;
+use App\Models\AssistSession;
+use App\Models\AssistUsage;
+use App\Models\Device;
+use App\Services\Assist\AssistAskAi;
+use App\Services\Assist\AssistPlans;
+use App\Services\Assist\AssistReport;
+use App\Services\Assist\AssistReportAi;
+use App\Services\Assist\CallLines;
+use App\Services\Assist\ClaudeAssistAskAi;
+use App\Services\Assist\ClaudeAssistReportAi;
+use App\Services\ClientAi\AnswerCut;
+use App\Services\CredentialVault;
+use App\Support\NotRead;
+use Filament\Facades\Filament;
+use GuzzleHttp\Psr7\Response;
+use Livewire\Livewire;
+use Psr\Http\Message\RequestInterface;
+use Tests\Feature\Security\Support\ApiClient;
+use Tests\Feature\Security\Support\SecurityFixtures as Fx;
+
+require_once __DIR__.'/Support/assist_helpers.php';
+require_once __DIR__.'/Support/long_call_helpers.php';
+
+uses(ApiClient::class);
+
+/*
+ * A long call is read whole: what was said only in its middle is in the report and in an answer about the call. What is
+ * still left out is said, with its minutes.
+ */
+
+beforeEach(fn () => assistRelaySetUp());
+
+/** All but [$cents] of the live allowance of [$device]'s person is spent. */
+function longCallCentsLeft(Device $device, AssistSession $session, int $cents): void
+{
+    $left = app(AssistPlans::class)->left($device->workspace_id, $device->user_id, false)['cents_left'];
+    AssistUsage::query()->create(['assist_session_id' => $session->id, 'workspace_id' => $device->workspace_id, 'user_id' => $device->user_id, 'suggestion_id' => 'spent',
+        'provider' => 'anthropic', 'model' => 'claude-haiku-5-5', 'mode' => 'fast', 'kind' => 'answer', 'cost_usd' => ($left - $cents) / 100, 'occurred_at' => now()]);
+    expect(app(AssistPlans::class)->left($device->workspace_id, $device->user_id, false)['cents_left'])->toBe($cents);
+}
+
+/** [$text] without the marks that keep a number in its place in a line that is written from right to left. */
+function longCallPlain(string $text): string
+{
+    return str_replace(["\u{2068}", "\u{2069}"], '', $text);
+}
+
+/** The console of [$device]'s person, in [$language]. */
+function longCallConsole(object $test, Device $device, string $language = 'en'): void
+{
+    Filament::setCurrentPanel('app');
+    $device->user->forceFill(['console_preferences' => ['shell' => ['app_language' => $language]]])->save();
+    $test->actingAs($device->user->fresh(), 'web');
+    app()->setLocale($language);
+}
+
+/**
+ * The real writer of [$class] with Anthropic answering [$text] and [$stop] at the HTTP layer; the requests are kept.
+ *
+ * @param  class-string  $class
+ */
+function longCallClaude(string $class, string $text, string $stop): object
+{
+    app(CredentialVault::class)->put('anthropic', 'api_key', 'sk-ant-long-call-test-0123456789');
+    $body = ['id' => 'msg_1', 'type' => 'message', 'role' => 'assistant', 'model' => 'claude-haiku-5-5', 'stop_reason' => $stop, 'stop_sequence' => null,
+        'content' => [['type' => 'text', 'text' => $text]], 'usage' => ['input_tokens' => 900, 'output_tokens' => 40, 'cache_read_input_tokens' => 0, 'cache_creation_input_tokens' => 0]];
+    $answer = static fn (object $ai): Client => new Client(apiKey: 'x', requestOptions: ['middleware' => [function (RequestInterface $request) use ($ai, $body): Response {
+        $ai->sent[] = json_decode((string) $request->getBody(), true);
+
+        return new Response(200, ['Content-Type' => 'application/json'], (string) json_encode($body));
+    }]]);
+
+    return $class === ClaudeAssistReportAi::class
+        ? new class(app(CredentialVault::class), $answer) extends ClaudeAssistReportAi
+        {
+            /** @var list<array<string, mixed>> */
+            public array $sent = [];
+
+            public function __construct(CredentialVault $vault, private readonly Closure $answer)
+            {
+                parent::__construct($vault);
+            }
+
+            protected function client(string $key): Client
+            {
+                return ($this->answer)($this);
+            }
+        }
+    : new class(app(CredentialVault::class), $answer) extends ClaudeAssistAskAi
+    {
+        /** @var list<array<string, mixed>> */
+        public array $sent = [];
+
+        public function __construct(CredentialVault $vault, private readonly Closure $answer)
+        {
+            parent::__construct($vault);
+        }
+
+        protected function client(string $key): Client
+        {
+            return ($this->answer)($this);
+        }
+    };
+}
+
+describe('a call of two hours', function () {
+    it('is read whole for its report: the price, the date and the "not" of the middle are in it', function (string $language) {
+        $ai = longCallReportAi($language);
+        $session = longCallSession(assistPerson('pro'), $language, 120);
+
+        $report = app(AssistReport::class)->make($session, null);
+
+        expect($report['ai']['status'])->toBe('ready')
+            ->and($ai->inputs[0]['transcript'])->toHaveCount(1500)
+            ->and($report)->not->toHaveKey('not_read');
+        foreach (LONG_CALL_MIDDLE[$language] as $said) {
+            expect($report['summary'])->toContain($said);
+        }
+    })->with(['English' => 'en', 'Urdu' => 'ur', 'Arabic' => 'ar']);
+
+    it('is read whole for a question about it: the answer names the moments in the middle', function (string $language) {
+        $ai = longCallAskAi($language);
+        $device = assistPerson('pro');
+        $session = longCallSession($device, $language, 120);
+
+        $answer = $this->api(Fx::token($device))->postJson("/api/assist/sessions/{$session->id}/ask", ['question' => 'Did we agree on a price?'])->assertOk()->json();
+
+        expect($ai->inputs[0]['lines'])->toHaveCount(1500)
+            // The shape that the apps read: nothing more when nothing was left out.
+            ->and(array_keys($answer))->toBe(['answer', 'citations'])
+            ->and(array_column($answer['citations'], 'text'))->toBe(LONG_CALL_MIDDLE[$language])
+            ->and(array_column($answer['citations'], 'at_ms'))->toBe([3_600_000, 3_609_600, 3_619_200]);
+        foreach (LONG_CALL_MIDDLE[$language] as $said) {
+            expect($answer['answer'])->toContain($said);
+        }
+    })->with(['English' => 'en', 'Urdu' => 'ur', 'Arabic' => 'ar']);
+});
+
+describe('a call that is longer than what can be read', function () {
+    it('costs at most 30 cents for its report, and the report says which minutes were not read', function (string $language, int $minutes) {
+        $ai = longCallReportAi($language);
+        $session = longCallSession(assistPerson('personal'), $language, $minutes);
+
+        $report = app(AssistReport::class)->make($session, null);
+
+        // What it reads at $2 a million tokens, and a usual answer of 4,000 tokens at $10.
+        $read = AssistReport::likelyTokens($ai->promptText($ai->inputs[0]), $language) + 2500;
+        expect(($read * 2 + 4000 * 10) / 10_000)->toBeLessThanOrEqual(30.0)->toBeGreaterThan(28.0);
+        [$part] = $report['not_read']['parts'];
+        $kept = array_values(array_filter($ai->inputs[0]['transcript'], fn (string $line): bool => str_starts_with($line, '[') && ! str_contains($line, 'left out')));
+        expect($report['not_read']['parts'])->toHaveCount(1)
+            ->and($report['not_read']['of_ms'])->toBe((int) ($minutes * 12.5 - 1) * 4800 + 4600)
+            ->and($report['not_read']['ms'])->toBe($part['to_ms'] - $part['from_ms'])
+            // Exactly the lines that are missing between the two ends.
+            ->and(count($kept) + ($part['to_ms'] - $part['from_ms'] + 200) / 4800)->toEqual($minutes * 12.5)
+            ->and($ai->inputs[0]['not_read'])->toBe('Minutes '.intdiv($part['from_ms'], 60_000).' to '.intdiv($part['to_ms'], 60_000).' were not read.')
+            ->and($report['summary'])->toBe('No price was agreed.');
+    })->with(['three hours in Urdu' => ['ur', 180], 'five hours in English' => ['en', 300], 'five hours in Arabic' => ['ar', 300]]);
+
+    it('shows the minutes on the report\'s page, in English and in Urdu, and in the download', function () {
+        longCallReportAi('en');
+        $device = assistPerson('pro');
+        $session = longCallSession($device, 'en', 120);
+        config(['assist.report.transcript_chars' => 60000]);
+        $report = app(AssistReport::class)->make($session, null);
+        $session->forceFill(['report' => $report, 'report_status' => 'ready'])->save();
+        [$from, $to] = [intdiv($report['not_read']['parts'][0]['from_ms'], 60_000), intdiv($report['not_read']['parts'][0]['to_ms'], 60_000)];
+        expect($from)->toBeBetween(25, 33)->and($to)->toBeBetween(87, 95);
+
+        longCallConsole($this, $device);
+        $page = Livewire::test(AssistReportPage::class, ['session' => $session->id])->assertSee("Minutes {$from} to {$to} were not read.")->assertSee('What was said there can be missing from this report.');
+        $file = $page->callAction('download')->assertFileDownloaded()->effects['download']['content'];
+        expect(base64_decode($file))->toContain("**Minutes {$from} to {$to} were not read.** What was said there can be missing from this report.");
+
+        longCallConsole($this, $device, 'ur');
+        expect(longCallPlain(Livewire::test(AssistReportPage::class, ['session' => $session->id])->html()))->toContain("منٹ {$from} سے {$to} تک نہیں پڑھے گئے۔")
+            ->toContain('وہاں جو کہا گیا، ممکن ہے وہ اس رپورٹ میں نہ ہو۔')->not->toContain('were not read')->not->toContain('What was said there');
+    });
+
+    it('says nothing of it for a call that was read whole, and for a report that was made before', function () {
+        longCallReportAi('en');
+        $device = assistPerson('pro');
+        $session = longCallSession($device, 'en', 30);
+        $report = app(AssistReport::class)->make($session, null);
+        $session->forceFill(['report' => $report, 'report_status' => 'ready'])->save();
+        longCallConsole($this, $device);
+
+        expect($report)->not->toHaveKey('not_read');
+        Livewire::test(AssistReportPage::class, ['session' => $session->id])->assertDontSee('not read')->assertDontSeeHtml('data-not-read');
+    });
+
+    it('keeps the minutes when the report is made again without a new answer', function () {
+        longCallReportAi('en');
+        $session = longCallSession(assistPerson('pro'), 'en', 120);
+        config(['assist.report.transcript_chars' => 60000]);
+        $first = app(AssistReport::class)->make($session, null);
+        config(['assist.report.max_runs' => 1]);
+
+        $again = app(AssistReport::class)->make($session->fresh(), $first);
+        expect($again['summary'])->toBe($first['summary'])->and($again['not_read'])->toBe($first['not_read']);
+    });
+
+    it('says the minutes in an answer: as a field, in the text that the apps show, and on the page', function () {
+        $ai = longCallAskAi('en');
+        $device = assistPerson('pro');
+        $session = longCallSession($device, 'en', 120);
+        config(['assist.ask.transcript_chars' => 40000]);
+
+        $answer = $this->api(Fx::token($device))->postJson("/api/assist/sessions/{$session->id}/ask", ['question' => 'Did we agree on a price?'])->assertOk()->json();
+
+        [$from, $to] = [intdiv($answer['not_read']['parts'][0]['from_ms'], 60_000), intdiv($answer['not_read']['parts'][0]['to_ms'], 60_000)];
+        expect($from)->toBeBetween(15, 20)->and($to)->toBeBetween(100, 104)
+            ->and(array_keys($answer))->toBe(['answer', 'citations', 'not_read'])
+            ->and($answer['answer'])->toBe("No, you did not.\n\nMinutes {$from} to {$to} were not read.")
+            ->and($ai->inputs[0]['not_read'])->toBe("Minutes {$from} to {$to} were not read.");
+
+        longCallConsole($this, $device, 'ur');
+        $page = Livewire::test(AssistReportPage::class, ['session' => $session->id])->callAction('ask', ['question' => 'Did we agree on a date?'])->assertHasNoActionErrors();
+        expect(longCallPlain($page->html()))->toContain("منٹ {$from} سے {$to} تک نہیں پڑھے گئے۔")->not->toContain('were not read')
+            ->and(substr_count($page->html(), 'data-not-read'))->toBe(1);
+    });
+});
+
+describe('with little left of the month\'s allowance', function () {
+    it('makes the report from the start and the end, and says so, where the whole call does not fit any more', function () {
+        $ai = longCallReportAi('ur');
+        $device = assistPerson('pro');
+        $session = longCallSession($device, 'ur', 120);
+        longCallCentsLeft($device, $session, 33);
+
+        $report = app(AssistReport::class)->make($session, null);
+
+        // As many letters as a report read before: nobody loses a report that they got until now.
+        expect($report['ai']['status'])->toBe('ready')
+            ->and(mb_strlen(implode("\n", $ai->inputs[0]['transcript'])))->toBeLessThan(60_200)->toBeGreaterThan(59_000)
+            ->and($report['not_read']['parts'])->toHaveCount(1)
+            ->and(AssistUsage::query()->where('kind', 'report')->count())->toBe(1);
+    });
+
+    it('asks nothing when not even that fits', function () {
+        $ai = longCallReportAi('ur');
+        $device = assistPerson('pro');
+        $session = longCallSession($device, 'ur', 120);
+        longCallCentsLeft($device, $session, 12);
+
+        expect(app(AssistReport::class)->make($session, null)['ai'])->toBe(['status' => 'skipped', 'reason' => 'budget', 'model' => null, 'runs' => 0])
+            ->and($ai->inputs)->toBe([])->and(AssistUsage::query()->where('kind', 'report')->count())->toBe(0);
+    });
+
+    it('answers a question from the start and the end, and says so', function () {
+        $ai = longCallAskAi('ur');
+        $device = assistPerson('pro');
+        $session = longCallSession($device, 'ur', 120);
+        longCallCentsLeft($device, $session, 1);
+
+        $answer = $this->api(Fx::token($device))->postJson("/api/assist/sessions/{$session->id}/ask", ['question' => 'Did we agree on a price?'])->assertOk()->json();
+        expect($ai->inputs)->toHaveCount(1)->and(count($ai->inputs[0]['lines']))->toBeLessThan(600)
+            ->and($answer['not_read']['parts'])->toHaveCount(1)->and($answer['answer'])->toContain('were not read.');
+    });
+});
+
+describe('an answer that stops at its own limit', function () {
+    it('is no answer: the person is told that it was not finished, and it is paid', function (string $stop) {
+        $device = assistPerson('pro');
+        $session = longCallSession($device, 'en', 2);
+        // Whole JSON, and still not the end of it.
+        app()->instance(AssistAskAi::class, longCallClaude(ClaudeAssistAskAi::class, '{"answer":"You agreed on","lines":[1]}', $stop));
+
+        $this->api(Fx::token($device))->postJson("/api/assist/sessions/{$session->id}/ask", ['question' => 'What did we agree?'])
+            ->assertStatus(502)->assertJsonPath('code', 'provider_error')->assertJsonPath('message', AnswerCut::MESSAGE);
+        expect(AssistUsage::query()->where('kind', 'ask')->sole()->outcome)->toBe('done');
+    })->with(['max_tokens', 'model_context_window_exceeded']);
+
+    it('leaves the report without the AI\'s part, and the page says why', function () {
+        $device = assistPerson('pro');
+        $session = longCallSession($device, 'en', 2);
+        app()->instance(AssistReportAi::class, longCallClaude(ClaudeAssistReportAi::class, '{"summary":"You agreed on"}', 'max_tokens'));
+
+        $report = app(AssistReport::class)->make($session, null);
+        expect($report['ai'])->toBe(['status' => 'failed', 'reason' => 'unavailable', 'model' => null, 'runs' => 1, 'cut' => true])->and($report['summary'])->toBeNull();
+
+        $session->forceFill(['report' => $report, 'report_status' => 'ready'])->save();
+        longCallConsole($this, $device);
+        Livewire::test(AssistReportPage::class, ['session' => $session->id])->assertSee('The AI did not finish its part of this report')->assertDontSee('The AI could not write its part');
+    });
+});
+
+it('tells the AI to conclude nothing from the minutes it was not given, and only then', function (string $class, array $input) {
+    $ai = longCallClaude($class, '{"summary":"ok","answer":"ok","lines":[]}', 'end_turn');
+    $send = fn (array $input) => $ai instanceof ClaudeAssistReportAi ? $ai->write($input) : $ai->ask($input);
+    $send($input);
+    $send([...$input, 'not_read' => 'Minutes 30 to 91 were not read.']);
+
+    [$whole, $cut] = array_column(array_map(fn (array $sent): array => $sent['system'][0], $ai->sent), 'text');
+    expect($whole)->not->toContain('not_read')
+        ->and($cut)->toStartWith($whole)->toContain('"not_read" says which minutes are missing')->toContain('not agreed')
+        ->and($ai->sent[1]['messages'][0]['content'])->toContain('Minutes 30 to 91 were not read.')
+        // What is reserved before it is sent counts these words too.
+        ->and($ai->promptText([...$input, 'not_read' => 'x']))->toContain('"not_read" says which minutes');
+})->with([
+    'report' => [ClaudeAssistReportAi::class, ['questions' => [], 'transcript' => []]],
+    'question' => [ClaudeAssistAskAi::class, ['question' => 'x', 'lines' => []]],
+]);
+
+it('reads all lines while they fit, else the two ends in equal shares, by every measure', function () {
+    $ten = array_fill(0, 10, [10, 1]);
+    expect(CallLines::read($ten, [100, 10]))->toBe(array_fill(0, 10, true))
+        // Too many letters, and then too many tokens.
+        ->and(array_keys(array_filter(CallLines::read($ten, [60, 10]))))->toBe([0, 1, 2, 7, 8, 9])
+        ->and(array_keys(array_filter(CallLines::read($ten, [100, 4]))))->toBe([0, 1, 8, 9])
+        // One line that fills it all: nothing is read, and that is told too.
+        ->and(CallLines::read([[500, 1]], [100, 10]))->toBe([false])
+        ->and(CallLines::read([], [100, 10]))->toBe([]);
+});
+
+it('says in words what was left out', function (array $left, string $en, string $roman, string $ur) {
+    expect(NotRead::sentence($left, 'en'))->toBe($en)->and(NotRead::sentence($left, 'roman_urdu'))->toBe($roman)->and(longCallPlain(NotRead::sentence($left, 'ur')))->toBe($ur)
+        ->and(NotRead::said(['answer' => 'Yes.', 'citations' => [], 'not_read' => $left], 'en')['answer'])->toBe("Yes.\n\n{$en}");
+})->with(function () {
+    $of = fn (array $parts): array => ['ms' => array_sum(array_map(fn (array $p): int => $p[1] - $p[0], $parts)), 'of_ms' => 7_200_000, 'parts' => array_map(fn (array $p): array => ['from_ms' => $p[0], 'to_ms' => $p[1]], $parts)];
+
+    return [
+        'one stretch' => [$of([[1_805_000, 5_490_000]]), 'Minutes 30 to 91 were not read.', 'Minute 30 se 91 tak nahi parhe gaye.', 'منٹ 30 سے 91 تک نہیں پڑھے گئے۔'],
+        'less than a minute' => [$of([[300_000, 320_000]]), 'A part of minute 5 was not read.', 'Minute 5 ka kuch hissa nahi parha gaya.', 'منٹ 5 کا کچھ حصہ نہیں پڑھا گیا۔'],
+        'three stretches' => [$of([[60_000, 300_000], [600_000, 610_000], [1_200_000, 7_200_000]]), 'Minutes 1 to 5, 10, 20 to 120 were not read.', 'Ye minute nahi parhe gaye: 1 se 5, 10, 20 se 120.', 'یہ منٹ نہیں پڑھے گئے: 1 سے 5، 10، 20 سے 120۔'],
+        'five stretches' => [$of([[0, 600_000], [900_000, 1_500_000], [1_800_000, 2_400_000], [3_000_000, 3_600_000], [4_200_000, 4_800_000]]), 'About 50 of the 120 minutes were not read.', '120 mein se taqreeban 50 minute nahi parhe gaye.', '120 میں سے تقریباً 50 منٹ نہیں پڑھے گئے۔'],
+        'several recordings' => [['ms' => 12_660_000, 'of_ms' => 12_900_000, 'parts' => [], 'recordings' => 14, 'recordings_read' => 3, 'older_recordings' => 23, 'memory_lines' => 35],
+            'This answer is made from 3 of 14 recordings, about 4 of 215 minutes. Older recordings that were not searched: 23. Oldest memory lines that were not read: 35.',
+            'Ye jawab 14 mein se 3 recordings se bana hai, 215 mein se taqreeban 4 minute. Purani recordings jin mein nahi dhoonda gaya: 23. Memory ki sab se purani lines jo nahi parhi gayin: 35.',
+            'یہ جواب 14 میں سے 3 ریکارڈنگز سے بنا ہے، 215 میں سے تقریباً 4 منٹ۔ پرانی ریکارڈنگز جن میں تلاش نہیں ہوئی: 23۔ یادداشت کی سب سے پرانی سطریں جو نہیں پڑھی گئیں: 35۔'],
+    ];
+});

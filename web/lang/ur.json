@@ -4388,5 +4388,16 @@
     "Arabic with English": "عربی، انگریزی کے ساتھ",
     "Urdu with English": "اردو، انگریزی کے ساتھ",
     "The translation and the checks aren’t ready for the language of this call yet, but everything else in your call goes on.": "ترجمہ اور جانچ ابھی اس کال کی زبان کے لیے تیار نہیں ہیں، مگر آپ کی کال میں باقی سب کچھ چلتا رہے گا۔",
-    "There is no translation and there are no checks in this call yet, but everything else in your call goes on.": "اس کال میں ابھی ترجمہ اور جانچ نہیں ہے، مگر آپ کی کال میں باقی سب کچھ چلتا رہے گا۔"
+    "There is no translation and there are no checks in this call yet, but everything else in your call goes on.": "اس کال میں ابھی ترجمہ اور جانچ نہیں ہے، مگر آپ کی کال میں باقی سب کچھ چلتا رہے گا۔",
+    "Minutes :from to :to were not read.": "منٹ :from سے :to تک نہیں پڑھے گئے۔",
+    "A part of minute :minute was not read.": "منٹ :minute کا کچھ حصہ نہیں پڑھا گیا۔",
+    "Minutes :list were not read.": "یہ منٹ نہیں پڑھے گئے: :list۔",
+    ":from to :to": ":from سے :to",
+    "About :minutes of the :total minutes were not read.": ":total میں سے تقریباً :minutes منٹ نہیں پڑھے گئے۔",
+    "This answer is made from :read of :count recordings, about :minutes of :total minutes.": "یہ جواب :count میں سے :read ریکارڈنگز سے بنا ہے، :total میں سے تقریباً :minutes منٹ۔",
+    "This answer is made from :read of :count recordings.": "یہ جواب :count میں سے :read ریکارڈنگز سے بنا ہے۔",
+    "Older recordings that were not searched: :count.": "پرانی ریکارڈنگز جن میں تلاش نہیں ہوئی: :count۔",
+    "Oldest memory lines that were not read: :count.": "یادداشت کی سب سے پرانی سطریں جو نہیں پڑھی گئیں: :count۔",
+    "What was said there can be missing from this report.": "وہاں جو کہا گیا، ممکن ہے وہ اس رپورٹ میں نہ ہو۔",
+    "The AI did not finish its part of this report: there was too much in this call for one answer. The rest is below.": "اے آئی اس رپورٹ میں اپنا حصہ پورا نہ کر سکا: اس کال میں ایک جواب کے لیے بہت کچھ تھا۔ باقی نیچے ہے۔"
 }

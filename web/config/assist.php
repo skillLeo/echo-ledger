@@ -290,7 +290,14 @@ return [
         'max_output_tokens' => 6000,
         // A report made again (a late post from the relay) asks the model at most this many times in all.
         'max_runs' => 3,
-        'transcript_chars' => 60000,
+        // The whole call is read, up to this many letters and as long as all that is read stays under this many tokens: 26
+        // cents at $2 a million, so a report costs about 30 cents at most with its usual answer. That is a call of about two
+        // hours in Urdu, nearly three in Arabic and more than three in English. A longer one loses its middle, and the
+        // report says which minutes.
+        'transcript_chars' => 600000,
+        'most_input_tokens' => 130000,
+        // What is read when the month's allowance has no room left for the whole call.
+        'short_transcript_chars' => 60000,
         'long_pause_ms' => 3000,
         // Counted as whole words or phrases, ignoring case.
         'filler_words' => ['um', 'uh', 'erm', 'er', 'hmm', 'you know', 'i mean', 'basically', 'actually', 'sort of', 'kind of', 'matlab', 'yaani'],
@@ -300,8 +307,11 @@ return [
     // moments it rests on. Billed as usage kind "ask" to the session's allowance (Practice's for Practice).
     'ask' => [
         'model' => 'claude-haiku-5-5',
-        'max_output_tokens' => 800,
-        'transcript_chars' => 40000,
+        // 800 for the answer and 4,000 for its thinking, which counts as output (as ClaudeClientAi::THINKING_ROOM).
+        'max_output_tokens' => 4800,
+        // The whole call up to this many letters; and what is read when the month's allowance has no room left for it.
+        'transcript_chars' => 600000,
+        'short_transcript_chars' => 40000,
         'question_chars' => 500,
     ],
 
