@@ -582,14 +582,15 @@ async fn the_room_to_think_is_in_the_request_of_a_model_that_may_think_and_in_th
         token.modes = vec![Mode::Fast];
         token.budget.cents_left = cents_left;
         let mut s = h.connect(token);
+        let mode = s.next().await["mode"].as_str().unwrap().to_owned();
         s.drain(Duration::from_millis(200)).await;
         s.send(final_turn("o-1", "other", QUESTION)).await;
         s.drain(Duration::from_secs(3)).await;
-        h.mock(ProviderKind::Anthropic).outputs()
+        (mode, h.mock(ProviderKind::Anthropic).outputs())
     };
-    assert_eq!(started(3, 0).await, [120]);
-    assert_eq!(started(22, 1000).await, [0u32; 0], "the room does not fit into 22 cents, so nothing is asked");
-    assert_eq!(started(23, 1000).await, [1120]);
+    assert_eq!(started(3, 0).await, ("fast".into(), vec![120]));
+    assert_eq!(started(22, 1000).await, ("captions_only".into(), vec![]), "the room does not fit into 22 cents: the app is told so, and nothing is asked");
+    assert_eq!(started(23, 1000).await, ("fast".into(), vec![1120]));
 
     // Practice and the relay's own calls think with the same model. Sonnet without thinking needs no room.
     let config = RelayConfig::built_in();
