@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use Anthropic\Core\Exceptions\APITimeoutException;
 use App\Jobs\MakeNameFormsJob;
 use App\Models\Client;
 use App\Models\Device;
@@ -22,6 +23,7 @@ use App\Services\Madad\Pack\SameName;
 use App\Services\Madad\ProjectFacts;
 use App\Services\Usage\AiResting;
 use App\Stt\SttManager;
+use GuzzleHttp\Psr7\Request;
 use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
@@ -50,6 +52,9 @@ final class PretendNameWriter extends NameWriter
     /** The company takes nothing of our account. */
     public bool $rests = false;
 
+    /** It takes the question, and no answer comes in time. */
+    public bool $late = false;
+
     /** @param  array<string, array<string, string>>  $knows  by the name as it was typed */
     public function __construct(public array $knows = [], public bool $breaks = false, public bool $silent = false) {}
 
@@ -61,6 +66,9 @@ final class PretendNameWriter extends NameWriter
         }
         if ($this->rests) {
             throw new AiResting;
+        }
+        if ($this->late) {
+            throw new APITimeoutException(new Request('POST', 'https://api.anthropic.com'));
         }
 
         return ['names' => $this->silent ? [] : array_map(fn (string $name): array => $this->knows[$name] ?? [], $names), 'input_tokens' => 1000, 'output_tokens' => 2000];
@@ -323,6 +331,47 @@ describe('the other alphabets', function (): void {
 
         expect($writer->asked)->toHaveCount(1)->and(NameForms::todo($file))->toBe(['new' => [], 'gone' => []])
             ->and(array_map(PackNames::words(...), LikelyNames::all($file)))->toHaveCount(1);
+    });
+
+    it('asks three times a day at most about names that got no answer, and again when there is another name or on a new day', function (): void {
+        $writer = namesWriter(['Khalid' => ['ar' => 'خالد', 'ur' => 'خالد']]);
+        $writer->late = true;
+        $file = namesFile(['Khalid']);
+        // Somebody opens the page before a call again and again. Each question may be paid.
+        $open = function (int $times) use ($file): void {
+            foreach (range(1, $times) as $time) {
+                rescue(static fn () => NameForms::wanted($file->refresh()), report: false);
+                $this->travel(11)->minutes();
+            }
+        };
+
+        $open(5);
+        expect($writer->asked)->toBe(array_fill(0, 3, ['Khalid']));
+
+        $file->contacts()->create(['name' => 'Bilal']);
+        $open(5);
+        expect(array_slice($writer->asked, 3))->toBe(array_fill(0, 3, ['Khalid', 'Bilal']));
+
+        // What is gone still goes meanwhile.
+        $file->contacts()->where('name', 'Bilal')->delete();
+        $open(2);
+        expect($writer->asked)->toHaveCount(6);
+
+        $this->travel(1)->days();
+        $writer->late = false;
+        $open(2);
+        expect($writer->asked)->toHaveCount(7)->and(array_keys(namesDoor($file)->nameForms()))->toBe([NameForms::idOf('Khalid')]);
+    });
+
+    it('asks as often as before when a question cost nothing', function (): void {
+        $writer = namesWriter(breaks: true);
+        $file = namesFile(['Khalid']);
+        foreach (range(1, 5) as $time) {
+            rescue(static fn () => NameForms::wanted($file), report: false);
+            $this->travel(11)->minutes();
+        }
+
+        expect($writer->asked)->toHaveCount(5);
     });
 
     it('asks again later when the company takes nothing of our account, and no job fails for it', function (): void {
