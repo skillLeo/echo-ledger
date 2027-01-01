@@ -8,13 +8,18 @@ use App\Enums\TranscriptStatus;
 use App\Models\CaptureSession;
 use App\Models\Client;
 use App\Models\ClientFile;
+use App\Models\Transcript;
 use App\Services\SettingsRepository;
+use App\Services\Views\TranscriptViews;
 use Closure;
 
 /**
  * The passages of a client's transcripts and files that best match a question (v1.4, Ask): windows of 8 transcript
  * lines and paragraphs of files, scored by the question's words. Only these, not everything, go to Claude, so a
  * question costs about a cent and a half.
+ *
+ * A call is searched in its own words and in its stored translations (the "Show as" views), so a question in one language
+ * finds what was said in another. What goes to Claude is always what was said, never a translation.
  *
  * A passage is: kind (call | file), id (session or file), label, title, blocks (the lines or paragraphs Claude can
  * cite) and where (per block: the moment in ms of a call line, or the page of a file paragraph).
@@ -46,7 +51,9 @@ final class PassageSearch
         $sessions = CaptureSession::query()->withoutGlobalScopes()->where('client_id', $client->id)->where('user_id', $client->user_id)->with('finalTranscript')
             ->latest('started_at')->limit(60)->get();
 
-        return self::best([...$this->calls($sessions), ...$this->files($client)], $question, $count);
+        $words = self::words($question);
+
+        return self::best([...$this->calls($sessions, $words), ...$this->files($client, $words)], $count);
     }
 
     /**
@@ -58,7 +65,7 @@ final class PassageSearch
      */
     public function topOfRecordings(iterable $sessions, string $question, int $count): array
     {
-        return self::best($this->calls($sessions), $question, $count);
+        return self::best($this->calls($sessions, self::words($question)), $count);
     }
 
     /**
@@ -83,8 +90,7 @@ final class PassageSearch
                 $sessions[$position[$session->id] ?? count($ids)] = $session;
             }
             ksort($sessions);
-            foreach ($this->calls(array_values($sessions), $n * max(1, $batch)) as $passage) {
-                $passage['score'] = self::score($words, implode("\n", $passage['blocks']));
+            foreach ($this->calls(array_values($sessions), $words, $n * max(1, $batch)) as $passage) {
                 if ($passage['score'] > 0) {
                     $matching[] = $passage;
                 } elseif ($matching === [] && $passage['where'] !== [] && $passage['order'] % 1000 === 0) {
@@ -103,13 +109,8 @@ final class PassageSearch
      * @param  list<Passage>  $passages
      * @return list<Passage>
      */
-    private static function best(array $passages, string $question, int $count): array
+    private static function best(array $passages, int $count): array
     {
-        $words = self::words($question);
-        foreach ($passages as &$passage) {
-            $passage['score'] = self::score($words, implode("\n", $passage['blocks']));
-        }
-        unset($passage);
         $matching = array_values(array_filter($passages, fn (array $p): bool => $p['score'] > 0));
         // Nothing matches the words: the start of the latest calls still lets Claude say what it can (or that it cannot).
         if ($matching === []) {
@@ -134,9 +135,10 @@ final class PassageSearch
 
     /**
      * @param  iterable<CaptureSession>  $sessions  newest first; the first is ranked [$firstRank]
+     * @param  list<string>  $words  the question's: each passage is scored by them
      * @return list<Passage>
      */
-    private function calls(iterable $sessions, int $firstRank = 0): array
+    private function calls(iterable $sessions, array $words, int $firstRank = 0): array
     {
         $zone = $this->settings->displayTimezone();
         $out = [];
@@ -148,18 +150,22 @@ final class PassageSearch
                 continue;
             }
             $segments = $transcript->segments ?? [];
+            $translations = self::translations($transcript);
             $label = $session->displayTitle().' · '.$session->started_at->copy()->setTimezone($zone)->format('M j');
             for ($start = 0, $window = 0; $start < count($segments); $start += self::STEP, $window++) {
                 $slice = array_slice($segments, $start, self::WINDOW);
+                $blocks = array_map(fn (array $s): string => '['.ClientWorkspace::clock((int) ($s['start_ms'] ?? 0)).'] '
+                    .(in_array($s['speaker'] ?? '', ['Me', ''], true) ? 'You' : $s['speaker']).': '.($s['text'] ?? ''), $slice);
                 $out[] = [
                     'kind' => 'call',
                     'id' => $session->id,
                     'label' => $label,
                     'title' => $label.' · '.ClientWorkspace::clock((int) ($slice[0]['start_ms'] ?? 0)),
-                    'blocks' => array_map(fn (array $s): string => '['.ClientWorkspace::clock((int) ($s['start_ms'] ?? 0)).'] '
-                        .(in_array($s['speaker'] ?? '', ['Me', ''], true) ? 'You' : $s['speaker']).': '.($s['text'] ?? ''), $slice),
+                    'blocks' => $blocks,
                     'where' => array_map(fn (array $s): int => (int) ($s['start_ms'] ?? 0), $slice),
-                    'score' => 0.0,
+                    // As well as the best of its languages matches: each is a text of its own.
+                    'score' => max(array_map(fn (array $lines): float => self::score($words, implode("\n", $lines)),
+                        [$blocks, ...array_map(fn (array $lines): array => array_slice($lines, $start, self::WINDOW), $translations)])),
                     'order' => $rank * 1000 + $window,
                 ];
                 if ($start + self::WINDOW >= count($segments)) {
@@ -171,8 +177,27 @@ final class PassageSearch
         return $out;
     }
 
-    /** @return list<Passage> */
-    private function files(Client $client): array
+    /**
+     * The stored translations of [$transcript], a text for each of its lines; none while they are being made, when they no
+     * longer fit its words, or when the row was read without them (TRANSCRIPT_COLUMNS).
+     *
+     * @return list<list<string|null>>
+     */
+    private static function translations(Transcript $transcript): array
+    {
+        if (($transcript->getAttributes()['meta'] ?? null) === null || TranscriptViews::storedStatus($transcript) !== 'ready') {
+            return [];
+        }
+        $state = app(TranscriptViews::class)->state($transcript);
+
+        return array_values(array_filter(array_map(static fn (string $view): mixed => $state[$view] ?? null, array_keys(TranscriptViews::VIEWS)), is_array(...)));
+    }
+
+    /**
+     * @param  list<string>  $words  the question's: each passage is scored by them
+     * @return list<Passage>
+     */
+    private function files(Client $client, array $words): array
     {
         $out = [];
         $files = ClientFile::query()->withoutGlobalScopes()->where('client_id', $client->id)->where('status', 'ready')->latest()->get();
@@ -194,14 +219,15 @@ final class PassageSearch
             }
             // Paragraphs go up four at a time, so one passage keeps its context.
             foreach (array_chunk(array_keys($blocks), 4) as $n => $keys) {
+                $paragraphs = array_map(fn (int $k): string => $blocks[$k], $keys);
                 $out[] = [
                     'kind' => 'file',
                     'id' => $file->id,
                     'label' => $file->name,
                     'title' => $file->name.' · page '.$where[$keys[0]],
-                    'blocks' => array_map(fn (int $k): string => $blocks[$k], $keys),
+                    'blocks' => $paragraphs,
                     'where' => array_map(fn (int $k): int => $where[$k], $keys),
-                    'score' => 0.0,
+                    'score' => self::score($words, implode("\n", $paragraphs)),
                     'order' => 500_000 + $rank * 1000 + $n,
                 ];
             }

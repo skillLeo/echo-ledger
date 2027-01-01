@@ -135,6 +135,9 @@ final class ClientWorkspace
     /** How many passages one question carries (about 8 000 tokens). */
     private const PASSAGES = 12;
 
+    /** How many lines of a project's memory one question carries. */
+    private const MEMORY_LINES = 200;
+
     /** What a project AI request's instructions and answer form take at most, in tokens. */
     private const PROMPT_TOKENS = 3000;
 
@@ -1070,8 +1073,9 @@ final class ClientWorkspace
         $this->assertCanWriteNotes($client->workspace_id);
         $passages = (new PassageSearch($this->settings))->top($client, $question, self::PASSAGES);
         $brief = ClientBrief::query()->withoutGlobalScopes()->where('client_id', $client->id)->first();
-        $memory = ClientMemoryItem::query()->withoutGlobalScopes()->handedOn($client)->orderByDesc('pinned')->orderBy('happened_on')
-            ->limit(200)->get()->map(fn (ClientMemoryItem $m): string => '- '.ucfirst($m->kind).($m->happened_on ? ' ('.$m->happened_on->toDateString().')' : '').': '.$m->text)->all();
+        // The newest lines first, by the day they are of, else the day they were written down: what no longer fits is the oldest.
+        $memory = ClientMemoryItem::query()->withoutGlobalScopes()->handedOn($client)->orderByDesc('pinned')->orderByRaw('coalesce(happened_on, created_at) desc')->orderByDesc('id')
+            ->limit(self::MEMORY_LINES)->get()->map(fn (ClientMemoryItem $m): string => '- '.ucfirst($m->kind).($m->happened_on ? ' ('.$m->happened_on->toDateString().')' : '').': '.$m->text)->all();
 
         return $this->answer(self::payer($client),
             $client->name, $brief?->toApi()['sections'] ?? ClientBrief::emptySections(), array_values($memory), $passages, $question, $language);
