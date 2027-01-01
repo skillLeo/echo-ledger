@@ -10,14 +10,13 @@ test('uploads a recording from the computer and opens it', async ({ page }, test
     await checkScreen(page, testInfo, 'upload-1-empty');
 
     await page.locator('input[type=file]').first().setInputFiles({ name: `${title}.wav`, mimeType: 'audio/wav', buffer: toneWav() });
-    const item = page.locator('li, [role=listitem], div').filter({ hasText: `${title}.wav` }).last();
-    await expect(item).toBeVisible();
-    await checkScreen(page, testInfo, 'upload-2-chosen', { mask: ['[data-upload-name]'] });
+    // The file is a row of the group from its first second, under its name without the ending.
+    const row = page.locator('[data-way]').filter({ hasText: title });
+    await expect(row).toBeVisible();
+    await checkScreen(page, testInfo, 'upload-2-chosen', { mask: ['[data-way] .v2-row-title'] });
 
-    // "Upload 1 file": the main button of the list (its words follow the language).
-    await page.locator('.fi-main button').filter({ hasText: /\b1\b|۱/ }).first().click();
-    // The list keeps earlier uploads too: take the Open link of this file's own row.
-    const row = page.locator('.fi-main li, .fi-main [role=listitem], .fi-main [data-upload-row]').filter({ hasText: `${title}.wav` }).last();
+    // "Upload 1 file": the one main button (its words follow the language).
+    await page.locator('[data-way-start]').click();
     const open = row.locator('a[href*="/app/sessions/"]').first();
     await expect(open).toBeVisible({ timeout: 30_000 });
     await open.click();
@@ -36,4 +35,45 @@ test('refuses a file that is not sound or video, and says why', async ({ page })
     if (await list.count()) {
         await expect(list.first()).toContainText(/not|نہیں|support|format|فائل/i);
     }
+});
+
+test('says what is true when the tab of an upload is closed, and goes on with the same file', async ({ page, context }, testInfo) => {
+    const title = `Closed tab ${testInfo.project.name} ${Date.now()}`;
+    const file = { name: `${title}.wav`, mimeType: 'audio/wav', buffer: toneWav() };
+    // The sound waits at the door: its recording is there, and nothing of it yet.
+    await page.route('**/admin-upload/recordings/*/chunks/*', () => new Promise(() => {}));
+    await page.goto('/app/sessions');
+    await page.locator('[data-uploader] input[type=file]').first().setInputFiles(file);
+    await page.locator('[data-way-start]').click();
+    await expect(page.locator('[data-way="up"]').filter({ hasText: title })).toBeVisible();
+    await expect(page.locator('[data-way-note]')).toBeVisible();
+
+    const other = await context.newPage();
+    await other.goto('/app/sessions');
+    const row = other.locator('[data-way]').filter({ hasText: title });
+    await expect(row).toHaveAttribute('data-way', 'up');
+    await page.close();
+    // Nobody sends it any more: it says so, with its one Try again, which asks for the same file.
+    await expect(row).toHaveAttribute('data-way', 'stopped', { timeout: 20_000 });
+    const [picker] = await Promise.all([other.waitForEvent('filechooser'), row.locator('[data-way-again]').click()]);
+    await picker.setFiles(file);
+    await expect(row).toHaveCount(1);
+    await expect(row).not.toHaveAttribute('data-way', 'stopped');
+    await expect(row.or(other.locator('.v2-lib-row').filter({ hasText: title })).first()).toBeVisible();
+});
+
+test('takes a file off the list again, with the keyboard', async ({ page }, testInfo) => {
+    const title = `Not this one ${testInfo.project.name} ${Date.now()}`;
+    await page.route('**/admin-upload/recordings/*/chunks/*', () => new Promise(() => {}));
+    await page.goto('/app/sessions');
+    await page.locator('[data-uploader] input[type=file]').first().setInputFiles({ name: `${title}.wav`, mimeType: 'audio/wav', buffer: toneWav() });
+    await page.locator('[data-way-start]').click();
+    const row = page.locator('[data-way="up"]').filter({ hasText: title });
+    await expect(row).toBeVisible();
+    await page.waitForTimeout(1_000);
+    await row.locator('[data-way-cancel]').focus();
+    await page.keyboard.press('Enter');
+    await expect(row).toHaveCount(0);
+    await page.reload();
+    await expect(page.locator('.fi-main').getByText(title)).toHaveCount(0);
 });
