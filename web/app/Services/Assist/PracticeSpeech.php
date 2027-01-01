@@ -218,21 +218,21 @@ final class PracticeSpeech
     }
 
     /**
-     * US cents the last speech of the person's practices before [$practice] may still cost: of those with a token no report
-     * has come for, while one would still count (claim()). It is spent already, so the token of [$practice] leaves it out
-     * (RelayToken::block()).
+     * US cents the speech of the person's practices before [$practice] may still cost: as much as claim() would still take
+     * from their tokens, also when a part is reported already. It is spent, and only its report is missing, so the token
+     * of [$practice] leaves it out (RelayToken::block()).
      */
     public function onItsWay(AssistSession $practice): int
     {
-        $unreported = PracticeSpeechGrant::query()->where('user_id', $practice->user_id)->where('assist_session_id', '!=', $practice->id)
-            ->where('open_until', '>=', now())->where('used_ms', 0)->get();
+        $open = PracticeSpeechGrant::query()->where('user_id', $practice->user_id)->where('assist_session_id', '!=', $practice->id)
+            ->where('open_until', '>=', now())->whereColumn('used_ms', '<', 'lifetime_ms')->get();
         $cents = 0.0;
-        foreach ($unreported->groupBy('assist_session_id') as $id => $tokens) {
+        foreach ($open->groupBy('assist_session_id') as $id => $tokens) {
             $before = AssistSession::query()->withoutGlobalScope(WorkspaceScope::class)->find($id);
             $ms = $before instanceof AssistSession ? $this->mayStillReport($before, PracticeSpeechGrant::query()->where('assist_session_id', $id)->get()->all()) : 0;
             if ($ms > 0) {
-                // At the dearest engine it was heard with, and no longer than its tokens last.
-                $ms = min($ms, (int) $tokens->sum('lifetime_ms'));
+                // At the dearest engine it was heard with, and no more than its tokens have left.
+                $ms = min($ms, (int) $tokens->sum(fn (PracticeSpeechGrant $token): int => $token->left()));
                 $cents += $tokens->max(fn (PracticeSpeechGrant $token): float => $this->cents(SttProviderKey::from($token->provider), $ms));
             }
         }

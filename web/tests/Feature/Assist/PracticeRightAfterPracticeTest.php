@@ -191,7 +191,47 @@ it('leaves a speech whose report is on its way out of the next practice\'s token
     expect(relayClaims($next->json('relay.token'))['budget']['cents_left'])->toBe(1)->and(app(AssistPlans::class)->spent($device->user_id, true))->toEqualWithDelta(4.9825, 0.000001);
 });
 
-it('leaves nothing out when nothing is on its way', function (string $why, int $token, int $next) {
+it('leaves out the rest of a speech of which a part is reported already', function () {
+    $device = assistPerson('pro');
+    [$first] = practiceBegins($this, $device);
+    assistSpend($first, 4.90); // 10 cents are left
+    $this->travel(5)->minutes();
+    expect(practiceReports($this, $device, $first, 3))->toBe('practice'); // 2.25 cents
+    $this->travel(3)->minutes();
+    practiceEnds($this, $device, $first);
+    $this->travel(5)->seconds();
+
+    // It may still say 6 minutes, its 8 and one more less the 3: 4.5 cents of the 7.75.
+    [$second, $cents] = practiceBegins($this, $device);
+    expect($cents)->toBe(2)->and(practiceCents($device))->toBe(0);
+    $this->travel(3)->seconds();
+    expect(practiceReports($this, $device, $first, 6, 'speech-2'))->toBe('practice')->and(practicePlanMinutes($device))->toEqual(0.0);
+    $this->travel(10)->seconds();
+    assistSpend($second, $cents / 100);
+    expect(app(AssistPlans::class)->spent($device->user_id, true))->toBeLessThanOrEqual(5.0);
+});
+
+it('leaves out the rests of two practices, each reported in parts, while the third runs', function () {
+    $device = assistPerson('pro');
+    $ids = [];
+    foreach ([[8, 4], [3, 1]] as $n => [$minutes, $part]) {
+        [$ids[$n]] = practiceBegins($this, $device);
+        $n === 0 && assistSpend($ids[$n], 4.84); // 16 cents are left
+        $this->travel($minutes)->minutes();
+        expect(practiceReports($this, $device, $ids[$n], $part, "part-{$n}"))->toBe('practice');
+        practiceEnds($this, $device, $ids[$n]);
+        $this->travel(5)->seconds();
+    }
+    // Reported: 4 and 1 minutes, 3.75 cents. To come, at most: 5 and 3 minutes, 6 cents. 16 less 3.75 less 6.
+    [$third, $cents] = practiceBegins($this, $device);
+    expect($cents)->toBe(6);
+    $this->travel(20)->seconds();
+    expect(practiceReports($this, $device, $ids[1], 3, 'rest-1'))->toBe('practice')->and(practiceReports($this, $device, $ids[0], 5, 'rest-0'))->toBe('practice');
+    assistSpend($third, $cents / 100);
+    expect(app(AssistPlans::class)->spent($device->user_id, true))->toBeLessThanOrEqual(5.0)->and(practicePlanMinutes($device))->toEqual(0.0);
+});
+
+it('leaves out only what may still come, and only for five minutes', function (string $why, int $token, int $next) {
     $device = assistPerson('pro');
     [$first] = practiceBegins($this, $device, speaks: $why !== 'nobody was heard');
     assistSpend($first, 4.90);
@@ -211,7 +251,8 @@ it('leaves nothing out when nothing is on its way', function (string $why, int $
     expect($cents)->toBe($token)->and(relayClaims($again->json('relay.token'))['budget']['cents_left'])->toBe($next);
 })->with([
     'nobody was heard' => ['nobody was heard', 10, 10],
-    'the report is there already' => ['the report is there already', 4, 4],
+    // 7 of its 8 minutes: 2 may still come, its last one and one more. 4.75 cents less 1.5.
+    'the report is there already' => ['the report is there already', 2, 4],
     'it is over for more than five minutes' => ['it is over for more than five minutes', 10, 10],
     'it was deleted' => ['it was deleted', 10, 10],
     // Its app never says anything: the next token has all of it again.
@@ -250,6 +291,6 @@ it('lets the report wait while a token of the next practice is being made, so ne
     });
     expect($cents())->toBe(3)->and($met())->toBe(1)->and($waits)->toBeTrue();
 
-    // Then it is counted, and the next token has the exact rest.
-    expect($report())->toBe('practice')->and($cents())->toBe(4)->and(practicePlanMinutes($device))->toEqual(0.0);
+    // Then it is counted, and the next token leaves out only the 2 minutes that may still come: 4.75 cents less 1.5.
+    expect($report())->toBe('practice')->and($cents())->toBe(2)->and(practicePlanMinutes($device))->toEqual(0.0);
 })->skip(fn (): bool => ! locksRows(), 'Only MariaDB and MySQL lock rows.');
