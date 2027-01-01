@@ -26,6 +26,7 @@ import { openGetMore } from "../../v2/storage/getMore";
 import { forgetStorageMemory, noteStorage, openFreeUp } from "../../lib/storage";
 import { forgetTook } from "../../lib/took";
 import { resetUploadsNow } from "../../lib/uploadsNow";
+import { resetReadyIn } from "../../v2/library/readyIn";
 import { roleOf } from "./AccountSettings";
 import { palettePages, paletteSettings } from "../../v2/settings/palette";
 import { OnboardingView } from "./OnboardingView";
@@ -216,8 +217,23 @@ const MENU_COMMANDS = [
   "help.help", "help.shortcuts", "help.setupHealth",
 ] as const;
 
+/** What the window says for a moment (v1.6.1, DESIGN_SYSTEM.md "Notices"). */
+type Toast = { id: number; text: string; error: boolean; target?: NoticeTarget; action?: { label: string; run: () => void } };
+type Handed = { status: AppStatus | null; toast: Toast | null };
+
+/**
+ * Whoever signs in over the account that is there finds a window that knows nothing of it. The window and its pages hold that
+ * account's names everywhere (files on their way, calls that wait, projects, notices), and the core sends no new lists for a
+ * sign-in: so all of it starts anew, before anything is drawn under the new name. Only what was just said stays.
+ */
 export default function MainApp() {
-  const [status, setStatusNow] = useState<AppStatus | null>(null);
+  const [begun, setBegun] = useState<{ n: number; handed: Handed }>({ n: 0, handed: { status: null, toast: null } });
+  const startAnew = useCallback((handed: Handed) => setBegun(({ n }) => ({ n: n + 1, handed })), []);
+  return <MainWindow key={begun.n} handed={begun.handed} onSignedInOver={startAnew} />;
+}
+
+function MainWindow({ handed, onSignedInOver }: { handed: Handed; onSignedInOver: (handed: Handed) => void }) {
+  const [status, setStatusNow] = useState<AppStatus | null>(handed.status);
   // Statuses an action, an event or a page handed over (signing out's, say): a status read that was asked before one of
   // them and answered after it is older than what shows, so it is dropped (it would put the signed-in app back).
   const statusHanded = useRef(0);
@@ -227,19 +243,7 @@ export default function MainApp() {
   }, []);
   // The storage the status carries, for the rows that only need the plan's days (the upload queue's held line).
   useEffect(() => noteStorage(status?.storage), [status?.storage]);
-  // Signed out, or somebody signed in over the account that was there: the warning closed, the full sheet's day, the files on
-  // their way and what its recordings took were the account's before.
   const signIn = status ? (status.paired ? status.signIn ?? null : null) : undefined;
-  const lastSignIn = useRef<string | null>(null);
-  useEffect(() => {
-    if (signIn === undefined) return;
-    if (lastSignIn.current !== null && lastSignIn.current !== signIn) {
-      forgetStorageMemory();
-      resetUploadsNow();
-      forgetTook();
-    }
-    lastSignIn.current = signIn;
-  }, [signIn]);
   const [tab, setTabNow] = useState<Tab>("library");
   // Counts every opening of a page, also of the one that is set already: it may stand behind Live, Ask or the assistant
   // (the shell's own pages), which leave for it.
@@ -457,8 +461,25 @@ export default function MainApp() {
   // An echoledger://open link waiting to be opened (since v1.5), and a request link it pointed at.
   const [linkRequest, setLinkRequest] = useState<{ url: string; seq: number } | null>(null);
   const [requestFocus, setRequestFocus] = useState<{ id: string; seq: number } | null>(null);
-  // The toast (v1.6.1, DESIGN_SYSTEM.md "Notices"): one at a time, the newest; a click goes to its target.
-  const [toast, setToast] = useState<{ id: number; text: string; error: boolean; target?: NoticeTarget; action?: { label: string; run: () => void } } | null>(null);
+  // The toast: one at a time, the newest; a click goes to its target.
+  const [toast, setToast] = useState<Toast | null>(handed.toast);
+  // Signed out, or somebody signed in over the account that was there: the warning closed, the full sheet's day, the files on
+  // their way, what its recordings took, its plan and the recording that stood open were the account's before.
+  const lastSignIn = useRef<string | null>(null);
+  useLayoutEffect(() => {
+    const before = lastSignIn.current;
+    if (signIn !== undefined) lastSignIn.current = signIn;
+    if (signIn === undefined || before === null || before === signIn) return;
+    forgetStorageMemory();
+    resetUploadsNow();
+    forgetTook();
+    resetReadyIn();
+    forgetEntitlements();
+    setRestoredRecording(null);
+    rememberMainView({ recordingId: null });
+    // A notice with somewhere to go is about something of the account before.
+    if (signIn !== null) onSignedInOver({ status, toast: toast?.target || toast?.action ? null : toast });
+  }, [signIn]);
   // REC-03: what only a screen reader hears (aria-live), when a message would get in the way: emptied after a while,
   // so the same words are said again the next time.
   const [spoken, setSpoken] = useState("");
@@ -473,7 +494,7 @@ export default function MainApp() {
     window.addEventListener(SPEAK_EVENT, said);
     return () => window.removeEventListener(SPEAK_EVENT, said);
   }, []);
-  const toastSeq = useRef(0);
+  const toastSeq = useRef(handed.toast?.id ?? 0);
   // The server holding the work (maintenance, a refused version) is news, never a failure (v1.6, P2.7).
   const showToast = useCallback((text: string, error = false, target?: NoticeTarget) => {
     setToast({ id: ++toastSeq.current, text, error: error && !isHoldMessage(text), target });
@@ -739,7 +760,8 @@ export default function MainApp() {
 
   useEffect(() => {
     let alive = true;
-    const restore = loadMainView().then((view) => {
+    // After a sign-in over an account the window begins at the Library: what stood open was that account's.
+    const restore = (handed.status ? Promise.resolve(null) : loadMainView()).then((view) => {
       if (!alive) return;
       if (view) {
         setTab(view.tab);

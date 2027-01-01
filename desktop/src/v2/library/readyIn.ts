@@ -325,7 +325,7 @@ export function useReadyTimes(items: readonly LibraryItem[] | null, viewsOf?: (i
   }, [items, viewsOf, importing, one]);
 }
 
-/** For tests: nothing is on its way, and nobody looks. */
+/** Another sign-in, or none (MainApp), and tests: nothing is known of any recording. */
 export function resetReadyIn(): void {
   steps.clear();
   arrived = new Set();
