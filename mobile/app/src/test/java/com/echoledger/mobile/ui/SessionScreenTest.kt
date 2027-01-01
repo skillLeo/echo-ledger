@@ -3,6 +3,9 @@ package com.echoledger.mobile.ui
 import android.content.ClipboardManager
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
@@ -33,6 +36,7 @@ import com.echoledger.mobile.testsupport.ServerFixtures
 import com.echoledger.mobile.testsupport.awaitAppIdle
 import com.echoledger.mobile.testsupport.pairLocally
 import com.echoledger.mobile.testsupport.pumpUntil
+import com.echoledger.mobile.testsupport.settle
 import com.echoledger.mobile.util.AppClock
 import com.echoledger.mobile.util.FixedClockRule
 import java.time.Instant
@@ -151,6 +155,49 @@ class SessionScreenTest : ScreenTest() {
 
         compose.onAllNodesWithText("Call with Acme").assertCountEquals(0)
         compose.onNodeWithText("Hisaab ki baat").assertExists()
+    }
+
+    /** As on the new page: in the player's place of a recording somebody sent, why there is nothing to play. */
+    @Test
+    fun `a recording somebody sent says why it has no sound, one's own says nothing`() {
+        serve()
+        val words = listOf(
+            "Only the transcript of this recording was sent to you, not its audio.",
+            "Audio is in the Trash. The transcript stays.",
+            "This audio was deleted for good. The transcript stays.",
+            "Audio is not available (still uploading, deleted, or retention expired)."
+        )
+        // The bookmark comes with the details: once it is there, so is all that they say of the sound.
+        val bookmark = "\"markers\":[{\"id\":\"m1\",\"at_ms\":83000,\"tag\":\"Price\"}],"
+        fun details(url: String?) = ServerFixtures.sessionDetail(url).replace("\"playback_url\"", "$bookmark\"playback_url\"")
+        val kept = details(null)
+        val files = kept.substring(kept.indexOf("\"recordings\""), kept.indexOf("\"transcripts\""))
+        val trashed = kept.replace("\"playback_url\"", "\"audio_deleted_at\":\"2026-10-21T10:00:00+00:00\",\"playback_url\"")
+        val sounds = listOf(
+            kept to words[0],
+            trashed to words[1],
+            trashed.replace(files, "\"recordings\":[],") to words[2],
+            kept.replace("\"status\":\"ready\"", "\"status\":\"uploading\"") to words[3],
+            details("${server.baseUrl}/audio/S1") to null,
+            // The last one is the person's own.
+            kept to null
+        )
+        var at by mutableIntStateOf(-1)
+        show { if (at >= 0) key(at) { SessionScreen(vm, item(), onBack = {}) } }
+        sounds.forEachIndexed { i, (detail, says) ->
+            if (i == sounds.lastIndex) {
+                val mine = ServerFixtures.libraryPage(listOf(ServerFixtures.libraryItem(ServerFixtures.SESSION_ID)))
+                server.on("GET", "/api/library", FakeServer.json(200, mine))
+                settle { app.graph.library.refresh() }
+                pumpUntil("it in the Library") { vm.library.value.any { it.id == ServerFixtures.SESSION_ID } }
+            }
+            server.on("GET", "/api/sessions/${ServerFixtures.SESSION_ID}", FakeServer.json(200, detail))
+            compose.runOnIdle { at = i }
+            compose.waitForIdle()
+            awaitText("1:23 Price")
+            val said = words.filter { compose.onAllNodesWithText(it).fetchSemanticsNodes().isNotEmpty() }
+            assertEquals("sound $i says", listOfNotNull(says), said)
+        }
     }
 
     @Test

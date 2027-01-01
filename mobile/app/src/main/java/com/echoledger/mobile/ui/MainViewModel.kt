@@ -1139,8 +1139,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         var file: File? = null
         try {
             val api = graph.api() ?: return@withContext null
-            val url = sessionDetail(sessionId)?.playbackUrl ?: run {
-                _message.value = "This recording has no voice on the server."
+            // Without an address nothing is fetched: a film somebody sent never comes to this phone.
+            val detail = sessionDetail(sessionId)
+            val url = detail?.playbackUrl ?: run {
+                _message.value = detail?.let { com.echoledger.mobile.core.Problems.noSound(it.sound) }
+                    ?: "The voice could not be downloaded. Check the connection and try again."
                 return@withContext null
             }
             val folder = (dir ?: File(getApplication<Application>().cacheDir, "exports")).apply { mkdirs() }
@@ -1768,10 +1771,20 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     suspend fun sharedWithMe(): List<com.echoledger.mobile.data.SharedItemDto>? =
         workspaceCall("Shared with me could not be loaded.") { it.sharedWithMe() }
 
-    /** "Save to my library": a copy that is yours; the library is synced so it shows at once. */
+    /**
+     * "Save to my library": a copy that is yours; the library is synced so it shows at once. What of a project is not in it is
+     * said in the same line.
+     */
     suspend fun saveShared(id: String): Boolean {
-        workspaceCall("It could not be saved.") { it.saveShared(id) } ?: return false
-        say("Saved to your library", com.echoledger.mobile.core.NoticeTarget.Library)
+        val saved = workspaceCall("It could not be saved.") { it.saveShared(id) } ?: return false
+        say(
+            if (saved.leftOut > 0) {
+                "Saved to your library · ${saved.leftOut} without a transcript left out"
+            } else {
+                "Saved to your library"
+            },
+            com.echoledger.mobile.core.NoticeTarget.Library
+        )
         refresh()
         return true
     }

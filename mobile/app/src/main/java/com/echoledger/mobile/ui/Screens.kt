@@ -169,6 +169,7 @@ fun SessionScreen(
     var loadFailed by remember { mutableStateOf(false) }
     var attempt by remember { mutableStateOf(0) }
     var playbackUrl by remember { mutableStateOf<String?>(null) }
+    var sound by remember { mutableStateOf<com.echoledger.mobile.data.SoundKept?>(null) }
     var bookmarks by remember { mutableStateOf<List<SessionMarkerDto>>(emptyList()) }
     var speakerNames by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
     var pendingSeek by remember { mutableStateOf(startAtMs) }
@@ -226,6 +227,7 @@ fun SessionScreen(
         detailFor = item.id to attempt
         val detail = vm.sessionDetail(item.id)
         playbackUrl = detail?.playbackUrl
+        sound = detail?.sound
         bookmarks = detail?.markers.orEmpty().sortedBy { it.atMs }
         speakerNames = detail?.speakerNames.orEmpty()
     }
@@ -902,7 +904,14 @@ fun SessionScreen(
                 }
             }
         }
-        if (playbackUrl != null && !noAudio) RecordingPlayer(player)
+        when {
+            noAudio -> Unit
+
+            playbackUrl != null -> RecordingPlayer(player)
+
+            // Of a recording somebody sent it is said why there is nothing to play.
+            library.none { it.id == item.id } -> sound?.let { NothingToPlay(com.echoledger.mobile.core.Problems.noSound(it)) }
+        }
     }
 }
 

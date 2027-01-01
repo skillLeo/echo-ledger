@@ -1,7 +1,9 @@
 package com.echoledger.mobile.ui.v2
 
 import android.app.Application
+import com.echoledger.mobile.core.Problems
 import com.echoledger.mobile.data.BinItemDto
+import com.echoledger.mobile.data.SoundKept
 import com.echoledger.mobile.ui.v2.library.trashKeepHours
 import com.echoledger.mobile.ui.v2.shell.VmMessages
 import com.echoledger.mobile.ui.v2.theme.EchoLanguage
@@ -321,6 +323,10 @@ class V2WordsTest {
         assertEquals("ayesha@bilaltraders.pk کے طور پر سائن اِن ہو گیا", VmMessages.localize(ur, "Signed in as ayesha@bilaltraders.pk"))
         assertEquals("3 لوگوں کو بھیج دی گئی", VmMessages.localize(ur, "Sent to 3 people"))
         assertEquals(
+            "آپ کی لائبریری میں محفوظ ہو گئی · بغیر ٹرانسکرپٹ والی 2 چھوڑ دی گئیں",
+            VmMessages.localize(ur, "Saved to your library · 2 without a transcript left out")
+        )
+        assertEquals(
             "\u2068Bilal Traders\u2069 میں آپ کی تبدیلیاں محفوظ نہیں ہوئیں۔ انہیں محفوظ کرنے کے لیے ریکارڈنگ کھولیں۔",
             VmMessages.localize(ur, "Your changes to Bilal Traders weren't saved. Open the recording to save them.")
         )
@@ -365,6 +371,19 @@ class V2WordsTest {
             assertTrue("no key: $english", english in VmMessages.known)
             val urdu = VmMessages.localize(ur, english)
             assertTrue("not in Urdu: $english -> $urdu", urdu != english && urdu.any { it in '\u0600'..'\u06FF' })
+        }
+    }
+
+    /** Save audio says why there is nothing to save in the words of the line in the player's place: the computer's, in Urdu too. */
+    @Test
+    fun theReasonsWhyNothingPlaysAreTheComputersWordForWord() {
+        val en = V2Testing.resources(EchoLanguage.English)
+        val ur = V2Testing.resources(EchoLanguage.Urdu)
+        val computersUrdu = Json.parseToJsonElement(File("../../desktop/src/i18n/ur.json").readText()).jsonObject
+        for (sound in SoundKept.entries) {
+            val words = Problems.noSound(sound)
+            assertEquals(words, VmMessages.localize(en, words))
+            assertEquals(computersUrdu.getValue(words).jsonPrimitive.content, VmMessages.localize(ur, words))
         }
     }
 

@@ -4,6 +4,8 @@ import android.content.ClipboardManager
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsEnabled
@@ -16,6 +18,7 @@ import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.longClick
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onLast
@@ -34,6 +37,7 @@ import com.echoledger.mobile.testsupport.ServerFixtures
 import com.echoledger.mobile.testsupport.bodyText
 import com.echoledger.mobile.testsupport.pairLocally
 import com.echoledger.mobile.testsupport.pumpUntil
+import com.echoledger.mobile.testsupport.settle
 import com.echoledger.mobile.ui.v2.components.EchoToastHost
 import com.echoledger.mobile.ui.v2.components.rememberEchoToastState
 import com.echoledger.mobile.ui.v2.library.ExportFormat
@@ -119,6 +123,79 @@ class RecordingPageTest : ScreenTest() {
         keep = keep,
         labels = listOf("urgent")
     )
+
+    /** What the details say of a recording's sound, and what the page then [says] in the player's place; null: nothing. */
+    private class Sound(val detail: String, val says: String?, val listKnew: Boolean = false, val own: Boolean = false) {
+        val plays = "\"playback_url\":null" !in detail
+    }
+
+    /**
+     * A recording somebody sent, where the server gives no address to play: the line in the player's place says why, and only
+     * what is true. What the sender has in the Trash can't be restored here, and a sound that is not there is neither saved
+     * nor sent on.
+     */
+    @Test
+    fun aSentRecordingWithoutSoundSaysWhy() {
+        val onlyWords = "Only the transcript of this recording was sent to you, not its audio."
+        val inTrash = "Audio is in the Trash. The transcript stays."
+        val forGood = "This audio was deleted for good. The transcript stays."
+        val notThere = "Audio is not available (still uploading, deleted, or retention expired)."
+        // The bookmark comes with the details: once it is there, so is all that they say of the sound.
+        val bookmark = "\"markers\":[{\"id\":\"m1\",\"at_ms\":83000,\"tag\":\"Price\"}],"
+        fun details(url: String?) = ServerFixtures.sessionDetail(url).replace("\"playback_url\"", "$bookmark\"playback_url\"")
+        val kept = details(null)
+        val plays = details("${server.baseUrl}/audio/S1")
+        val files = kept.substring(kept.indexOf("\"recordings\""), kept.indexOf("\"transcripts\""))
+        val day = "2026-10-21T10:00:00+00:00"
+        val trashed = kept.replace("\"playback_url\"", "\"audio_deleted_at\":\"$day\",\"playback_url\"")
+        val sounds = listOf(
+            Sound(kept, onlyWords),
+            Sound(trashed, inTrash),
+            // The list it was opened from knew of the Trash already; then the sender has brought the sound back since.
+            Sound(trashed, inTrash, listKnew = true),
+            Sound(plays, null, listKnew = true),
+            // The Trash was emptied: its day is still there, its file is not.
+            Sound(trashed.replace(files, "\"recordings\":[],"), forGood),
+            Sound(kept.replace("\"status\":\"ready\"", "\"status\":\"uploading\""), notThere),
+            Sound(kept.replace(files, "\"recordings\":[],"), notThere),
+            // With something to play, and on the person's own recording, nothing is said.
+            Sound(plays, null),
+            Sound(kept, null, own = true)
+        )
+        var at by mutableIntStateOf(-1)
+        show {
+            EchoV2Theme(darkTheme = false, language = EchoLanguage.English) {
+                CompositionLocalProvider(LocalEchoToasts provides rememberEchoToastState()) {
+                    sounds.getOrNull(at)?.let { sound ->
+                        key(at) { V2RecordingScreen(vm, item().copy(audioDeletedAt = day.takeIf { sound.listKnew }), onBack = {}) }
+                    }
+                }
+            }
+        }
+        sounds.forEachIndexed { i, sound ->
+            if (sound.own) {
+                val mine = ServerFixtures.libraryPage(listOf(ServerFixtures.libraryItem(ServerFixtures.SESSION_ID)))
+                server.on("GET", "/api/library", FakeServer.json(200, mine))
+                settle { app.graph.library.refresh() }
+                pumpUntil("it in the Library") { vm.library.value.any { it.id == ServerFixtures.SESSION_ID } }
+            }
+            server.on("GET", "/api/sessions/${ServerFixtures.SESSION_ID}", FakeServer.json(200, sound.detail))
+            compose.runOnIdle { at = i }
+            compose.waitForIdle()
+            pumpUntil("the details of sound $i") {
+                compose.onAllNodes(hasText("Price", substring = true)).fetchSemanticsNodes().isNotEmpty()
+            }
+            fun shown(texts: List<String>) = texts.filter { compose.onAllNodesWithText(it).fetchSemanticsNodes().isNotEmpty() }
+            assertEquals("sound $i says", listOfNotNull(sound.says), shown(listOf(onlyWords, inTrash, forGood, notThere)))
+            val player = compose.onAllNodesWithContentDescription("Play").fetchSemanticsNodes()
+            assertEquals("sound $i plays", sound.plays, player.isNotEmpty())
+            compose.onAllNodesWithText("Restore audio").assertCountEquals(0)
+            press("Share")
+            val givenOn = listOf("Save audio", "Text and voice")
+            assertEquals("sound $i is given on", givenOn.takeIf { sound.plays }.orEmpty(), shown(givenOn))
+            compose.onNodeWithText("Text only").assertExists()
+        }
+    }
 
     /** v2.1 UX-16: "Audio · 18 days left" is on the page of audio kept without a transcript (it left the row). */
     @Test

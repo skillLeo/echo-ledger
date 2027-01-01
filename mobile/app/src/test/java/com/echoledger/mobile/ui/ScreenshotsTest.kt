@@ -183,6 +183,14 @@ open class ScreenshotsTest : ScreenTest() {
         capture("library-empty")
     }
 
+    /** The recording of these pages is the person's own: of one that was sent the page would say why it has no sound. */
+    private fun ownSession() {
+        val started = "2026-10-24T07:10:00+00:00"
+        val mine = item(ServerFixtures.SESSION_ID, "Invoice questions", "whatsapp", "phone", "preview", started, "Aria Studio")
+        server.on("GET", "/api/library", FakeServer.json(200, ServerFixtures.libraryPage(listOf(mine))))
+        runBlocking { app.graph.library.refresh() }
+    }
+
     @Test
     fun session() {
         runBlocking { app.pairLocally(server) }
@@ -192,7 +200,7 @@ open class ScreenshotsTest : ScreenTest() {
             "/api/sessions/${ServerFixtures.SESSION_ID}",
             FakeServer.json(200, ServerFixtures.sessionDetail(playbackUrl = null))
         )
-        server.on("GET", "/api/library", FakeServer.json(200, ServerFixtures.libraryPage(emptyList())))
+        ownSession()
         val item = LibraryItem(
             id = ServerFixtures.SESSION_ID,
             sourceDevice = "phone",
@@ -225,7 +233,7 @@ open class ScreenshotsTest : ScreenTest() {
             "/api/sessions/${ServerFixtures.SESSION_ID}",
             FakeServer.json(200, ServerFixtures.sessionDetail(playbackUrl = null))
         )
-        server.on("GET", "/api/library", FakeServer.json(200, ServerFixtures.libraryPage(emptyList())))
+        ownSession()
         val item = LibraryItem(
             id = ServerFixtures.SESSION_ID,
             sourceDevice = "phone",
@@ -326,7 +334,7 @@ open class ScreenshotsTest : ScreenTest() {
             "/api/sessions/${ServerFixtures.SESSION_ID}",
             FakeServer.json(200, ServerFixtures.sessionDetail(playbackUrl = null))
         )
-        server.on("GET", "/api/library", FakeServer.json(200, ServerFixtures.libraryPage(emptyList())))
+        ownSession()
         val item = LibraryItem(
             id = ServerFixtures.SESSION_ID,
             sourceDevice = "phone",

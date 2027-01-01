@@ -283,6 +283,21 @@ fun rememberRecordingPlayer(url: String?): RecordingPlayerState {
     return state
 }
 
+/** In the docked player's place of a recording somebody sent: [words] say why there is nothing to play. */
+@Composable
+fun NothingToPlay(words: String, modifier: Modifier = Modifier) {
+    val c = LocalEchoColors.current
+    Column(modifier.fillMaxWidth().background(c.surface).navigationBarsPadding()) {
+        HorizontalDivider(thickness = 1.dp, color = c.border)
+        Text(
+            words,
+            style = LocalEchoType.current.labelM,
+            color = c.textMuted,
+            modifier = Modifier.padding(horizontal = Space.screen, vertical = Space.s4)
+        )
+    }
+}
+
 /**
  * The docked player (since v1.3): a thin scrubber you can tap or drag, the times in tabular digits, −10 s, a 48 dp
  * play/pause in brand, +10 s and the speed chip (one tap steps through [PLAYER_SPEEDS]). Sits at the bottom of the
