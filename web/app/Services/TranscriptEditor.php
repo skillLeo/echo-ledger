@@ -31,6 +31,9 @@ final class TranscriptEditor
 
     public const MAX_SPEAKER_CHARS = 60;
 
+    /** The longest a line may get: an engine writes longer ones than an app may send (MAX_SEGMENT_CHARS), and they keep all their words. */
+    public const MAX_LINE_CHARS = 100_000;
+
     /** What a line knows about its words: how sure the engine was of each, and what a second one heard or could not hear there. An edit takes all of it away. */
     private const MARKS = ['words' => true, 'uncertain' => true, 'check' => true, DoubleCheck::SECOND_READING => true, DoubleCheck::NOT_HEARD => true];
 
@@ -58,6 +61,9 @@ final class TranscriptEditor
             $clean = self::cleanText($text);
             if ($clean === '') {
                 throw new ApiError(422, 'segment_empty', 'A segment cannot be empty. Delete the words you do not want instead.');
+            }
+            if (! self::fits($clean)) {
+                throw new ApiError(422, 'validation_failed', 'Use at most :max characters.', values: ['max' => number_format(self::MAX_LINE_CHARS)]);
             }
             if (($segments[$index]['text'] ?? null) === $clean) {
                 continue;
@@ -94,8 +100,10 @@ final class TranscriptEditor
             foreach ($segments as $index => $segment) {
                 $text = (string) ($segment['text'] ?? '');
                 $replaced = preg_replace_callback($pattern, static fn (): string => $replace, $text, -1, $n);
-                if ($n > 0 && $replaced !== null && self::cleanText($replaced) !== '') {
-                    $edits[$index] = $replaced;
+                $clean = $n > 0 && $replaced !== null ? self::cleanText($replaced) : '';
+                // A line that would grow beyond all bounds stays as it is.
+                if ($clean !== '' && self::fits($clean)) {
+                    $edits[$index] = $clean;
                     $count += $n;
                 }
             }
@@ -410,7 +418,6 @@ final class TranscriptEditor
         return implode("\n", array_map(static fn (array $s): string => ((string) ($s['speaker'] ?? '')).': '.((string) ($s['text'] ?? '')), $segments));
     }
 
-    /** Trimmed, line breaks and runs of spaces collapsed, at most [MAX_SEGMENT_CHARS] characters. */
     /**
      * The words an edit of a line brought in that the vocabulary may want, as the apps offer them after an edit (player.ts
      * newTerms): new ones of 2 letters or more that start with a capital or hold a digit, at most 3. No bare number, date or
@@ -439,11 +446,16 @@ final class TranscriptEditor
         return array_slice($terms, 0, 3);
     }
 
+    /** Whether a line may say all of [$text] (MAX_LINE_CHARS). It is never cut: the words at its end would be gone without a sign. */
+    public static function fits(string $text): bool
+    {
+        return mb_strlen($text) <= self::MAX_LINE_CHARS;
+    }
+
+    /** Trimmed, line breaks and runs of spaces collapsed. */
     public static function cleanText(string $text): string
     {
-        $text = trim(preg_replace('/\s+/u', ' ', $text) ?? '');
-
-        return mb_substr($text, 0, self::MAX_SEGMENT_CHARS);
+        return trim(preg_replace('/\s+/u', ' ', $text) ?? '');
     }
 
     /** A literal search pattern, optionally case-sensitive and whole-word (Unicode letters and digits). */

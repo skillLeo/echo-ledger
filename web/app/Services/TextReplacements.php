@@ -73,7 +73,7 @@ final class TextReplacements
             }
             if ($changed !== $text) {
                 $clean = TranscriptEditor::cleanText($changed);
-                if ($clean !== '') {
+                if ($clean !== '' && TranscriptEditor::fits($clean)) {
                     $segments[$i]['text'] = $clean;
                     unset($segments[$i]['words']);
                 }
