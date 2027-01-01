@@ -413,6 +413,7 @@ async fn adopt_registration(app: &AppHandle, api: &ApiClient, registered: crate:
             *library = LibraryCache::default();
             let _ = std::fs::remove_file(paths::library(&state.data_dir));
         }
+        crate::after_call_card::clear_everything_shown(app);
         crate::taskbar::recent_now(app);
     } else {
         // Their own dictation goes on through it, and its text into their list.
@@ -745,6 +746,7 @@ pub async fn unpair(app: AppHandle) -> AppResult<AppStatus> {
     // First, so the share copies, kept pictures and copied recovery codes go even when a later step (the keychain) fails.
     forget_whatsapp_shares(&app);
     forget_avatars(&app);
+    crate::after_call_card::clear_everything_shown(&app);
     crate::secret_copy::clear_now(&app).await;
     // One sign-in or sign-out at a time (`adopt_registration`): a sign-in that fails never gives the keychain the token
     // before back after this forgot it. Held until the token in memory is gone and the settings say signed out.

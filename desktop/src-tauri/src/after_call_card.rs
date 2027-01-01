@@ -953,6 +953,16 @@ pub fn withdraw_waiting(app: &AppHandle) {
     win::clear(&win::app_id(app));
 }
 
+/// Somebody is signed in here no more: no notice with the title of their recording or a caller's name stays in the
+/// Notification Centre (Mac) or the Action Centre (Windows) for the next person. A call that waits for its choice waits on.
+pub fn clear_everything_shown(app: &AppHandle) {
+    withdraw_all(&System { app: app.clone() }, &WAITING);
+    #[cfg(target_os = "macos")]
+    mac::clear_everything(app);
+    #[cfg(windows)]
+    win::clear_everything(&win::app_id(app));
+}
+
 /// At the start: the call choice's toasts an earlier run left in the Action Centre go (Windows). Nothing answers them
 /// now, and this run's numbers, which start again, would reuse their tags.
 pub fn clear_left_over(app: &AppHandle) {
@@ -1304,6 +1314,22 @@ mod mac {
         }
     }
 
+    /// Takes every notification of this app out of the Notification Centre (on the main thread).
+    pub(super) fn clear_everything(app: &tauri::AppHandle) {
+        let _ = app.run_on_main_thread(|| {
+            use objc2::msg_send;
+            use objc2::rc::Retained;
+            use objc2::runtime::{AnyClass, AnyObject};
+            let Some(class) = AnyClass::get(c"NSUserNotificationCenter") else { return };
+            // SAFETY: NSUserNotificationCenter's shared centre, through which all of this app's notifications go; the call
+            // takes nothing and returns nothing.
+            let center: Option<Retained<AnyObject>> = unsafe { msg_send![class, defaultUserNotificationCenter] };
+            if let Some(center) = center {
+                let _: () = unsafe { msg_send![&*center, removeAllDeliveredNotifications] };
+            }
+        });
+    }
+
     /// Takes the delivered notifications with these title and text back from the Notification Centre (on the main
     /// thread), which ends mac-notification-sys's wait for each: it watches the centre for them.
     pub(super) fn withdraw(app: &tauri::AppHandle, gone: Vec<(String, String)>) {
@@ -1440,6 +1466,13 @@ mod win {
     pub(super) fn clear(app_id: &str) {
         if let Ok(history) = ToastNotificationManager::History() {
             let _ = history.RemoveGroupWithId(&HSTRING::from(TOAST_GROUP), &HSTRING::from(app_id));
+        }
+    }
+
+    /// Takes every notification of this app out of the Action Centre.
+    pub(super) fn clear_everything(app_id: &str) {
+        if let Ok(history) = ToastNotificationManager::History() {
+            let _ = history.ClearWithId(&HSTRING::from(app_id));
         }
     }
 
@@ -2169,6 +2202,25 @@ mod tests {
         let lib = include_str!("lib.rs");
         let start = &lib[lib.find("actions::close_orphan_pill(&handle);").unwrap()..];
         assert!(start.starts_with("actions::close_orphan_pill(&handle);\n            // Nor a call's toast in the Action Centre that nothing answers now (Windows).\n            after_call_card::clear_left_over(&handle);"));
+    }
+
+    #[test]
+    fn no_notice_of_the_last_person_is_left_for_the_next_one() {
+        let part = |code: &str, from: &str, to: &str| {
+            let at = &code[code.find(from).unwrap_or_else(|| panic!("{from}"))..];
+            at[..at.find(to).unwrap()].to_string()
+        };
+        let own = include_str!("after_call_card.rs");
+        let clear = part(own, "pub fn clear_everything_shown(", "\n}\n");
+        assert!(clear.contains("withdraw_all(") && clear.contains("mac::clear_everything(app);") && clear.contains("win::clear_everything(&win::app_id(app));"));
+        assert!(part(own, "mod mac {", "\n}\n").contains("msg_send![&*center, removeAllDeliveredNotifications]"));
+        assert!(part(own, "mod win {", "\n}\n").contains("history.ClearWithId(&HSTRING::from(app_id))"));
+        // At every sign-out, also one that a later step stops, and when another person signs in over this one.
+        let commands = include_str!("commands.rs");
+        let unpair = part(commands, "pub async fn unpair(", "\n}\n");
+        assert!(unpair.find("after_call_card::clear_everything_shown(&app);").unwrap() < unpair.find("state.token_store.sign_out(").unwrap());
+        let adopt = part(commands, "async fn adopt_registration(", "\n}\n");
+        assert!(part(&adopt, "    if !same_person {\n        crate::dictation::cancel(app);", "    } else {").contains("after_call_card::clear_everything_shown(app);"));
     }
 
     #[test]
