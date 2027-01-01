@@ -1654,7 +1654,6 @@
   "Use :host again": "دوبارہ :host استعمال کریں",
   "Name for this computer (optional)": "اس کمپیوٹر کا نام (اختیاری)",
   "Work laptop": "دفتر کا لیپ ٹاپ",
-  "Your data is encrypted on this computer.": "آپ کا ڈیٹا اس کمپیوٹر پر انکرپٹڈ ہے۔",
   "Signed in. Your library will sync now.": "سائن اِن ہو گیا۔ آپ کی لائبریری اب سنک ہوگی۔",
   "Welcome to EchoLedger. Your account is ready.": "EchoLedger میں خوش آمدید۔ آپ کا اکاؤنٹ تیار ہے۔",
   "This account signs in with Google. Choose Continue with Google.": "یہ اکاؤنٹ Google سے سائن اِن کرتا ہے۔ Google کے ساتھ جاری رکھیں چنیں۔",
@@ -4542,5 +4541,6 @@
   "Your changes to :name may not be saved: :why": "شاید :name میں آپ کی تبدیلیاں محفوظ نہیں ہوئیں: :why",
   "What you typed stays in its line until you close this window.": "آپ کا لکھا ہوا اپنی لائن میں رہے گا، جب تک آپ یہ ونڈو بند نہ کریں۔",
   "The server doesn't have all of its audio. Press Try again to upload it.": "سرور پر اس کی پوری آڈیو نہیں۔ “دوبارہ کوشش کریں” دبائیں۔",
-  "This recording was deleted on the server, so its upload was stopped.": "یہ ریکارڈنگ سرور پر حذف ہو گئی، اس لیے اس کا اپ لوڈ روک دیا گیا۔"
+  "This recording was deleted on the server, so its upload was stopped.": "یہ ریکارڈنگ سرور پر حذف ہو گئی، اس لیے اس کا اپ لوڈ روک دیا گیا۔",
+  "Your sign-in is kept encrypted on this computer.": "آپ کا سائن اِن اس کمپیوٹر پر انکرپٹڈ رکھا جاتا ہے۔"
 }
