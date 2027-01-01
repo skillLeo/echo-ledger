@@ -58,6 +58,16 @@ describe("clear progress", () => {
     expect(uploadLine({ state: "uploading", progress: 42.4 })).toBe("Uploading… 42%");
     expect(uploadLine({ state: "queued", progress: null })).toBe("Waiting to upload");
     expect(uploadLine(null)).toBe("Uploading…");
+    expect(uploadLine({ state: "uploading", progress: null })).toBe("Uploading…");
+  });
+
+  it("says where an upload stands, never a number that isn't true: all there is being checked, one without an answer is paused", () => {
+    expect(uploadLine({ state: "uploading", progress: 100 })).toBe("Checking upload…");
+    expect(uploadLine({ state: "verifying", progress: 100 })).toBe("Checking upload…");
+    expect(uploadLine({ state: "queued", progress: 42, lastError: "The server is busy." })).toBe("Paused. It tries again by itself.");
+    expect(uploadLine({ state: "queued", progress: null, lastError: null })).toBe("Waiting to upload");
+    expect(uploadLine({ state: "storage_full", progress: null })).toBe("Waiting for space");
+    expect(uploadLine({ state: "failed", progress: null })).toBe("Upload stopped");
   });
 
   it("knows a recording's step from the Library's item", () => {

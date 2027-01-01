@@ -4533,5 +4533,6 @@
   "Your changes to :name may not be saved: :why": "شاید :name میں آپ کی تبدیلیاں محفوظ نہیں ہوئیں: :why",
   "What you typed stays in its line until you close this window.": "آپ کا لکھا ہوا اپنی لائن میں رہے گا، جب تک آپ یہ ونڈو بند نہ کریں۔",
   "The server doesn't have all of its audio. Press Try again to upload it.": "سرور پر اس کی پوری آڈیو نہیں۔ “دوبارہ کوشش کریں” دبائیں۔",
-  "This recording was deleted on the server, so its upload was stopped.": "یہ ریکارڈنگ سرور پر حذف ہو گئی، اس لیے اس کا اپ لوڈ روک دیا گیا۔"
+  "This recording was deleted on the server, so its upload was stopped.": "یہ ریکارڈنگ سرور پر حذف ہو گئی، اس لیے اس کا اپ لوڈ روک دیا گیا۔",
+  "Paused. It tries again by itself.": "رکی ہوئی ہے۔ دوبارہ کوشش خود بخود ہو گی۔"
 }

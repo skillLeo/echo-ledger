@@ -126,13 +126,18 @@ export function rowViewsLine(views: ViewsSummary | null | undefined, lang?: Lang
   return null;
 }
 
-/** "Uploading… 42%" from the upload queue's item; "Waiting to upload" while queued. */
-export function uploadLine(upload: Pick<UploadItem, "state" | "progress"> | null | undefined, lang?: Lang): string {
+/**
+ * What an upload says, the same wherever it shows: "Waiting to upload" in the queue, "Uploading… 42%", "Checking upload…"
+ * once all of it is there and the server puts it together. One that got no answer waits in the queue and is tried again
+ * by itself: it says so, as "Waiting to upload" hid that it had stopped. One kept here for space waits for space.
+ */
+export function uploadLine(upload: (Pick<UploadItem, "state" | "progress"> & Partial<Pick<UploadItem, "lastError">>) | null | undefined, lang?: Lang): string {
   const { t } = wordsIn(lang);
   if (!upload) return t("Uploading…");
-  if (upload.state === "queued") return t("Waiting to upload");
-  if (upload.state === "verifying") return t("Uploading… checking");
+  if (upload.state === "queued") return upload.lastError ? t("Paused. It tries again by itself.") : t("Waiting to upload");
   if (upload.state === "failed") return t("Upload stopped");
+  if (upload.state === "storage_full") return t("Waiting for space");
+  if (upload.state === "verifying" || (upload.progress ?? 0) >= 100) return t("Checking upload…");
   return upload.progress === null ? t("Uploading…") : t("Uploading… :percent%", { percent: Math.round(upload.progress) });
 }
 
