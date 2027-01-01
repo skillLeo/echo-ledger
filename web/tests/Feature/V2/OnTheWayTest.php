@@ -283,6 +283,9 @@ it('says the month\'s limit only in its month, and offers Try again once it can 
     // 1 February in the console's own time zone, where the month's minutes are counted: nothing was tried since.
     Carbon::setTestNow(Carbon::parse('2027-01-31 19:30:00', 'UTC'));
     expect($row())->not->toContain('This month')->toContain('No transcript yet')->toContain('data-try-again')->not->toContain('is-danger');
+    app()->setLocale('ur');
+    expect($row())->toContain('ابھی ٹرانسکرپٹ نہیں')->not->toContain('No transcript yet');
+    app()->setLocale('en');
     Queue::fake();
     Livewire::test(ListCaptureSessions::class)->call('transcribeAgain', (string) $failed->id);
     Queue::assertPushed(TranscribeFinalJob::class);
