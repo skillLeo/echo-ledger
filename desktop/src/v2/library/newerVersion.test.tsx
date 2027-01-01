@@ -2,8 +2,8 @@
 // suggested fix, Replace all, its Undo and Restore original are for the version before, and the server changes nothing. The
 // page shows the version of now with its own suggestions and says why; what was typed into Find and replace stays.
 import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
-import { act, fireEvent, render, screen, within } from "@testing-library/react";
-import type { LibraryItem, TranscriptDetail } from "../../lib/ipc";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import type { LibraryItem, TranscriptDetail, TranscriptViewsState } from "../../lib/ipc";
 import { callsOf, emitEvent, flushAsync, resetTauriMock, respond, respondWith } from "../../test/tauri";
 import { makeItem, makeTranscript } from "../../test/fixtures";
 import { answerConfirm } from "../../test/confirm";
@@ -270,6 +270,238 @@ describe("the recording has a newer version of its text", () => {
     expect(lines()).toEqual(["The price is 4,000, Ahmd."]);
     expect(screen.queryByRole("button", { name: /^Suggested fix/ })).toBeNull();
     expect(screen.queryByRole("button", { name: "Review" })).toBeNull();
+  });
+
+  describe("read in a Show as view", () => {
+    type Status = TranscriptViewsState["status"];
+    /** The words of each version's views; neither version was ever edited, as usual after an Improve. */
+    const WORDS: Record<string, Pick<TranscriptViewsState, "roman" | "english">> = {
+      "tr-1": { roman: ["Qeemat 4,000 hai, Ahmd."], english: ["It costs 4,000, Ahmd."] },
+      "tr-2": { roman: ["Qeemat 14,000 hai, Aly."], english: ["It costs 14,000, Aly."] },
+    };
+    const state = (id: string, status: Status = "ready"): TranscriptViewsState => ({
+      status, available: ["roman", "english"], default: "roman", progress: {}, model: null, made_at: null, error: null, ...(status === "ready" ? WORDS[id] : { roman: null, english: null }),
+    });
+    /** The two versions, the views of the better one in `status`, and the view the recording opens in. */
+    const readIn = (status: Status = "ready", opensIn: "roman" | "original" = "original", available: TranscriptViewsState["available"] = ["roman", "english"]) => {
+      const views = (s: Status, which = available) => ({ status: s, available: which, default: opensIn, progress: {} });
+      const old = { ...OLD, edited_at: null, views: views("ready", ["roman", "english"]) };
+      const now = { ...BETTER, views: views(status) };
+      respondWith("transcript_detail", (a) => ((a as { id: string }).id === "tr-2" ? now : old));
+      respondWith("transcript_views", (a) => state((a as { id: string }).id, (a as { id: string }).id === "tr-2" ? status : "ready"));
+      respondWith("transcript_views_make", (a) => state((a as { id: string }).id, "making"));
+      respondWith("transcript_replace", (a) => ((a as { id: string }).id === "tr-1" ? Promise.reject({ ...refusal(NEWER), transcript: now }) : { replaced: 1, transcript: now }));
+    };
+    const reading = () => screen.getByRole("radio", { checked: true, name: /^(Original|Roman Urdu|English)$/ }).textContent;
+    const choose = (name: string) => press(screen.getByRole("radio", { name }));
+    const refused = async () => {
+      await openReplace("4,000", "5,000");
+      await press(within(dialog()).getByRole("button", { name: "Replace all" }));
+      await act(flushAsync);
+      expect(within(dialog()).getByRole("alert")).toHaveTextContent(NEWER);
+    };
+    const close = async () => {
+      await press(within(dialog()).getByText("Close"));
+      await act(flushAsync);
+    };
+    const asked = (command: string) => callsOf(command).map((c) => c.id);
+
+    it.each([
+      ["Roman Urdu, chosen", "Roman Urdu", "Qeemat 4,000 hai, Ahmd.", "Qeemat 14,000 hai, Aly."],
+      ["English, chosen", "English", "It costs 4,000, Ahmd.", "It costs 14,000, Aly."],
+      ["Roman Urdu, as the recording opens", null, "Qeemat 4,000 hai, Ahmd.", "Qeemat 14,000 hai, Aly."],
+    ])("%s: the words are the new version's at once, and it is read as before", async (_, view, old, now) => {
+      readIn("ready", view ? "original" : "roman");
+      await open();
+      if (view) await choose(view);
+      expect(lines()).toEqual([old]);
+      await refused();
+      expect([reading(), lines()], "behind the window").toEqual([view ?? "Roman Urdu", [now]]);
+      await close();
+      expect([reading(), lines()], "and once the Library names it").toEqual([view ?? "Roman Urdu", [now]]);
+      expect(asked("transcript_views").filter((id) => id === "tr-2"), "read once").toHaveLength(1);
+    });
+
+    it("the Library brings it by itself: it is read as before too, also in the words as heard where the recording opens in Roman Urdu", async () => {
+      readIn("ready", "roman");
+      await open();
+      await choose("English");
+      await sync();
+      expect([reading(), lines()]).toEqual(["English", ["It costs 14,000, Aly."]]);
+      cleanup();
+      respond("library_list", [ITEM]);
+      await open();
+      await choose("Original");
+      await sync();
+      expect([reading(), lines()]).toEqual(["Original", ["The price is 14,000 in all, Aly."]]);
+    });
+
+    it("its view is still being made: its own words until then, the page says so, and then the view", async () => {
+      vi.useFakeTimers();
+      onTestFinished(() => void vi.useRealTimers());
+      readIn("making", "roman");
+      await open();
+      expect(lines()).toEqual(["Qeemat 4,000 hai, Ahmd."]);
+      await refused();
+      expect(lines()).toEqual(["The price is 14,000 in all, Aly."]);
+      expect(screen.getByTestId("converting-line")).toHaveTextContent("Converting to Roman Urdu…");
+      await close();
+      expect(screen.getByTestId("converting-line")).toHaveTextContent("Converting to Roman Urdu…");
+      respond("transcript_views", state("tr-2"));
+      await act(async () => { await vi.advanceTimersByTimeAsync(5_000); });
+      await act(flushAsync);
+      expect([reading(), lines()]).toEqual(["Roman Urdu", ["Qeemat 14,000 hai, Aly."]]);
+      expect(screen.queryByTestId("converting-line")).toBeNull();
+      expect(asked("transcript_views_make"), "the server makes it by itself").toEqual([]);
+    });
+
+    it("nobody has made it there yet: it is asked for once, as by a press", async () => {
+      readIn("none");
+      await open();
+      await choose("Roman Urdu");
+      await refused();
+      expect(asked("transcript_views_make")).toEqual(["tr-2"]);
+      expect(screen.getByTestId("converting-line")).toHaveTextContent("Converting to Roman Urdu…");
+      await close();
+      expect(asked("transcript_views_make")).toEqual(["tr-2"]);
+    });
+
+    it("one that failed there is not made again by itself: the page says so, with Try again", async () => {
+      readIn("failed");
+      await open();
+      await choose("Roman Urdu");
+      await refused();
+      expect(screen.getByTestId("convert-failed")).toHaveTextContent("Couldn't convert to Roman Urdu");
+      expect(asked("transcript_views_make")).toEqual([]);
+    });
+
+    it("it has no such view: its own words, and nothing is asked for", async () => {
+      readIn("ready", "original", []);
+      await open();
+      await choose("Roman Urdu");
+      await refused();
+      expect(lines()).toEqual(["The price is 14,000 in all, Aly."]);
+      expect(asked("transcript_views")).not.toContain("tr-2");
+      expect(asked("transcript_views_make")).toEqual([]);
+    });
+
+    it("the old version's view comes late: it never takes the new one's away", async () => {
+      readIn();
+      await open();
+      let late: () => void = () => undefined;
+      respondWith("transcript_views", (a) => ((a as { id: string }).id === "tr-2" ? state("tr-2") : new Promise((yes) => { late = () => yes(state("tr-1")); })));
+      await choose("Roman Urdu");
+      await sync();
+      expect(lines()).toEqual(["Qeemat 14,000 hai, Aly."]);
+      late();
+      await act(flushAsync);
+      expect(lines()).toEqual(["Qeemat 14,000 hai, Aly."]);
+    });
+
+    it("a version that is only looked at is shown as heard, and nothing is made for it; the one of now is read as before", async () => {
+      readIn();
+      const both = [{ ...MOVED, transcript: { ...MOVED.transcript!, alternate_transcript_id: "tr-1", alternate_status: "completed", alternate_language: "en" } }];
+      respond("library_list", both);
+      respond("library_refresh", both);
+      respondWith("transcript_detail", (a) => ((a as { id: string }).id === "tr-2" ? { ...BETTER, views: { status: "ready", available: ["roman", "english"], default: "original", progress: {} } }
+        : { ...OLD, kind: "previous", views: { status: "none", available: ["roman", "english"], default: "original", progress: {} } }));
+      await open();
+      await choose("Roman Urdu");
+      await press(screen.getByRole("radio", { name: /^Previous/ }));
+      await act(flushAsync);
+      expect(lines()).toEqual(["The price is 4,000, Ahmd."]);
+      await press(screen.getByRole("radio", { name: "Current" }));
+      await act(flushAsync);
+      expect([reading(), lines()]).toEqual(["Roman Urdu", ["Qeemat 14,000 hai, Aly."]]);
+      expect(asked("transcript_views_make")).toEqual([]);
+    });
+  });
+
+  describe("what was chosen or offered in the words of the one before goes with them", () => {
+    const accept = async () => {
+      await press(fix("Ahmd to Ahmad"));
+      await press(screen.getByRole("button", { name: "Accept" }));
+      await act(flushAsync);
+      expect(lines()).toEqual(["The price is 14,000 in all, Aly."]);
+    };
+
+    it("selected words, and a menu over them", async () => {
+      await open();
+      const text = document.querySelector(".el-segment__text")!;
+      const range = document.createRange();
+      range.selectNodeContents(text);
+      window.getSelection()!.removeAllRanges();
+      window.getSelection()!.addRange(range);
+      fireEvent(document, new Event("selectionchange"));
+      await act(async () => { await new Promise((r) => requestAnimationFrame(() => r(undefined))); });
+      expect(screen.getByRole("toolbar", { name: "Selected words" })).toBeInTheDocument();
+      fireEvent.contextMenu(text, { clientX: 30, clientY: 40 });
+      expect(screen.getByRole("menu", { name: "Selected words" })).toBeInTheDocument();
+      await sync();
+      expect(lines()).toEqual(["The price is 14,000 in all, Aly."]);
+      expect(screen.queryByRole("toolbar", { name: "Selected words" })).toBeNull();
+      expect(screen.queryByRole("menu", { name: "Selected words" })).toBeNull();
+    });
+
+    it("the line of the player's moment, the found places and the unsure words are the new version's", async () => {
+      const at = (start: number, text: string, unsure?: string) => ({ channel: 1, speaker: "Me", start_ms: start, end_ms: start + 1_500, text,
+        ...(unsure ? { words: text.split(" ").map((w, i) => ({ text: w, start_ms: start + i * 100, end_ms: start + i * 100 + 90, confidence: w === unsure ? 0.2 : 0.99 })) } : {}) });
+      respondWith("transcript_detail", (a) => ((a as { id: string }).id === "tr-2"
+        ? { ...BETTER, segments: [...BETTER.segments, at(2_000, "A breath."), at(4_000, "Its price is fifteen", "fifteen"), at(11_000, "Last.")] }
+        : { ...OLD, segments: [...OLD.segments, at(5_000, "The price is fifty", "fifty"), at(10_000, "Third.")] }));
+      await open();
+      const audio = document.querySelector("audio")!;
+      audio.currentTime = 6;
+      fireEvent.timeUpdate(audio);
+      fireEvent.keyDown(document.body, { key: "f", metaKey: true });
+      fireEvent.change(screen.getByRole("searchbox", { name: "Find in this transcript" }), { target: { value: "price" } });
+      const beside = () => ({
+        playing: document.querySelector('li.el-segment[aria-current="true"] .el-segment__text')?.textContent?.replace(/Listen again$/, ""),
+        found: [...document.querySelectorAll("mark.el-find")].map((m) => m.closest("li")!.querySelector(".el-segment__text")!.textContent?.replace(/Listen again$/, "")),
+        unsure: [...document.querySelectorAll(".el-word--unsure")].map((w) => w.textContent),
+      });
+      expect(beside()).toEqual({ playing: "The price is fifty", found: ["The price is 4,000, Ahmd.", "The price is fifty"], unsure: ["fifty"] });
+      await sync();
+      expect(beside()).toEqual({ playing: "Its price is fifteen", found: ["The price is 14,000 in all, Aly.", "Its price is fifteen"], unsure: ["fifteen"] });
+    });
+
+    it("the offer after a line that was edited", async () => {
+      respondWith("transcript_edit", () => ({ ...OLD, learn: [{ from: "Ahmd", to: "Ahmed", client_id: "c1", client_name: "Acme" }] }));
+      respond("library_refresh", [ITEM]); // the Library names the new version only later
+      await open();
+      await press(within(tools()).getByRole("button", { name: "Edit text" }));
+      fireEvent.click(screen.getByRole("button", { name: /^Edit line 1:/ }));
+      const box = screen.getByRole("textbox", { name: "Edit line" });
+      fireEvent.change(box, { target: { value: "The price is 4,000, Ahmed." } });
+      act(() => box.blur());
+      await act(flushAsync);
+      await press(within(tools()).getByRole("button", { name: "Done editing" }));
+      expect(document.body).toHaveTextContent(/Always write Ahmd as Ahmed for Acme\?/);
+      await accept();
+      expect(document.body).not.toHaveTextContent(/Always write/);
+    });
+
+    it("the text for WhatsApp is the one on the page when it is sent", async () => {
+      const writeText = vi.fn((_: string) => Promise.resolve());
+      Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText } });
+      respond("whatsapp_open", false);
+      await open();
+      await press(screen.getByRole("button", { name: "Send to WhatsApp…" }));
+      await sync();
+      await press(within(dialog("Send to WhatsApp")).getByRole("button", { name: "Text only" }));
+      await act(flushAsync);
+      expect(String(callsOf("whatsapp_open")[0].text)).toContain("The price is 14,000 in all, Aly.");
+    });
+
+    it("For AI, with screens, is made of the version on the page, also before the Library names it", async () => {
+      respond("library_refresh", [ITEM]);
+      respond("export_for_ai", null);
+      await open();
+      await accept();
+      await press(within(screen.getByRole("toolbar", { name: "Share, copy and export" })).getByRole("button", { name: "Export" }));
+      await press(screen.getByRole("menuitem", { name: "ZIP (.zip)" }));
+      expect(callsOf("export_for_ai")).toEqual([{ id: "tr-2", format: "ai_zip" }]);
+    });
   });
 
   it("says it in Urdu too", async () => {

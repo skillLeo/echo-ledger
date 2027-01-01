@@ -173,9 +173,10 @@ export function RecordingPage({ item, startAt = null, onBack, onMessage, menu, o
   const [mediaSeconds, setMediaSeconds] = useState<number | null>(null);
   const [transcribeOpen, setTranscribeOpen] = useState(false);
   const [follow, setFollow] = useState(true);
-  const [showAs, setShowAs] = useState<ShowAs>("original");
-  // The views as last read, with the edit of the transcript they were read for (`views` below).
-  const [viewsRead, setViewsRead] = useState<{ edit: string | null; state: TranscriptViewsState } | null>(null);
+  // What the person reads the recording in, or its own way; `showAs` below is where the version on the page has it.
+  const [reading, setReading] = useState<ShowAs>("original");
+  // The views as last read, with the words they are of (`words` below).
+  const [viewsRead, setViewsRead] = useState<{ words: string | null; state: TranscriptViewsState } | null>(null);
   const [languageOpen, setLanguageOpen] = useState(false);
   // Improve (RTX-01): the recording's newest job as the server last said, and whether the page saw it wait or run (so
   // its end is said here), what the sheet offers (2.0.0-ac: the plan minutes, Speakers), the sheet and ⋯ › Versions.
@@ -250,11 +251,6 @@ export function RecordingPage({ item, startAt = null, onBack, onMessage, menu, o
   // After an edit: "Always write X as Y for Acme?" (one at a time), else the new words to add to the vocabulary.
   const [learn, setLearn] = useState<LearnOffer[]>([]);
   const [vocabTerms, setVocabTerms] = useState<string[]>([]);
-  useEffect(() => {
-    setLearn([]);
-    setVocabTerms([]);
-    setEditLine(null);
-  }, [transcriptId]);
 
   useEffect(() => {
     let live = true;
@@ -295,8 +291,6 @@ export function RecordingPage({ item, startAt = null, onBack, onMessage, menu, o
     brought.current = null;
     if (here) return;
     let live = true;
-    // Each version counts its own suggested fixes from 0: the one that is open is another one there.
-    setOpenFix(null);
     setTranscript(transcriptId ? { state: "loading" } : { state: "ready", value: null });
     if (transcriptId) {
       api.transcript(transcriptId).then((t) => {
@@ -329,23 +323,37 @@ export function RecordingPage({ item, startAt = null, onBack, onMessage, menu, o
   // every few seconds. A recording that opens with a default view the console chose shows it once it is ready.
   const tDetail = transcript.state === "ready" ? transcript.value : null;
   const viewsInfo = tDetail?.views ?? null;
-  // Once the transcript's words were changed (a line, a fix taken, Find and replace, an older version put back), views read
+  // A version that has no such view, or is only looked at, shows its words as heard; the next one is read as before.
+  const showAs: ShowAs = reading !== "original" && tDetail && (tDetail.kind !== "final" || !viewsInfo?.available.includes(reading)) ? "original" : reading;
+  // Once the words are others (another version, a line, a fix taken, Find and replace, an older version put back), views read
   // before that have the old ones: they are asked for again, and the new words show in their own script until then.
-  const edit = tDetail?.edited_at ?? null;
-  const views = viewsRead?.edit === edit ? viewsRead.state : null;
-  const setViews = (state: TranscriptViewsState) => setViewsRead({ edit, state });
+  const words = tDetail ? `${tDetail.id} ${tDetail.edited_at ?? ""}` : null;
+  const wordsNow = useRef(words);
+  wordsNow.current = words;
+  const views = viewsRead?.words === words ? viewsRead.state : null;
+  /** What was asked for other words than those of now comes too late. */
+  const setViews = (state: TranscriptViewsState) => { if (wordsNow.current === words) setViewsRead({ words, state }); };
   useEffect(() => {
     if (tDetail && showAs !== "original" && !views) void chooseView(showAs, false);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [edit]);
-  useEffect(() => {
-    setShowAs("original");
-    setViewsRead(null);
-    viewPicked.current = false;
-  }, [transcriptId]);
+  }, [words]);
+  /** Whose lines stand on the page: what was opened, chosen or offered in those of another version goes with them. */
+  const linesOf = useRef<string | null>(null);
+  useLayoutEffect(() => {
+    if (!tDetail || linesOf.current === tDetail.id) return;
+    const isAnother = linesOf.current !== null;
+    linesOf.current = tDetail.id;
+    if (!isAnother) return;
+    setLearn([]);
+    setVocabTerms([]);
+    setEditLine(null);
+    setOpenFix(null); // each version counts its own from 0
+    setPicked(null);
+    setPageMenu(null);
+  }, [tDetail?.id]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     const preferred = viewsInfo?.default;
-    if (!tDetail || viewPicked.current || !preferred || preferred === "original" || viewsInfo?.status !== "ready") return;
+    if (!tDetail || viewPicked.current || !preferred || preferred === "original" || preferred === showAs || viewsInfo?.status !== "ready") return;
     void chooseView(preferred, false);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tDetail?.id, viewsInfo?.status]);
@@ -376,7 +384,7 @@ export function RecordingPage({ item, startAt = null, onBack, onMessage, menu, o
     if (!became) return;
     void api.refreshLibrary().catch(() => undefined);
     const preferred = defaultViewOf(viewsInfo);
-    if (!viewPicked.current && !editing && preferred && views?.available.includes(preferred)) setShowAs(preferred);
+    if (!viewPicked.current && !editing && preferred && views?.available.includes(preferred)) setReading(preferred);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [views, viewsStatus]);
   const barView = viewsMaking ? improvingView(views?.progress ?? viewsInfo?.progress, showAs, viewsInfo?.default) : null;
@@ -398,16 +406,17 @@ export function RecordingPage({ item, startAt = null, onBack, onMessage, menu, o
   const chooseView = async (view: ShowAs, picked = true) => {
     const press = ++viewPress.current;
     if (picked) viewPicked.current = true;
-    setShowAs(view);
+    setReading(view);
     const id = tDetail?.id;
     if (view === "original" || !id || views?.status === "ready") return;
     try {
       let state = await api.transcriptViews(id);
-      if (state.status === "none" || state.status === "failed") state = await api.makeTranscriptViews(id);
+      // One that failed is made again only when somebody presses it: the page says so, with Try again.
+      if (state.status === "none" || (state.status === "failed" && picked)) state = await api.makeTranscriptViews(id);
       setViews(state);
     } catch (e) {
       sayProblem(onMessage, errorMessage(e));
-      if (viewPress.current === press) setShowAs("original");
+      if (viewPress.current === press) setReading("original");
     }
   };
   const viewText = (i: number): string | null => (showAs !== "original" && views?.status === "ready" ? views[showAs]?.[i] ?? null : null);
@@ -456,7 +465,6 @@ export function RecordingPage({ item, startAt = null, onBack, onMessage, menu, o
     if (stillShown(id) && typingNow.current === null) {
       brought.current = now.id;
       setTranscript({ state: "ready", value: now });
-      setOpenFix(null);
     }
     // The Library still opens the version before.
     void api.refreshLibrary().catch(() => undefined);
@@ -980,7 +988,9 @@ export function RecordingPage({ item, startAt = null, onBack, onMessage, menu, o
   // Of the finished final transcript only (as the console and the phone), whichever version is on screen.
   const aiTranscript = aiTranscriptOf(item);
   const aiAs = async (format: AiExportFormat) => {
-    if (aiTranscript) await exportForAi(aiTranscript, format, onMessage);
+    // A version that came with a refusal is the recording's, also while the Library doesn't name it yet.
+    const id = brought.current !== null && brought.current === tDetail?.id ? brought.current : aiTranscript;
+    if (id) await exportForAi(id, format, onMessage);
   };
   const canExport = !!tDetail && tDetail.segments.length > 0;
   const [whatsApp, setWhatsApp] = useState(false);
