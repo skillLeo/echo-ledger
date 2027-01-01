@@ -2096,6 +2096,8 @@ export interface PendingItem {
   restoredDelete?: boolean;
   /** Recovered after a restart or a problem: its row says so (it has no first line yet). */
   recovered?: boolean;
+  /** Made with another account: the core left its words out, and it can be kept or deleted, nothing else. */
+  someoneElses?: boolean;
 }
 
 /** A kept recording in the upload queue. */
@@ -3152,7 +3154,7 @@ export const api = {
   sendToTeammate: (kind: "session" | "project", id: string, to: string[], note: string | null = null) => invoke<number>("send_to_teammate", { kind, id, to, note }),
   /** null: the server has no Shared with me yet. */
   sharedWithMe: () => invoke<{ data: SharedItem[] } | null>("shared_with_me"),
-  /** `left_out` (since 2.0.0-dh): recordings of a project that are not in the copy, for they have no transcript yet. */
+  /** `left_out` (since 2.0.0-dl): recordings of a project that are not in the copy, for they have no transcript yet. */
   saveShared: (id: string) => invoke<{ session_id?: string; client_id?: string; left_out?: number }>("shared_save", { id }),
   removeShared: (id: string) => invoke<void>("shared_remove", { id }),
   createRequestLink: (options: RequestLinkOptions) => invoke<{ data: RequestLink }>("request_link_create", { options }),

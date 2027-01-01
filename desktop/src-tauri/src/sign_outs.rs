@@ -207,7 +207,7 @@ mod tests {
             at(&unpair, "state.sign_outs_wake.notify_one();"),
         );
         // Before the steps that can still stop the sign-out, and never waited for.
-        assert!(held < gone && gone < memory && memory < told && told < at(&unpair, "state.note_sign_out()?;"), "{unpair}");
+        assert!(held < gone && gone < memory && memory < told && told < at(&unpair, "state.note_sign_out();"), "{unpair}");
         assert!(!unpair.contains("sign_out_here") && !unpair.contains("sign_outs::tell"), "{unpair}");
         // A sign-in on top of another one: what was here is read before its settings change, and ends only once the new one
         // has taken over (one that fails gives it its place back).

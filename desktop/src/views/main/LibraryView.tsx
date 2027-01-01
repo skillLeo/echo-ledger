@@ -1,5 +1,6 @@
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useStickyHeight } from "../../lib/stickyHeight";
+import { isAnswerLost } from "../../lib/connection";
 import { useHeld } from "../../lib/useHeld";
 import { hoursWords, useTrashKeepHours } from "../../lib/trash";
 import { listen } from "@tauri-apps/api/event";
@@ -17,7 +18,7 @@ import { MoveRecordingsDialog, moveRecordings, movedText } from "./ProjectDialog
 import { playerLength, activeIndex, activeWord, continuesTurn, findMatches, hasUncertainWords, KEY_SECONDS, newTerms, playerKey, skipTarget, snippetParts, speakerLabels, speakerName, uncertainWord } from "../../lib/player";
 import { fixPlaces, heardLine, piecesOf, viewLine, type Place } from "../../lib/lineMarks";
 import { ExportMenu, FindBar, HistoryPanel, LearnOfferBar, LineField, PlayerControls, PlayerDock, ReplaceBar, SpeakersPanel, SuggestionPop, VocabularyHint, WaitingLine, Waveform } from "./TranscriptTools";
-import { bringLines, giveUpLine, hasNewerText, lineOutdated, lineRefused, lineSaved, momentOf, sendingLine, settleLines, useUnsavedLines, type UnsavedLine } from "../../v2/library/unsavedLines";
+import { bringLines, giveUpLine, hasNewerText, inTurn, lineOutdated, lineRefused, lineSaved, momentOf, sendingLine, settleLines, useUnsavedLines, type UnsavedLine } from "../../v2/library/unsavedLines";
 import { ShareDialog } from "./ShareDialog";
 import { copiedTranscript, DEFAULT_UNSURE, formatDuration, formatWhen, timestamp, whenPart, whenParts, type UnsureMarkers } from "../../lib/format";
 import { bookmarksOf, namesOf, filterByTag, itemState, LIVE_STATUS_MS, libraryTags, needsLiveStatus, recordingName, searchItems, SORT_LABELS, sortItems, type Bookmark, type SortKey } from "../../lib/library";
@@ -108,6 +109,8 @@ function withUnsureMarks(text: string): ReactNode {
 
 /** Tooltips of what the engine was not sure of (kept as heard). */
 const UNSURE_WORD = "Not sure of this word. Click to hear it.";
+/** Where typed words are that were not saved, once their page was left. */
+const STAYS = "What you typed stays in its line until you close this window.";
 const UNSURE_LINE = "The engine was not sure of this line. Click to hear it.";
 
 /** List or Table, kept on this computer. */
@@ -531,6 +534,8 @@ export function LibraryView({ notify, focus = null, onFocusHandled, openRequest 
   const [rechecks, setRechecks] = useState<{ id: string | null; n: number }>({ id: null, n: 0 });
   const recheck = rechecks.id === transcribingFinalId ? rechecks.n : 0;
   const shownRead = useRef<string | null>(null);
+  /** The recording whose transcript stands on the page: for a moment still the last one, when another is opened. */
+  const transcriptOf = useRef<LibraryItem | null>(null);
   // The transcript this page reads (the live captions while the final one is made): while it is on its way the page
   // says so, never what an empty answer would mean (D-052).
   const readingTranscript = !transcript && !transcriptError && !!((isTranscribing(finalStatus) && liveId) || finalId || liveId);
@@ -560,7 +565,11 @@ export function LibraryView({ notify, focus = null, onFocusHandled, openRequest 
     const id = (isTranscribing(finalStatus) && liveId) || finalId || liveId;
     shownRead.current = id ? readKey(id, sessionChanged, recheck) : null;
     if (id) {
-      api.transcript(id).then((t) => latest() && setTranscript(t)).catch(() => {
+      api.transcript(id).then((t) => {
+        if (!latest()) return;
+        transcriptOf.current = current ?? null;
+        setTranscript(t);
+      }).catch(() => {
         if (!latest()) return;
         setTranscript(null);
         setTranscriptError(true);
@@ -1036,20 +1045,28 @@ export function LibraryView({ notify, focus = null, onFocusHandled, openRequest 
   // version) wait under it, also when the recording was left meanwhile. Nothing of them goes out by itself.
   const waitingLines = useUnsavedLines(transcriptId);
   useLayoutEffect(() => {
-    if (!transcript || !current || transcript.kind !== "final") return;
-    bringLines(current.id, transcript);
+    if (!transcript || !transcriptOf.current || transcript.kind !== "final") return;
+    bringLines(transcriptOf.current.id, transcript);
     settleLines(transcript.id, transcript.segments.map((s) => s.text));
   }, [transcript]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  const mounted = useRef(true);
+  useEffect(() => {
+    // Said again here: in a development build every effect ends once and starts anew.
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
+  /** As the page is drawn: a field that closes sends its words when another recording may have come already. */
+  const ofPage = transcriptOf.current;
   /** Words typed over `base` go to the server. `waited`: they waited under the line, and go over what stands there now ("Try again"). */
   const saveLine = async (index: number, text: string, base: string, waited?: UnsavedLine) => {
-    if (!transcript || !current) return;
+    const session = ofPage;
+    if (!transcript || !session) return;
     const before = waited ? transcript.segments[index].text : base;
     const id = transcript.id;
-    const session = current;
     const line = sendingLine(id, index, { text, base, recording: session.id, moment: waited?.moment ?? momentOf(transcript.segments[index]) }, waited);
     try {
-      const { learn: offers, ...edited } = await api.editTranscript(id, index, text, before);
+      const { learn: offers, ...edited } = await inTurn(id, index, line, () => api.editTranscript(id, index, text, before));
       lineSaved(id, index, line, edited);
       if (shownTranscript.current !== id) return;
       setTranscript(edited);
@@ -1059,17 +1076,21 @@ export function LibraryView({ notify, focus = null, onFocusHandled, openRequest 
       setLearn(rules);
       setVocabTerms(rules.length > 0 ? [] : newTerms(before, text));
     } catch (e) {
+      const onPage = mounted.current && shownTranscript.current === id;
       const now = newerTranscript(e);
       if (now?.segments.length) {
         // Another sign-in meanwhile: its window has none of these words, and hears nothing of them.
         if (!lineOutdated(id, index, line, now)) return;
         // Another version waits while a line has the keyboard (`finalId`); the same one leaves what is typed there alone.
-        if (shownTranscript.current === id && !(now.id !== id && typingNow.current !== null)) setTranscript(now);
-        else notify(`Your changes to ${recordingName(session.title)} weren't saved: What you typed stays in its line until you close this window.`, true, { kind: "recording", id: session.id });
+        if (onPage && !(now.id !== id && typingNow.current !== null)) setTranscript(now);
+        else notify(`Your changes to ${recordingName(session.title)} weren't saved: ${STAYS}`, true, { kind: "recording", id: session.id });
         if (now.id !== id) api.refreshLibrary().then(setItems).catch(() => undefined);
         return;
       }
-      if (lineRefused(id, index, line, errorMessage(e))) notify(errorMessage(e), true);
+      const why = errorMessage(e);
+      if (!lineRefused(id, index, line, why)) return;
+      if (onPage) notify(why, true);
+      else notify(`Your changes to ${recordingName(session.title)} ${isAnswerLost(why) ? "may not be" : "weren't"} saved: ${why} ${STAYS}`, true, { kind: "recording", id: session.id });
     }
   };
 
@@ -1788,7 +1809,7 @@ export function LibraryView({ notify, focus = null, onFocusHandled, openRequest 
                                 <SpeakerAvatar name={name} />
                                 <span className="seg-time">{timestamp(s.start_ms)}</span>
                                 <span className={`seg-spk spk-${s.channel === 2 ? 2 : 1}`} dir="auto">{name}</span>
-                                <LineField text={s.text} sending={waitingLines[i]?.find((l) => l.saving && l.why === null)?.text} label={`Line at ${timestamp(s.start_ms)}`}
+                                <LineField text={s.text} sending={waitingLines[i]?.filter((l) => l.saving && l.why === null).pop()?.text} label={`Line at ${timestamp(s.start_ms)}`}
                                   onTyping={(on) => setTyping(on ? i : null)} onSave={(words, base) => void saveLine(i, words, base)} />
                               </div>
                             );

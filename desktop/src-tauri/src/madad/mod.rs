@@ -263,7 +263,7 @@ fn recorded_now(app: &AppHandle) -> Option<Option<Recorded>> {
     else {
         return Some(read_now(app));
     };
-    let with = crate::pending::running_caller_name(state.recording_caller.of(&info.client_ref));
+    let with = crate::pending::running_caller_name(crate::actions::caller_here(&state, &info.client_ref));
     Some(Some(Recorded {
         paused: state.capture.is_paused(),
         elapsed_ms: moment.elapsed_ms,

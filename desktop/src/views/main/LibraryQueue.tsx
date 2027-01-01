@@ -19,6 +19,7 @@ import {
   importingUploads,
   pendingTitle,
   queueSource,
+  someoneElsesLine,
   uploadTitle,
   verifyingUploads,
   storageFullUploads,
@@ -78,6 +79,8 @@ export function useLibraryQueue(notify: Notify, lang?: Lang) {
   const { t } = wordsIn(lang);
   const [all, setPending] = useState<PendingItem[]>([]);
   const pending = useMemo(() => waitingItems(all), [all]);
+  // What the buttons for all of them work on: a recording of another account is decided on its own row only.
+  const own = useMemo(() => pending.filter((i) => !i.someoneElses), [pending]);
   const [uploads, setUploads] = useState<UploadItem[]>([]);
   const [clients, setClients] = useState<Client[] | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
@@ -186,7 +189,7 @@ export function useLibraryQueue(notify: Notify, lang?: Lang) {
   /** Transcribe all / Save audio only for all: one command per recording, in order; a failure is reported and the rest
    * still run. */
   const decideAll = async (verb: "Transcribing" | "Saved as audio", command: (id: string) => Promise<unknown>) => {
-    const items = pending;
+    const items = own;
     setBulkBusy(true);
     let done = 0;
     try {
@@ -206,7 +209,7 @@ export function useLibraryQueue(notify: Notify, lang?: Lang) {
   const keepAudioAll = () => decideAll("Saved as audio", (id) => api.pendingKeepAudio(id));
 
   const discardAll = async () => {
-    const ids = pending.map((i) => i.id);
+    const ids = own.map((i) => i.id);
     if (!(await confirmAction(deleteWaitingQuestion(ids.length, lang)))) return;
     await deleteLater(ids);
   };
@@ -215,7 +218,7 @@ export function useLibraryQueue(notify: Notify, lang?: Lang) {
   const rename = async (id: string, given: string) => {
     const item = pending.find((i) => i.id === id);
     const text = given.trim();
-    if (!item || text === (item.title ?? "").trim()) return;
+    if (!item || item.someoneElses || text === (item.title ?? "").trim()) return;
     let updated: PendingItem | undefined;
     await perform(item.id, async () => (updated = await api.pendingRename(item.id, text)));
     replace(updated);
@@ -387,7 +390,7 @@ export function useLibraryQueue(notify: Notify, lang?: Lang) {
   return {
     /** Both lists have answered once: what the queue shows is known. */
     loaded: answered.pending && answered.uploads,
-    pending, uploads, failed, verifying, importing, held, storageFull, clients, busy, bulkBusy, learn, pendingLoads, reloadPending,
+    pending, own, uploads, failed, verifying, importing, held, storageFull, clients, busy, bulkBusy, learn, pendingLoads, reloadPending,
     keep, keepAudio, discard, keepAll, keepAudioAll, discardAll, rename, loadClients, assign, setLanguage, answerLearn, retry, discardUpload, discardHeld, deleteHeld, cancelImport,
     /** The claim row: the account they can be added to, whether Keep waiting hid it, and what it lists; null: no row. */
     claim, claimAdd, claimKeepWaiting, claimDelete,
@@ -399,7 +402,7 @@ export type LibraryQueueState = ReturnType<typeof useLibraryQueue>;
 
 export function LibraryQueue({ notify, focus, onFocusHandled }: { notify: Notify; focus?: PendingFocus | null; onFocusHandled?: () => void }) {
   const q = useLibraryQueue(notify, "en");
-  const { pending, clients, busy, bulkBusy, learn, pendingLoads, reloadPending, failed, verifying, importing, held, storageFull, keepAudio, keepAudioAll } = q;
+  const { pending, own, clients, busy, bulkBusy, learn, pendingLoads, reloadPending, failed, verifying, importing, held, storageFull, keepAudio, keepAudioAll } = q;
   const [open, setOpen] = useState(false);
   // How long the plan keeps a recording here while the storage is full: a longer wait asks to free up space.
   const storageDays = useKnownStorage()?.full_device_days ?? null;
@@ -434,7 +437,7 @@ export function LibraryQueue({ notify, focus, onFocusHandled }: { notify: Notify
     setOpen(true);
     scrollTo.current = item.id;
     setHighlight({ id: item.id, seq: focus.seq });
-    if (focus.rename) setRename({ id: item.id, text: item.title ?? "" });
+    if (focus.rename && !item.someoneElses) setRename({ id: item.id, text: item.title ?? "" });
     // Handled: coming back to the Library later must not highlight or open the title again.
     onFocusHandled?.();
   }, [focus, pending]);
@@ -499,11 +502,13 @@ export function LibraryQueue({ notify, focus, onFocusHandled }: { notify: Notify
           </div>
           {open && (
             <div id="queue-pending-list" className="queue-list">
-              <div className="queue-actions queue-bulk">
-                <button type="button" className="btn primary compact" disabled={bulkBusy} onClick={() => void keepAll()}>Transcribe all</button>
-                <button type="button" className="btn compact" disabled={bulkBusy} onClick={() => void keepAudioAll()}>{CALL_WORDS.save_audio_all}</button>
-                <button type="button" className="btn compact" disabled={bulkBusy} onClick={() => void discardAll()}>Delete all</button>
-              </div>
+              {own.length > 0 && (
+                <div className="queue-actions queue-bulk">
+                  <button type="button" className="btn primary compact" disabled={bulkBusy} onClick={() => void keepAll()}>Transcribe all</button>
+                  <button type="button" className="btn compact" disabled={bulkBusy} onClick={() => void keepAudioAll()}>{CALL_WORDS.save_audio_all}</button>
+                  <button type="button" className="btn compact" disabled={bulkBusy} onClick={() => void discardAll()}>Delete all</button>
+                </div>
+              )}
               {pending.map((item) => {
                 const title = pendingTitle(item, "en");
                 const isBusy = bulkBusy || busy === item.id;
@@ -523,7 +528,7 @@ export function LibraryQueue({ notify, focus, onFocusHandled }: { notify: Notify
                     <div className="row">
                       <span className={`avatar desktop app-${appKind(item.sourceApp)}`}><AppTileIcon app={item.sourceApp} /></span>
                       <div className="item-main">
-                        {renaming?.id === item.id ? (
+                        {renaming?.id === item.id && !item.someoneElses ? (
                           <input
                             className="input queue-rename"
                             aria-label="Title"
@@ -545,7 +550,8 @@ export function LibraryQueue({ notify, focus, onFocusHandled }: { notify: Notify
                         <div className="small muted queue-meta">{meta(item, item.startedAt, item.durationMs, item.clientName)}</div>
                       </div>
                     </div>
-                    {item.firstLine ? <div className="item-preview">{item.firstLine}</div> : item.recovered && <div className="item-preview">Recovered after a problem</div>}
+                    {item.someoneElses ? <div className="item-preview" data-testid="someone-elses">{someoneElsesLine("en")}</div>
+                      : item.firstLine ? <div className="item-preview">{item.firstLine}</div> : item.recovered && <div className="item-preview">Recovered after a problem</div>}
                     {item.restoredDelete && <div className="item-preview queue-restored" data-testid="restored-delete" dir="auto">{CALL_WORDS.restored_delete}</div>}
                     {learn?.itemId === item.id && (
                       <div className="queue-learn" role="group" aria-label="Remember the language">
@@ -554,7 +560,7 @@ export function LibraryQueue({ notify, focus, onFocusHandled }: { notify: Notify
                         <button type="button" className="btn ghost compact" onClick={() => void answerLearn(false)}>No</button>
                       </div>
                     )}
-                    {assigning === item.id && (
+                    {assigning === item.id && !item.someoneElses && (
                       <select
                         className="input queue-client"
                         aria-label="Project"
@@ -569,7 +575,7 @@ export function LibraryQueue({ notify, focus, onFocusHandled }: { notify: Notify
                         {(clients ?? []).map((c) => <option dir="auto" key={c.id} value={c.id}>{c.name}</option>)}
                       </select>
                     )}
-                    <div className="queue-actions">
+                    {!item.someoneElses && <div className="queue-actions">
                       {/* D-038: the closed chip says the short name ("Auto", not "Auto (English / Urdu / Ara…"). The native select
                           lies transparent over it, keeping its name, its whole choice for a screen reader and its own list. */}
                       <span className={`chip queue-language ${item.language ? "active" : ""}`} title="Language of the transcript">
@@ -584,7 +590,7 @@ export function LibraryQueue({ notify, focus, onFocusHandled }: { notify: Notify
                       </span>
                       <button type="button" className="btn ghost compact" disabled={isBusy} aria-expanded={assigning === item.id} onClick={() => toggleAssign(item)}>Choose project</button>
                       <button type="button" className="btn ghost compact" disabled={isBusy} onClick={() => setRename({ id: item.id, text: item.title ?? "" })}>Rename</button>
-                    </div>
+                    </div>}
                     {/* As on the after-call card: Delete on the left, Save audio only, Transcribe (the one primary action) on the right. */}
                     <div className="queue-actions decide">
                       <button type="button" className="btn" disabled={isBusy} onClick={() => void discard(item)}>Delete</button>

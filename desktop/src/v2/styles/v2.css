@@ -1508,6 +1508,9 @@ button.el-step__head { cursor: pointer; }
 /* Right to left, ‹ and › turn round by themselves (the bidi algorithm mirrors them): a transform would turn them back. */
 /* A waiting recording put back after a Delete that was still waiting when EchoLedger closed: its own line. */
 .el-queue-restored { display: block; color: var(--el-role-warning-default); }
+/* A waiting recording of another account: the whole sentence, on lines of its own. */
+.el-queue-other { display: block; white-space: normal; }
+.el-row--meta-2 .el-row__meta-text:has(.el-queue-other) { display: block; }
 /* In Urdu a waiting call's first words have a line of their own, at the window's start edge, with the dots at their own
    end (match-parent: Chromium and WebKit read only the prefixed value). Its clip box takes the room the row's own lines
    take (D-262), so Urdu words keep their tops. */

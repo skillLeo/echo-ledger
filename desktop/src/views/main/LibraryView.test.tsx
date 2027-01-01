@@ -1516,6 +1516,71 @@ describe("transcript tools in the library (B6-B12)", () => {
       expect(box(NOT_SAVED)).toBeNull();
     });
 
+    it("another recording opens by itself while a line is open: its words stay the first recording's", async () => {
+      const { notify, rerender } = await renderLibrary();
+      await selectItem("Zoom with Acme", TRANSCRIPTS["tr-a"].segments[0].text);
+      fireEvent.click(within(detail()).getByRole("button", { name: "Edit text" }));
+      const line = field(0);
+      act(() => line.focus());
+      fireEvent.change(line, { target: { value: "Hello, this is Farah." } });
+      fail("transcript_edit", "You're offline. Check your internet connection and try again.");
+      // A notice, say: nobody pressed into the page, so the line still has the keyboard.
+      rerender(<LibraryView notify={notify} openRequest={{ id: "d", ms: 0, seq: 5 }} />);
+      await flushAsync();
+      await flushAsync();
+      expect(callsOf("transcript_edit").map((c) => [c.id, c.text])).toEqual([["tr-a", "Hello, this is Farah."]]);
+      expect(row(0)).toHaveTextContent("Remember to call back.");
+      expect(detail().querySelector(".seg-waiting-words")).toBeNull();
+      await selectItem("Zoom with Acme", TRANSCRIPTS["tr-a"].segments[0].text);
+      expect(row(0).nextElementSibling).toHaveTextContent("Hello, this is Farah.");
+    });
+
+    it("typed back before the answer comes: the old words are sent after the first ones; an emptied line gets them back unsent", async () => {
+      await renderLibrary();
+      const t = TRANSCRIPTS["tr-a"];
+      await selectItem("Zoom with Acme", t.segments[0].text);
+      fireEvent.click(within(detail()).getByRole("button", { name: "Edit text" }));
+      let now = t;
+      const answers: (() => void)[] = [];
+      respondWith("transcript_edit", ({ index, text }) => new Promise((yes) => answers.push(() => {
+        now = withLine(now, index as number, text as string);
+        yes(now);
+      })));
+      await type(0, "Hello, this is Farah.");
+      await type(0, t.segments[0].text);
+      expect(field(0), "the last words typed, while both are on their way").toHaveValue(t.segments[0].text);
+      // One after the other: two at once could reach the server the wrong way round.
+      expect(callsOf("transcript_edit").map((c) => c.text)).toEqual(["Hello, this is Farah."]);
+      await act(async () => answers[0]());
+      await flushAsync();
+      expect(callsOf("transcript_edit").map((c) => [c.text, c.was])).toEqual([["Hello, this is Farah.", t.segments[0].text], [t.segments[0].text, "Hello, this is Farah."]]);
+      await act(async () => answers[1]());
+      await flushAsync();
+      expect(field(0)).toHaveValue(t.segments[0].text);
+      await type(0, "  ");
+      expect(callsOf("transcript_edit")).toHaveLength(2);
+      expect(field(0)).toHaveValue(t.segments[0].text);
+      expect(detail().querySelector(".seg-waiting-words")).toBeNull();
+    });
+
+    it.each([
+      ["line_changed", "Your changes to Zoom with Acme weren't saved: What you typed stays in its line until you close this window."],
+      ["You're offline. Check your internet connection and try again.", "Your changes to Zoom with Acme weren't saved: You're offline. Check your internet connection and try again. What you typed stays in its line until you close this window."],
+      ["The server took too long to answer. Try again in a moment.", "Your changes to Zoom with Acme may not be saved: The server took too long to answer. Try again in a moment. What you typed stays in its line until you close this window."],
+    ])("the page was left before the answer (%s): the window says where the words are", async (why, said) => {
+      const { notify, unmount } = await renderLibrary();
+      const t = TRANSCRIPTS["tr-a"];
+      await selectItem("Zoom with Acme", t.segments[0].text);
+      fireEvent.click(within(detail()).getByRole("button", { name: "Edit text" }));
+      let refuse: () => void = () => undefined;
+      respondWith("transcript_edit", () => new Promise((_, no) => { refuse = () => no(why === "line_changed" ? { code: why, message: "changed", transcript: withLine(t, 0, "Hello, this is Tom.") } : why); }));
+      await type(0, "Hello, this is Farah.");
+      unmount();
+      refuse();
+      await flushAsync();
+      expect(notify.mock.calls).toEqual([[said, true, { kind: "recording", id: "a" }]]);
+    });
+
     it("another sign-in before the answer comes: nothing of the words is kept, said or read again", async () => {
       const { notify } = await renderLibrary();
       const t = TRANSCRIPTS["tr-a"];
@@ -1525,12 +1590,15 @@ describe("transcript tools in the library (B6-B12)", () => {
         let refuse: (e: unknown) => void = () => undefined;
         respondWith("transcript_edit", () => new Promise((_, no) => { refuse = no; }));
         await type(0, `Mine ${typeof answer}`);
+        // And words that wait for that answer before they are sent: they never go out with the next person's sign-in.
+        await type(0, "Mine too");
+        const sent = callsOf("transcript_edit").length;
         // The window does this when the sign-in changes.
         act(() => forgetUnsavedLines());
         const read = callsOf("library_refresh").length;
         refuse(answer);
         await flushAsync();
-        expect([box(), notify.mock.calls.length, callsOf("library_refresh").length]).toEqual([null, 0, read]);
+        expect([box(), notify.mock.calls.length, callsOf("library_refresh").length, callsOf("transcript_edit").length]).toEqual([null, 0, read, sent]);
         expect(field(0)).toHaveValue(t.segments[0].text);
       }
     });

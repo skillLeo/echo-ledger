@@ -78,6 +78,21 @@ export function sendingLine(transcript: string, index: number, words: TypedLine,
   return line;
 }
 
+const turns = new Map<string, Promise<unknown>>();
+/**
+ * Sends `line`, and when words of the same line are on their way already, after their answer: two at once could reach the
+ * server the wrong way round. Not at all when the words aren't kept any more by then (another sign-in meanwhile).
+ */
+export function inTurn<T>(transcript: string, index: number, line: UnsavedLine, send: () => Promise<T>): Promise<T> {
+  const place = `${transcript} ${index}`;
+  const before = turns.get(place);
+  const mine = before ? before.then(() => undefined, () => undefined).then(() => (isKept(transcript, index, line) ? send() : Promise.reject(new Error("not kept any more")))) : send();
+  turns.set(place, mine);
+  const over = () => { if (turns.get(place) === mine) turns.delete(place); };
+  mine.then(over, over);
+  return mine;
+}
+
 /** Words that aren't sent, because the line has a newer text than the one they were typed over: they wait under it. */
 export function keepLine(transcript: string, index: number, words: TypedLine, was?: UnsavedLine): void {
   put(transcript, index, was, { ...typedLine(words), saving: false, why: was?.why ?? "" });

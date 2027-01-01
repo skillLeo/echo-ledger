@@ -473,7 +473,7 @@ row is pruned later.
 | `net/` | HTTP client (pins the server's key when the server lists its keys), uploader (resumable, checksummed), library cache and sync, keychain token store. |
 | `pending.rs` | Recordings waiting for a decision ("Ask me") that survive a restart; skipped calls (`skipped.json`, 24 h). |
 | `dictation/` | Push-to-talk or toggle, text rules (clean-up, replacements, snippets), insertion at the cursor with clipboard restore. |
-| `lock/` | App lock: PIN (PBKDF2-SHA256, 210 000 rounds) and Windows Hello / Touch ID. The hash and whether the lock is on stand in the OS keychain beside the device token : a file in the app's folder opens nothing. While the lock is on, the token stands in one piece with it, where versions before 2.4.1 do not look: whoever deletes or changes it there, or starts such a version, is signed out. |
+| `lock/` | App lock: PIN (PBKDF2-SHA256, 210 000 rounds) and Windows Hello / Touch ID. The hash and whether the lock is on stand in the OS keychain beside the device token: a file in the app's folder opens nothing. The lock belongs to the sign-in and ends with it, also when somebody signs in over their own. `app_lock_kept.json` says only that there is one: a sign-in that an older version wrote without it is ended. While it is on, the token stands in one piece with it, where versions before 2.4.1 do not look: whoever deletes or changes it there, or starts such a version, is signed out. |
 | `overlay/`, `lifecycle.rs`, `material.rs`, `tray.rs` | Windows, tray and window material. |
 
 **Windows are built on demand.** Nothing is created at start-up. The main window is built when it is opened and

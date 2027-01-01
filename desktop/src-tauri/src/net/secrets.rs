@@ -386,6 +386,13 @@ impl Secrets {
         }
         match mode.as_mut().expect("settled") {
             Mode::One(content) => {
+                // A token item that a move could not delete would sign in whoever deletes the one item, without a lock.
+                if lock.as_ref().is_some_and(|lock| lock.on) {
+                    self.items.delete(self.names.token).map_err(|e| {
+                        eprintln!("[echoledger] keychain: an old token item stays, so there is no lock: {e}");
+                        BUSY.to_string()
+                    })?;
+                }
                 let next = content.clone().with(content.token(), lock);
                 self.items.set(self.names.one, &next.text()?)?;
                 *content = next;
@@ -430,7 +437,7 @@ impl Secrets {
 //
 // While the lock is on, the token moves into the lock's item, out of the one that versions before 2.4.1 read: they know
 // nothing of the lock, and would open the app to whoever starts one of them. In one item both have one fate: whoever deletes
-// or changes it, in Credential Manager say, is signed out.
+// or changes it, in Credential Manager say, is signed out. So is whoever puts another sign-in beside it.
 
 /// The lock's item (JSON).
 #[derive(Clone, Serialize, Deserialize)]
@@ -473,23 +480,32 @@ pub(crate) fn read_token(items: &dyn Items, token: Item, lock: Item) -> Result<O
 
 fn token_now(items: &dyn Items, token: Item, lock: Item) -> Result<Option<String>, String> {
     let plain = items.get(token)?;
-    match (locked(items, lock)?, plain) {
-        // A sign-in by an older version since, or a step that a crash cut short: it goes behind the lock.
-        (Some(kept), Some(plain)) if kept.lock.on => {
-            if let Err(e) = keep_locked(items, token, lock, &Locked { token: Some(plain.clone()), ..kept }) {
-                eprintln!("[echoledger] keychain: the sign-in stays beside the app lock until the next start: {e}");
+    match locked(items, lock)? {
+        Some(kept) if kept.lock.on => match plain {
+            None => Ok(kept.token),
+            // A step that a crash or a refused delete cut short: now out of the older versions' reach.
+            Some(plain) if kept.token.as_ref() == Some(&plain) => {
+                if let Err(e) = items.delete(token) {
+                    eprintln!("[echoledger] keychain: an older version of EchoLedger could still read the sign-in: {e}");
+                }
+                Ok(Some(plain))
             }
-            Ok(Some(plain))
-        }
-        (Some(kept), None) if kept.lock.on => Ok(kept.token),
-        (_, plain) => Ok(plain),
+            // Another sign-in: an older version's since, perhaps somebody else's. The app's files are that one's by now, the
+            // lock is not. Nobody is signed in, neither as the one nor as the other.
+            Some(_) => Ok(None),
+        },
+        _ => Ok(plain),
     }
 }
 
 pub(crate) fn write_token(items: &dyn Items, token: Item, lock: Item, value: &str) -> Result<(), String> {
     let _guard = LOCK_ITEM.lock().unwrap_or_else(|p| p.into_inner());
     match locked(items, lock)? {
-        Some(kept) if kept.lock.on => keep_locked(items, token, lock, &Locked { token: Some(value.to_string()), ..kept }),
+        Some(kept) if kept.lock.on => {
+            // First: one that stayed there would look like somebody else's (`token_now`).
+            items.delete(token)?;
+            keep_locked(items, token, lock, &Locked { token: Some(value.to_string()), ..kept })
+        }
         _ => items.set(token, value),
     }
 }
@@ -1370,14 +1386,64 @@ mod tests {
             token.forget().unwrap();
             assert_eq!((older(&fake, one_item), open().load()), (None, Ok(None)), "{one_item}");
         }
-        // Windows: somebody signed in with an older version while the lock was on. Its sign-in goes behind the lock.
+    }
+
+    #[test]
+    fn a_sign_in_beside_the_locked_one_is_nobody_s() {
+        // Windows: 2.3.0, 2.3.4 or 2.4.0 signed somebody in while the lock was on (or a person wrote it in Credential Manager).
         let fake = old_items();
         windows(&fake).0.set_app_lock(Some(lock("hash-1"))).unwrap();
-        fake.set(TOKEN, "tok-3").unwrap();
+        fake.set(TOKEN, "tok-of-somebody-else").unwrap();
+        for _ in 0..2 {
+            let (token, _) = windows(&fake);
+            assert_eq!((token.load(), token.app_lock()), (Ok(None), Ok(Some(lock("hash-1")))));
+        }
+        // Nor is it there once the lock goes, as it does where nobody is signed in (`AppState::settle_app_lock`).
         let (token, _) = windows(&fake);
-        assert_eq!((token.load(), token.app_lock()), (Ok(Some("tok-3".into())), Ok(Some(lock("hash-1")))));
+        token.sign_out(None).unwrap();
+        token.set_app_lock(None).unwrap();
+        let (token, _) = windows(&fake);
+        assert_eq!((token.load(), token.app_lock()), (Ok(None), Ok(None)));
+        // It could not be deleted: nothing else goes either, and it is still nobody's.
+        let fake = old_items();
+        windows(&fake).0.set_app_lock(Some(lock("hash-1"))).unwrap();
+        fake.set(TOKEN, "tok-of-somebody-else").unwrap();
+        fake.break_deletes(TOKEN);
+        assert!(windows(&fake).0.sign_out(None).is_err());
+        assert_eq!(windows(&fake).0.load(), Ok(None));
+    }
+
+    #[test]
+    fn a_token_that_could_not_be_deleted_never_comes_back_over_a_newer_one() {
+        let fake = old_items();
+        let (token, _) = windows(&fake);
+        fake.break_deletes(TOKEN);
+        token.set_app_lock(Some(lock("hash-1"))).unwrap();
+        assert!(fake.has(TOKEN), "left behind");
+        // Another sign-in over this one is refused as long as that is so, and the one before stays.
+        assert!(token.save("tok-2").is_err());
+        assert_eq!(windows(&fake).0.load(), Ok(Some("tok-1".into())));
+        fake.mend();
+        token.save("tok-2").unwrap();
         assert!(!fake.has(TOKEN));
-        assert_eq!(windows(&fake).0.load(), Ok(Some("tok-3".into())));
+        assert_eq!(windows(&fake).0.load(), Ok(Some("tok-2".into())));
+    }
+
+    #[test]
+    fn a_mac_with_the_lock_on_has_no_old_token_item_left() {
+        let fake = old_items();
+        fake.break_deletes(TOKEN);
+        let (token, _) = mac(&fake);
+        assert_eq!(token.load(), Ok(Some("tok-1".into())));
+        assert!(fake.has(ONE) && fake.has(TOKEN), "moved, and the old item stayed");
+        assert!(token.set_app_lock(Some(lock("hash-1"))).is_err());
+        assert_eq!(token.app_lock(), Ok(None));
+        fake.mend();
+        token.set_app_lock(Some(lock("hash-1"))).unwrap();
+        // Whoever deletes the one item now finds nobody signed in.
+        fake.delete(ONE).unwrap();
+        let (token, _) = mac(&fake);
+        assert_eq!((token.load(), token.app_lock()), (Ok(None), Ok(None)));
     }
 
     #[test]

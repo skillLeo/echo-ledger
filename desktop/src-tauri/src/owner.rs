@@ -170,6 +170,12 @@ pub fn may_upload(owner: Option<&Owner>, current: Option<&Owner>) -> bool {
     owner.is_none_or(|o| o.is_known() && current.is_some_and(|c| o.may_upload_as(c)))
 }
 
+/// Whether the person signed in here (`reader`, none while nobody is) may read the words of a recording made here (its
+/// `owner`, as in [`may_upload`]): only of their own.
+pub fn may_read(owner: Option<&Owner>, reader: Option<&Owner>) -> bool {
+    reader.is_some() && may_upload(owner, reader)
+}
+
 /// Whether the sign-in `incoming` is surely the person who was here `before`: both accounts were read, and they are one.
 /// For what only that person may read on this computer.
 pub fn same_person(before: Option<&Owner>, incoming: &Owner) -> bool {
@@ -1747,6 +1753,63 @@ mod tests {
         let kept = PendingStore::load(&paths::pending(dir)).items[0].to_upload();
         assert_eq!(kept.owner.as_ref(), Some(&a), "Keep carries the owner into the upload queue");
         assert_eq!(SkippedStore::load(&paths::skipped(dir)).items[0].decision.owner.as_ref(), Some(&a));
+    }
+
+    #[test]
+    fn a_recording_that_waits_for_another_account_shows_nothing_here() {
+        use crate::pending::PendingDecision;
+        use crate::skipped::{SkipReason, SkippedCall};
+        let data = tempfile::tempdir().unwrap();
+        let dir = data.path();
+        let now = chrono::Utc::now();
+        let (a, b, unread) = (Owner::new(SERVER, Some("ayesha@example.test")), Owner::new(SERVER, Some("sara@example.test")), Owner::new(SERVER, None));
+        let decision = |name: &str, owner: Option<&Owner>| {
+            let folder = dir.join(name);
+            let mut found = PendingDecision::recovered(folder.clone(), folder.join("recording.flac"), folder.join("mic.wav"), folder.join("system.wav"), 3_000, now, now, now);
+            (found.title, found.client_name, found.owner) = (Some(format!("Call of {name}")), Some("Acme".into()), owner.cloned());
+            found
+        };
+        // One made in this sign-in, one of each account, one of a sign-in whose account was never read.
+        let all = || ["here", "a", "b", "unread"].into_iter().zip([None, Some(&a), Some(&b), Some(&unread)]).map(|(name, owner)| decision(name, owner));
+        PendingStore { items: all().collect() }.save(&paths::pending(dir)).unwrap();
+        SkippedStore { items: all().map(|decision| SkippedCall { decision, reason: SkipReason::TooShort, skipped_at: now }).collect() }.save(&paths::skipped(dir)).unwrap();
+        for (reader, own) in [(Some(&b), &["b", "here"][..]), (Some(&a), &["a", "here"]), (Some(&unread), &["here"]), (None, &[])] {
+            // Every one of them is there, and can be kept or deleted; only their own says what it is.
+            let said = |items: Vec<(String, [Option<String>; 3])>| {
+                let mut items: Vec<(String, bool)> = items.into_iter().map(|(id, words)| (id, words.iter().any(Option::is_some))).collect();
+                items.sort();
+                items
+            };
+            let wanted: Vec<(String, bool)> = ["a", "b", "here", "unread"].map(|id| (id.to_string(), own.contains(&id))).to_vec();
+            let waiting = PendingStore::load(&paths::pending(dir)).read_by(reader);
+            // What the window offers of each follows from it, and the core refuses the same.
+            let (mut locked, files): (Vec<String>, _) = (waiting.ui_items().into_iter().filter(|i| i.someone_elses).map(|i| i.id).collect(), crate::pending::DecisionFiles::in_dir(dir));
+            locked.sort();
+            let refused = |id: &&str| files.may_change(id, reader).is_err_and(|e| e.to_string() == crate::pending::SOMEONE_ELSES);
+            assert_eq!(locked, ["a", "b", "here", "unread"].into_iter().filter(refused).collect::<Vec<_>>());
+            assert_eq!(locked, wanted.iter().filter(|(_, reads)| !reads).map(|(id, _)| id.clone()).collect::<Vec<_>>());
+            assert_eq!(files.may_change("gone", reader).unwrap_err().to_string(), crate::pending::NOT_WAITING);
+            assert_eq!(said(waiting.ui_items().into_iter().map(|i| (i.id, [i.title, i.caller_name.or(i.first_line), i.client_name.or(i.client_id)])).collect()), wanted);
+            let skipped = SkippedStore::load(&paths::skipped(dir)).read_by(reader).ui_items(now);
+            assert_eq!(said(skipped.into_iter().map(|i| (i.id, [i.title, i.caller_name, None])).collect()), wanted);
+            // The same of what waits for its upload.
+            let upload_of = |name: &str, owner: Option<&Owner>| PendingUpload { title: Some(format!("Call of {name}")), ..upload(dir, name, owner.cloned()) };
+            let queue = UploadQueue { items: ["here", "a", "b", "unread"].into_iter().zip([None, Some(&a), Some(&b), Some(&unread)]).map(|(name, owner)| upload_of(name, owner)).collect() };
+            if reader.is_some() {
+                assert_eq!(said(queue.ui_items(reader).into_iter().map(|i| (i.id, [i.title, i.client_id, None])).collect()), wanted);
+            }
+        }
+        // For who reads it: the file knows nothing of it, and every word is still there.
+        let file = std::fs::read_to_string(paths::pending(dir)).unwrap();
+        assert!(!file.contains("someone_elses") && ["here", "a", "b", "unread"].iter().all(|name| file.contains(&format!("Call of {name}"))), "{file}");
+        let catalogue: std::collections::HashMap<String, String> = serde_json::from_str(include_str!("../../src/i18n/ur.json")).unwrap();
+        assert!(catalogue.contains_key(crate::pending::SOMEONE_ELSES));
+        // Whatever shows them leaves the words out: the list, the card after a call with its confirmations, the skipped ones
+        // twice; and once it is known who is signed in, they come back.
+        let actions = include_str!("actions.rs");
+        assert_eq!(actions.matches("DecisionFiles::in_dir(&state.data_dir).load().read_by(reader.as_ref())").count(), 2);
+        assert_eq!(actions.matches("SkippedFiles::in_dir(&state.data_dir).load().read_by(crate::notifications::signed_in(&state).as_ref()).ui_items(").count(), 2);
+        assert!(actions.contains("        emit_uploads(app);\n        emit_pending(app);\n        emit_skipped(app);\n    }\n"));
     }
 
     #[test]

@@ -107,6 +107,9 @@ export function LineEditor({ text, unsaved, onTyping, onSave, onCancel }: {
   const why = was && was.why !== null ? notSavedText(was.why) : null;
   const latest = useRef({ typed, text, was, onTyping, onSave, onCancel });
   latest.current = { typed, text, was, onTyping, onSave, onCancel };
+  /** The old words are wanted back. After a try whose answer got lost the server may have that one by now: they are sent too. */
+  const giveBack = ({ text: own, was: refused, onSave: save, onCancel: cancel }: typeof latest.current) => (
+    refused && refused.why !== null && isAnswerLost(refused.why) ? save(own, own, refused) : cancel(refused));
   /** What was typed goes out once; the old words typed back, or none at all, end the edit as Esc does. */
   const send = () => {
     const now = latest.current;
@@ -115,7 +118,7 @@ export function LineEditor({ text, unsaved, onTyping, onSave, onCancel }: {
     now.typed = null;
     setTyped(null);
     if (words.trim() && !sameWords(words, base) && !sameWords(words, now.text)) now.onSave(words.trim(), base, now.was);
-    else now.onCancel(now.was);
+    else giveBack(now);
   };
   const leave = () => {
     if (typed) send();
@@ -129,7 +132,7 @@ export function LineEditor({ text, unsaved, onTyping, onSave, onCancel }: {
     if (saving) return;
     latest.current.typed = null;
     setTyped(null);
-    onCancel(was);
+    giveBack(latest.current);
   };
   // Leaving the page or the recording while a line is being edited saves it: an edit is never lost without a word. Words
   // that couldn't be saved are kept already: they wait, and aren't sent again unasked.
