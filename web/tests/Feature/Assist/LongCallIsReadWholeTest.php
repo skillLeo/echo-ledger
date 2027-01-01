@@ -417,6 +417,8 @@ it('says in words what was left out', function (array $left, string $en, string 
         'less than a minute' => [$of([[300_000, 320_000]]), 'A part of minute 5 was not read.', 'Minute 5 ka kuch hissa nahi parha gaya.', 'منٹ 5 کا کچھ حصہ نہیں پڑھا گیا۔'],
         'three stretches' => [$of([[60_000, 300_000], [600_000, 610_000], [1_200_000, 7_200_000]]), 'Minutes 1 to 5, 10, 20 to 120 were not read.', 'Ye minute nahi parhe gaye: 1 se 5, 10, 20 se 120.', 'یہ منٹ نہیں پڑھے گئے: 1 سے 5، 10، 20 سے 120۔'],
         'five stretches' => [$of([[0, 600_000], [900_000, 1_500_000], [1_800_000, 2_400_000], [3_000_000, 3_600_000], [4_200_000, 4_800_000]]), 'About 50 of the 120 minutes were not read.', '120 mein se taqreeban 50 minute nahi parhe gaye.', '120 میں سے تقریباً 50 منٹ نہیں پڑھے گئے۔'],
+        'more than one answer has room for' => [['ms' => 0, 'of_ms' => 7_200_000, 'parts' => [], 'more' => true], 'There is more about this in the recording than one answer could look at.',
+            'Recording mein is bare mein aur bhi bahut kuch hai, ek jawab itna nahi dekh saka.', 'ریکارڈنگ میں اس بارے میں اور بھی بہت کچھ ہے، ایک جواب اتنا نہیں دیکھ سکا۔'],
         'several recordings' => [['ms' => 12_660_000, 'of_ms' => 12_900_000, 'parts' => [], 'recordings' => 14, 'recordings_read' => 3, 'older_recordings' => 23, 'memory_lines' => 35],
             'This answer is made from 3 of 14 recordings, about 4 of 215 minutes. Older recordings that were not searched: 23. Oldest memory lines that were not read: 35.',
             'Ye jawab 14 mein se 3 recordings se bana hai, 215 mein se taqreeban 4 minute. Purani recordings jin mein nahi dhoonda gaya: 23. Memory ki sab se purani lines jo nahi parhi gayin: 35.',

@@ -1149,11 +1149,16 @@ final class ClientWorkspace
                     }
                 }
             } else {
-                [$lines, $read] = $this->linesThatMatter($payer, $recording, $question);
+                [$lines, $read, $isMore] = $this->linesThatMatter($payer, $recording, $question);
                 if (in_array(true, $read, true)) {
+                    [$found, $isAll] = $recording->around($lines);
                     $missing = NotRead::ofLines($recording->times(), $read);
+                    // Only when all of it was read, and every line that matters goes on, is what the answer does not find a "no".
+                    if ($isMore || ! $isAll) {
+                        $missing = NotRead::withMore($missing, $recording->times());
+                    }
 
-                    return $answer($recording->around($lines), ClientAi::ASK_RECORDING, $missing, $missing === null ? ClaudeClientAi::askedOfAll($question, $lines !== []) : null);
+                    return $answer($found, ClientAi::ASK_RECORDING, $missing, $missing === null ? ClaudeClientAi::askedOfAll($question, $lines !== []) : null);
                 }
             }
         }
@@ -1166,12 +1171,13 @@ final class ClientWorkspace
      * with something found and no line of it, counts as not read, and so do the parts for which no time is left.
      *
      * @param  array{user: int, workspace: int, client: ?string, session: ?string}  $payer
-     * @return array{0: list<int>, 1: list<bool>} the lines that matter, the most important of each part first; and whether each line was read
+     * @return array{0: list<int>, 1: list<bool>, 2: bool} the lines that matter, the most important of each part first; whether each line was read; and whether a part may have more of them than it could name
      */
     private function linesThatMatter(array $payer, WholeRecording $recording, string $question): array
     {
         $read = array_fill(0, count($recording->times()), false);
         $found = [];
+        $isMore = false;
         $until = microtime(true) + self::READ_PARTS_SECONDS;
         foreach ($recording->parts() as $n => [$from, $to]) {
             if ($n >= self::MOST_PARTS || microtime(true) > $until) {
@@ -1195,6 +1201,7 @@ final class ClientWorkspace
                 continue;
             }
             $found[] = $lines;
+            $isMore = $isMore || count($result['lines']) >= LineFinder::MOST;
             array_splice($read, $from, $to - $from + 1, array_fill(0, $to - $from + 1, true));
         }
         // The best of each part before the second best of any.
@@ -1203,7 +1210,7 @@ final class ClientWorkspace
             array_push($lines, ...array_values(array_filter(array_column($found, $rank), is_int(...))));
         }
 
-        return [$lines, $read];
+        return [$lines, $read, $isMore];
     }
 
     /**

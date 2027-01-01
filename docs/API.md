@@ -3756,6 +3756,8 @@ line and the same in words, in the answer's language: "Minutes 30 to 91 were not
 - `recordings`, `recordings_read`: for several recordings, how many were searched and how many the answer is made from.
 - `older_recordings`: recordings that were not searched, because Ask goes back 60 recordings of a project and 100 of a
   person; `memory_lines`: the oldest lines of a project's memory that were left out. Each only when there are some.
+- `more`: `true` when a long recording has more about the question than one answer can look at. The answer is then made from
+  the lines that matter most.
 
 One recording: `{"answer": "They agreed on the blue one.\n\nMinutes 12 to 47 were not read.", "citations": […], "not_read":
 {"ms": 2100000, "of_ms": 3600000, "parts": [{"from_ms": 720000, "to_ms": 2820000}]}}`. A project: `"not_read": {"ms":

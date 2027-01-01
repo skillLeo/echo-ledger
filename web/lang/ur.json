@@ -4400,5 +4400,6 @@
     "Oldest memory lines that were not read: :count.": "یادداشت کی سب سے پرانی سطریں جو نہیں پڑھی گئیں: :count۔",
     "What was said there can be missing from this report.": "وہاں جو کہا گیا، ممکن ہے وہ اس رپورٹ میں نہ ہو۔",
     "The AI did not finish its part of this report: there was too much in this call for one answer. The rest is below.": "اے آئی اس رپورٹ میں اپنا حصہ پورا نہ کر سکا: اس کال میں ایک جواب کے لیے بہت کچھ تھا۔ باقی نیچے ہے۔",
-    "Ask, reading a long recording": "پوچھیں، لمبی ریکارڈنگ پڑھنا"
+    "Ask, reading a long recording": "پوچھیں، لمبی ریکارڈنگ پڑھنا",
+    "There is more about this in the recording than one answer could look at.": "ریکارڈنگ میں اس بارے میں اور بھی بہت کچھ ہے، ایک جواب اتنا نہیں دیکھ سکا۔"
 }

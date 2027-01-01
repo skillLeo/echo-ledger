@@ -12,6 +12,7 @@ use App\Services\ClientAi\AnswerCut;
 use App\Services\ClientAi\ClaudeClientAi;
 use App\Services\ClientAi\ClientAi;
 use App\Services\ClientAi\LineFinder;
+use App\Services\ClientAi\PassageSearch;
 use App\Services\ClientAi\WholeRecording;
 use App\Services\CredentialVault;
 use App\Services\Usage\AiResting;
@@ -233,6 +234,61 @@ describe('a recording that is longer than one reading', function () {
         expect(UsageLedgerEntry::query()->withoutGlobalScopes()->orderBy('id')->pluck('use_case')->countBy()->all())->toBe(['client_ask_find' => count($finder->parts), 'client_ask' => 1]);
     })->with(['three hours in Urdu' => ['ur', 180], 'six hours in English' => ['en', 360], 'five hours in Arabic' => ['ar', 300]]);
 
+    it('hands on every line that was found, the last ones too, and says when there may be more', function (int $minutes, int $each, int $hits, bool $isMore) {
+        $ai = wholeCallAi('ur');
+        $call = wholeCall($this, 'ur', $minutes);
+        $transcript = Transcript::query()->where('capture_session_id', $call->id)->sole();
+        $segments = $transcript->segments;
+        $found = [];
+        // Each part names so many lines, spread over all of it, and as the least important one the "no" that comes last.
+        wholeCallFinder(function (string $part) use ($each, &$found): array {
+            preg_match_all('/^(\d+) /m', $part, $m);
+            $mine = array_map(fn (int $n): int => (int) $m[1][$n * intdiv(count($m[1]), $each) + 3], range(0, $each - 1));
+            array_push($found, ...$mine);
+
+            return ['found' => true, 'lines' => $mine];
+        });
+        $data = $this->api($this->token)->postJson("/api/sessions/{$call->id}/ask", ['question' => 'What did we agree on?'])->assertOk()->json('data');
+
+        $given = array_merge([], ...array_column($ai->asked[0]['passages'], 'blocks'));
+        $said = array_map(fn (int $n): string => PassageSearch::line($segments[$n - 1]), $found);
+        // All of them, each once, with the last one of the last part among them.
+        expect($found)->toHaveCount($hits)->and(array_values(array_diff($said, $given)))->toBe([])->and($given)->toBe(array_values(array_unique($given)))->toContain(end($said));
+        if ($isMore) {
+            expect($ai->asked[0]['question'])->not->toContain('it was not said in this recording')->toContain('There is more about this in the recording than one answer could look at.')
+                ->toContain('Never say that something was not said')
+                ->and($data['not_read'])->toBe(['ms' => 0, 'of_ms' => count($segments) * 4800 - 200, 'parts' => [], 'more' => true])
+                ->and($data['answer'])->toEndWith("\n\nThere is more about this in the recording than one answer could look at.");
+        } else {
+            expect($ai->asked[0]['question'])->toContain('The whole recording was read for this question.')->and($data)->not->toHaveKey('not_read');
+        }
+    })->with([
+        '40 lines in two parts' => [180, 20, 40, false],
+        '78 lines in two parts' => [180, 39, 78, false],
+        // A part gives back at most 40: then there may be more.
+        '80 lines in two parts' => [180, 40, 80, true],
+        '200 lines in five parts' => [600, 40, 200, true],
+    ]);
+
+    it('says that there is more when the lines that were found are too long for one answer', function () {
+        $ai = wholeCallAi('en');
+        $call = wholeCall($this, 'en', 360);
+        $transcript = Transcript::query()->where('capture_session_id', $call->id)->sole();
+        $segments = $transcript->segments;
+        foreach (range(100, 120) as $i) {
+            $segments[$i]['text'] = str_repeat('a very long line about the price ', 300);
+        }
+        $transcript->forceFill(['segments' => $segments])->save();
+        wholeCallFinder(fn (string $part, int $n): array => ['found' => $n === 0, 'lines' => $n === 0 ? range(101, 121) : []]);
+
+        $data = $this->api($this->token)->postJson("/api/sessions/{$call->id}/ask", ['question' => 'What did we agree on?'])->assertOk()->json('data');
+        $blocks = array_merge([], ...array_column($ai->asked[0]['passages'], 'blocks'));
+        // The most important ones first, as many as there is room for: about 8 cents for the answer.
+        expect(LikelyTokens::of(implode("\n", $blocks)))->toBeGreaterThan(30_000)->toBeLessThan(40_500)
+            ->and(array_values(array_filter($blocks, fn (string $line): bool => str_contains($line, 'a very long line')))[0])->toStartWith('[8:00] ')
+            ->and($data['not_read']['more'])->toBeTrue()->and($ai->asked[0]['question'])->not->toContain('The whole recording was read');
+    });
+
     it('says that it was not said only when every part was read and has nothing', function () {
         $ai = wholeCallAi('ur');
         wholeCallFinder(fn (): array => ['found' => false, 'lines' => []]);
@@ -316,9 +372,9 @@ it('cuts a recording into parts and puts lines around the ones that matter', fun
 
     expect($recording->isOneRead())->toBeTrue()->and($recording->parts())->toBe([[0, 9]])
         ->and($recording->numbered(0, 3))->toBe("-- 0:00 --\n1 You: line 0\n2 Ali: line 1\n-- 1:00 --\n3 You: line 2\n4 Ali: line 3\n");
-    $passages = $recording->around([9, 1, 2]);
+    [$passages, $isAll] = $recording->around([9, 1, 2]);
     expect(array_column($passages, 'blocks'))->toBe([
         ['[0:00] You: line 0', '[0:30] Ali: line 1', '[1:00] You: line 2', '[1:30] Ali: line 3', '[2:00] You: line 4'],
         ['[3:30] Ali: line 7', '[4:00] You: line 8', '[4:30] Ali: line 9'],
-    ])->and(array_column($passages, 'where')[1])->toBe([210_000, 240_000, 270_000])->and($passages[1]['title'])->toBe('Call · Nov 2 · 3:30');
+    ])->and(array_column($passages, 'where')[1])->toBe([210_000, 240_000, 270_000])->and($passages[1]['title'])->toBe('Call · Nov 2 · 3:30')->and($isAll)->toBeTrue();
 });

@@ -26,8 +26,11 @@ final class WholeRecording
     /** So many lines before and after one that matters go with it. */
     private const AROUND = 2;
 
-    /** An answer is made from at most about so many lines of a recording that was read in parts. */
-    private const MOST_LINES = 120;
+    /** With the lines around them an answer has about so many lines of a recording that was read in parts, */
+    private const WITH_NEIGHBOURS = 160;
+
+    /** and the lines that matter may have so many tokens: about 8 cents at the answering model's price. */
+    private const ANSWER_TOKENS = 40_000;
 
     /** @var list<float> about how many tokens each line has, with its number and who speaks */
     private array $tokens;
@@ -85,20 +88,37 @@ final class WholeRecording
     }
 
     /**
-     * The lines [$lines] with the ones around them, each run of them a passage of its own, in the order they were said.
+     * The lines [$lines] with the ones around them, each run of them a passage of its own, in the order they were said. All of
+     * [$lines] come first; the ones around them only take the room that is left.
      *
      * @param  list<int>  $lines  the most important first
-     * @return list<Passage>
+     * @return array{0: list<Passage>, 1: bool} the passages, and whether every one of [$lines] is in them
      */
     public function around(array $lines): array
     {
         $want = [];
-        foreach ($lines as $line) {
-            if (count($want) >= self::MOST_LINES) {
-                break;
+        $room = (float) self::ANSWER_TOKENS;
+        $take = function (int $i) use (&$want, &$room): bool {
+            $tokens = $this->tokens[$i] + self::SOURCE_TOKENS;
+            if (isset($want[$i]) || $tokens > $room) {
+                return isset($want[$i]);
             }
-            foreach (range(max(0, $line - self::AROUND), min(count($this->segments) - 1, $line + self::AROUND)) as $i) {
-                $want[$i] = $i;
+            $want[$i] = $i;
+            $room -= $tokens;
+
+            return true;
+        };
+        $isAll = true;
+        foreach ($lines as $line) {
+            $isAll = $take($line) && $isAll;
+        }
+        foreach (range(1, self::AROUND) as $away) {
+            foreach ($lines as $line) {
+                foreach ([$line - $away, $line + $away] as $i) {
+                    if (isset($want[$line], $this->segments[$i]) && count($want) < self::WITH_NEIGHBOURS) {
+                        $take($i);
+                    }
+                }
             }
         }
         ksort($want);
@@ -107,7 +127,7 @@ final class WholeRecording
             isset($want[$i - 1]) ? $runs[count($runs) - 1][] = $i : $runs[] = [$i];
         }
 
-        return array_map($this->lines(...), $runs);
+        return [array_map($this->lines(...), $runs), $isAll];
     }
 
     /** @return list<array{0: int, 1: int}> when each line begins and ends, in ms */

@@ -13,10 +13,11 @@ namespace App\Support;
  * - `parts`: the stretches of one call, in their order (the apps and the pages name its minutes); `[]` for several;
  * - `recordings`, `recordings_read`: for several recordings, how many were searched and how many the text is made from;
  * - `older_recordings`: how many were not even searched; `memory_lines`: how many of the project's oldest memory lines
- *   were left out. Each only when there are some.
+ *   were left out. Each only when there are some;
+ * - `more`: true when more of it has to do with the question than one answer has room for.
  *
  * @phpstan-type Part array{from_ms: int, to_ms: int}
- * @phpstan-type Left array{ms: int, of_ms: int, parts: list<Part>, recordings?: int, recordings_read?: int, older_recordings?: int, memory_lines?: int}
+ * @phpstan-type Left array{ms: int, of_ms: int, parts: list<Part>, recordings?: int, recordings_read?: int, older_recordings?: int, memory_lines?: int, more?: true}
  */
 final class NotRead
 {
@@ -32,6 +33,7 @@ final class NotRead
         'About :minutes of the :total minutes were not read.' => ':total mein se taqreeban :minutes minute nahi parhe gaye.',
         'This answer is made from :read of :count recordings, about :minutes of :total minutes.' => 'Ye jawab :count mein se :read recordings se bana hai, :total mein se taqreeban :minutes minute.',
         'This answer is made from :read of :count recordings.' => 'Ye jawab :count mein se :read recordings se bana hai.',
+        'There is more about this in the recording than one answer could look at.' => 'Recording mein is bare mein aur bhi bahut kuch hai, ek jawab itna nahi dekh saka.',
         'Older recordings that were not searched: :count.' => 'Purani recordings jin mein nahi dhoonda gaya: :count.',
         'Oldest memory lines that were not read: :count.' => 'Memory ki sab se purani lines jo nahi parhi gayin: :count.',
     ];
@@ -67,6 +69,18 @@ final class NotRead
             'of_ms' => max(array_column($lines, 1)) - min(array_column($lines, 0)),
             'parts' => $parts,
         ];
+    }
+
+    /**
+     * [$left] of one call, with the sign that more of it has to do with the question than the answer could look at.
+     *
+     * @param  Left|null  $left
+     * @param  list<array{0: int, 1: int}>  $lines  as in ofLines()
+     * @return Left
+     */
+    public static function withMore(?array $left, array $lines): array
+    {
+        return [...($left ?? ['ms' => 0, 'of_ms' => max(array_column($lines, 1)) - min(array_column($lines, 0)), 'parts' => []]), 'more' => true];
     }
 
     /**
@@ -126,6 +140,9 @@ final class NotRead
             $isRead = (int) round(((int) $left['of_ms'] - (int) $left['ms']) / 60_000);
             $out[] = $isRead < 1 ? $say('This answer is made from :read of :count recordings.', $read)
                 : $say('This answer is made from :read of :count recordings, about :minutes of :total minutes.', [...$read, 'minutes' => $isRead, 'total' => max($isRead, $total)]);
+        }
+        if ($left['more'] ?? false) {
+            $out[] = $say('There is more about this in the recording than one answer could look at.', []);
         }
         if (($left['older_recordings'] ?? 0) > 0) {
             $out[] = $say('Older recordings that were not searched: :count.', ['count' => (int) $left['older_recordings']]);
