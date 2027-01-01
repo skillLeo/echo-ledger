@@ -1151,14 +1151,16 @@ final class ClientWorkspace
             } else {
                 [$lines, $read, $isMore] = $this->linesThatMatter($payer, $recording, $question);
                 if (in_array(true, $read, true)) {
-                    [$found, $isAll] = $recording->around($lines);
+                    // The places with the same words go along: a line that the quick reading missed is no "not said".
+                    $sameWords = array_merge([], ...array_column(array_filter($passages, static fn (array $passage): bool => $passage['score'] > 0), 'lines'));
+                    [$found, $isAll] = $recording->around($lines, $sameWords);
                     $missing = NotRead::ofLines($recording->times(), $read);
                     // Only when all of it was read, and every line that matters goes on, is what the answer does not find a "no".
                     if ($isMore || ! $isAll) {
                         $missing = NotRead::withMore($missing, $recording->times());
                     }
 
-                    return $answer($found, ClientAi::ASK_RECORDING, $missing, $missing === null ? ClaudeClientAi::askedOfAll($question, $lines !== []) : null);
+                    return $answer($found, ClientAi::ASK_RECORDING, $missing, $missing === null ? ClaudeClientAi::askedOfAll($question, $lines !== [], $sameWords !== []) : null);
                 }
             }
         }

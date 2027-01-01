@@ -89,12 +89,13 @@ final class WholeRecording
 
     /**
      * The lines [$lines] with the ones around them, each run of them a passage of its own, in the order they were said. All of
-     * [$lines] come first; the ones around them only take the room that is left.
+     * [$lines] come first, then [$also]; the ones around [$lines] only take the room that is left.
      *
      * @param  list<int>  $lines  the most important first
+     * @param  list<int>  $also  lines that stand in the passages as well: the best pieces of the word search
      * @return array{0: list<Passage>, 1: bool} the passages, and whether every one of [$lines] is in them
      */
-    public function around(array $lines): array
+    public function around(array $lines, array $also = []): array
     {
         $want = [];
         $room = (float) self::ANSWER_TOKENS;
@@ -112,6 +113,7 @@ final class WholeRecording
         foreach ($lines as $line) {
             $isAll = $take($line) && $isAll;
         }
+        array_map($take, $also);
         foreach (range(1, self::AROUND) as $away) {
             foreach ($lines as $line) {
                 foreach ([$line - $away, $line + $away] as $i) {
