@@ -325,6 +325,20 @@ class SettingsStoreTest : AppTest() {
 
     private suspend fun keys() = store.endedSignIns().map { it.key }
 
+    /** Typed and the browser's: both end at the same moment, and the second one takes the place of the first. */
+    @Test
+    fun `a key that takes the place of another one leaves that one to be ended`() = runBlocking {
+        signedIn("1|eld_first")
+        store.saveToken("2|eld_second") { it.copy(serverUrl = "https://b.example.com", pins = emptyList()) }
+
+        val ended = store.endedSignIns().single()
+        assertEquals("with its own server and pins", listOf("https://a.example.com", listOf(pin)), listOf(ended.serverUrl, ended.pins))
+        assertEquals("1|eld_first", ended.key)
+        assertEquals("2|eld_second", store.token())
+        signedIn("2|eld_second")
+        assertEquals("the same key is not over", listOf("1|eld_first"), keys())
+    }
+
     @Test
     fun `signing out is over at once, and the sign-in that ended is kept, never in the clear`() = runBlocking {
         val before = System.currentTimeMillis()

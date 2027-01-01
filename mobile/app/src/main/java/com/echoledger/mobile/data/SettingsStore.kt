@@ -443,7 +443,11 @@ class SettingsStore(
         // A new sign-in may be another account or another server: no picture of the last one is kept.
         com.echoledger.mobile.account.AvatarCache.clearAll(context)
         val enc = cipher.encrypt(token.toByteArray(), TOKEN_CONTEXT)
-        save({ it[Keys.TOKEN] = Base64.encodeToString(enc, Base64.NO_WRAP) }, transform)
+        save({
+            // Two sign-ins at the same moment: the one whose key is here by now is over.
+            if (it.secret(Keys.TOKEN, TOKEN_CONTEXT) != token) it.keepEnding()
+            it[Keys.TOKEN] = Base64.encodeToString(enc, Base64.NO_WRAP)
+        }, transform)
     }
 
     /**

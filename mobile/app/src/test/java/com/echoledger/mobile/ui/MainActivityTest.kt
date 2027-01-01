@@ -22,6 +22,7 @@ import androidx.work.WorkInfo
 import androidx.work.WorkManager
 import com.echoledger.mobile.MainActivity
 import com.echoledger.mobile.core.SharedNotes
+import com.echoledger.mobile.net.SignOutWorker
 import com.echoledger.mobile.recording.RecordingService
 import com.echoledger.mobile.testsupport.AppTest
 import com.echoledger.mobile.testsupport.FakeServer
@@ -320,6 +321,24 @@ class MainActivityTest : AppTest() {
         pumpUntil("the upload to be rescheduled", timeoutMs = 10_000) {
             compose.waitForIdle()
             workStates("waiting").isNotEmpty()
+        }
+    }
+
+    @Test
+    fun `opening the app tells of a sign-out that waits for its next try, also when nobody is signed in`() {
+        runBlocking {
+            app.pairLocally(server)
+            app.graph.settings.clearPairing(tellServer = true)
+            SignOutWorker.start(app)
+        }
+        fun telling() = WorkManager.getInstance(app).getWorkInfosForUniqueWork(SignOutWorker.NAME).get(10, TimeUnit.SECONDS).single().id
+        val waits = telling()
+
+        launch(paired = false)
+
+        pumpUntil("a try of its own") {
+            compose.waitForIdle()
+            telling() != waits
         }
     }
 

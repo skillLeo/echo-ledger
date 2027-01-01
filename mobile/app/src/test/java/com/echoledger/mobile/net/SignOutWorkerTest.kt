@@ -1,14 +1,19 @@
 package com.echoledger.mobile.net
 
+import android.content.Context
 import androidx.work.BackoffPolicy
+import androidx.work.CoroutineWorker
 import androidx.work.Data
 import androidx.work.ListenableWorker
 import androidx.work.NetworkType
+import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkInfo
 import androidx.work.WorkManager
+import androidx.work.WorkerParameters
 import androidx.work.testing.TestListenableWorkerBuilder
 import androidx.work.testing.WorkManagerTestInitHelper
 import com.echoledger.mobile.data.EndedSignIn
+import com.echoledger.mobile.notify.ActivityWorker
 import com.echoledger.mobile.testsupport.AppTest
 import com.echoledger.mobile.testsupport.DEFAULT_RECORDING_ID
 import com.echoledger.mobile.testsupport.FakeServer
@@ -22,6 +27,7 @@ import java.io.File
 import java.time.Instant
 import java.time.ZoneOffset
 import java.util.UUID
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.runBlocking
 import mockwebserver3.MockResponse
 import mockwebserver3.SocketEffect
@@ -32,6 +38,18 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.robolectric.shadows.ShadowLog
+
+/** A job that runs until the test lets it end. WorkManager makes it, so it is no test's own. */
+class BusyJob(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
+    override suspend fun doWork(): Result {
+        over.await()
+        return Result.success()
+    }
+
+    companion object {
+        @Volatile var over = CompletableDeferred<Unit>()
+    }
+}
 
 /**
  * Sign out on the phone ends the sign-in on its server too (docs/API.md, `POST /api/devices/sign-out`): at once when the
@@ -309,6 +327,52 @@ class SignOutWorkerTest : AppTest() {
         awaitJobOver(upload)
     }
 
+    /** A job of the kind [name] runs until [BusyJob.over] opens. */
+    private fun runs(name: String): UUID {
+        BusyJob.over = CompletableDeferred()
+        val job = OneTimeWorkRequestBuilder<BusyJob>().addTag(name).build()
+        WorkManager.getInstance(app).enqueue(job)
+        pumpUntil("$name to run") { WorkManager.getInstance(app).getWorkInfoById(job.id).get()!!.state == WorkInfo.State.RUNNING }
+        return job.id
+    }
+
+    @Test
+    fun `what the person has begun or asked for goes up first, and no other job is waited for`() {
+        server.on("POST", path, FakeServer.empty(204))
+        for ((i, kind) in (SignOutWorker.GOES_UP + ActivityWorker::class).withIndex()) {
+            signedOut("$i|eld_key")
+            val job = runs(kind.java.name)
+
+            assertEquals(done, run())
+            assertEquals("${kind.simpleName} is waited for", kind in SignOutWorker.GOES_UP, kept().isNotEmpty())
+
+            BusyJob.over.complete(Unit)
+            awaitJobOver(job)
+            assertEquals(done, run())
+            assertEquals("${kind.simpleName} is over", emptyList<String>(), kept())
+        }
+        assertEquals("each told once", SignOutWorker.GOES_UP.size + 1, told().size)
+    }
+
+    /** A new job has to be put on one side: does it send what the person began or asked for, which nobody sends again? */
+    @Test
+    fun `every job of the app is either waited for or needs no key to the end`() {
+        val job = Regex("""class (\w+)\(context: Context, params: WorkerParameters\)""")
+        val all = File("src/main/java").walkTopDown().filter { it.extension == "kt" }.flatMap { job.findAll(it.readText()) }
+        val others = setOf(
+            // Only read, or say what is there.
+            "ActivityWorker", "ReadyWatchWorker", "SharedNotesWorker", "WhatNowWorker", "StorageResumeWorker",
+            // What it reports stays on the phone until the person is back.
+            "MissedUploadWorker",
+            // At work on the phone alone. What they decide goes up with one of those that are waited for.
+            "MissedRecordingWorker", "DecisionTimeoutWorker", "DiscardLaterWorker", "UndecidedKeepWorker", "SaveAgainWorker",
+            "KeepArmedWorker", "ReadinessWorker", "Worker", "OldCardsWorker",
+            // The sign-out itself.
+            "SignOutWorker"
+        )
+        assertEquals(others + SignOutWorker.GOES_UP.map { it.java.simpleName }, all.map { it.groupValues[1] }.toSet())
+    }
+
     // ---- the job -------------------------------------------------------------------------------------------------------
 
     @Test
@@ -329,6 +393,36 @@ class SignOutWorkerTest : AppTest() {
         signedOut("2|eld_second")
         runBlocking { SignOutWorker.start(app) }
         assertNotEquals("a new sign-out waits for nobody's next try", first.id, jobs().single().id)
+    }
+
+    @Test
+    fun `opening the app asks at once again where the next try is far away, and leaves one that runs alone`() {
+        runBlocking { SignOutWorker.soon(app) }
+        assertEquals("nothing to tell", emptyList<WorkInfo>(), jobs())
+        signedOut("1|eld_first")
+        runBlocking { SignOutWorker.start(app) }
+        server.on("POST", path, FakeServer.empty(503))
+        val first = jobs().single()
+        WorkManagerTestInitHelper.getTestDriver(app)!!.setAllConstraintsMet(first.id)
+        pumpUntil("the server's no") { jobs().single().runAttemptCount == 1 && jobs().single().state == WorkInfo.State.ENQUEUED }
+
+        runBlocking { SignOutWorker.soon(app) }
+        val next = jobs().single()
+        assertNotEquals("the pause is over", first.id, next.id)
+        assertEquals(0, next.runAttemptCount)
+
+        val gate = server.hold()
+        server.on("POST", path) {
+            gate.await()
+            FakeServer.empty(204)
+        }
+        WorkManagerTestInitHelper.getTestDriver(app)!!.setAllConstraintsMet(next.id)
+        pumpUntil("the second question") { told().size == 2 }
+        runBlocking { SignOutWorker.soon(app) }
+        assertEquals("it has asked already", next.id, jobs().single().id)
+        gate.open()
+        awaitJobOver(next.id)
+        assertEquals(emptyList<String>(), kept())
     }
 
     @Test

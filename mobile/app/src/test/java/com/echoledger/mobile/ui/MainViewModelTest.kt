@@ -22,6 +22,7 @@ import com.echoledger.mobile.testsupport.settle
 import com.echoledger.mobile.testsupport.signInLocally
 import com.echoledger.mobile.testsupport.signInUntilRead
 import com.echoledger.mobile.testsupport.storeRecording
+import com.echoledger.mobile.testsupport.whileItKeeps
 import com.echoledger.mobile.widget.WidgetStateStore
 import java.time.Duration
 import java.util.concurrent.TimeUnit
@@ -822,6 +823,38 @@ class MainViewModelTest : AppTest() {
             server.requestsTo("POST", "/api/devices/sign-out").map { it.headers["Authorization"] }
         )
         assertEquals("8|eld_next", storedToken())
+    }
+
+    @Test
+    fun `where the new key can't be kept the sign-in before is over all the same, and its server hears of it`() {
+        pairLocally()
+        server.on("POST", "/api/devices/register", FakeServer.json(201, ServerFixtures.registerResponse("8|eld_next")))
+
+        app.whileItKeeps(before = { if ("eld_next" in it) error("no key") }) {
+            vm.pair(server.baseUrl, "ABCD-1234", "")
+            awaitMessage()
+            awaitNotBusy()
+        }
+
+        assertNull("nobody is signed in", storedToken())
+        assertEquals(listOf("7|eld_testtoken"), stillToTell())
+        assertEquals(WorkInfo.State.ENQUEUED, tellings().single().state)
+    }
+
+    @Test
+    fun `of two sign-ins at the same moment the one that loses its place ends on its server too`() {
+        serveLibrary()
+        serveRegistration()
+        // The browser's sign-in saves its key just before this one does.
+        app.whileItKeeps(before = { if (it == token) runBlocking { app.pairLocally(server, "8|eld_browser") } }) {
+            vm.pair(server.baseUrl, "ABCD-1234", "")
+            awaitMessage()
+            awaitNotBusy()
+        }
+
+        assertEquals(token, storedToken())
+        assertEquals(listOf("8|eld_browser"), stillToTell())
+        assertEquals(WorkInfo.State.ENQUEUED, tellings().single().state)
     }
 
     @Test

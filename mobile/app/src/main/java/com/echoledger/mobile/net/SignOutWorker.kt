@@ -9,9 +9,12 @@ import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkInfo
 import androidx.work.WorkManager
+import androidx.work.WorkQuery
 import androidx.work.WorkerParameters
 import com.echoledger.mobile.EchoLedgerApp
+import com.echoledger.mobile.calls.AddScreenshotsWorker
 import com.echoledger.mobile.data.EndedSignIn
+import com.echoledger.mobile.readonly.ReadOnlyEndWorker
 import com.echoledger.mobile.util.AppClock
 import java.io.IOException
 import java.util.concurrent.TimeUnit
@@ -33,14 +36,14 @@ class SignOutWorker(context: Context, params: WorkerParameters) : CoroutineWorke
                 // The phone's own key is not over: it is never sent.
                 ended.key == settings.token() -> settings.forgetEnded(ended)
 
-                left > 0 && uploading() -> wait = minOf(wait ?: left, left)
+                left > 0 && goesUp() -> wait = minOf(wait ?: left, left)
 
                 end(ended) -> settings.forgetEnded(ended)
 
                 else -> again = true
             }
         }
-        // While a recording goes up it looks again every minute, and for the last time when its ten minutes are over.
+        // While something goes up it looks again every minute, and for the last time when its ten minutes are over.
         wait?.let {
             enqueue(applicationContext, ExistingWorkPolicy.APPEND_OR_REPLACE, minOf(it, LOOK_AGAIN_MS))
             return Result.success()
@@ -49,12 +52,13 @@ class SignOutWorker(context: Context, params: WorkerParameters) : CoroutineWorke
     }
 
     /**
-     * Whether a recording is going up. A run that began before the sign-out holds the key of then, and goes to its end with it;
-     * one that begins later has none.
+     * Whether one of [GOES_UP] is at work. A run that began before the sign-out holds the key of then, and goes to its end with
+     * it; one that begins later has none.
      */
-    private suspend fun uploading(): Boolean =
-        WorkManager.getInstance(applicationContext).getWorkInfosByTagFlow(UploadWorker::class.java.name).first()
-            .any { it.state == WorkInfo.State.RUNNING }
+    private suspend fun goesUp(): Boolean {
+        val running = WorkQuery.Builder.fromTags(GOES_UP.map { it.java.name }).addStates(listOf(WorkInfo.State.RUNNING)).build()
+        return WorkManager.getInstance(applicationContext).getWorkInfosFlow(running).first().isNotEmpty()
+    }
 
     /** Asks the server of [ended]. False, whatever went wrong on the way: it is to be asked again. */
     private suspend fun end(ended: EndedSignIn): Boolean = try {
@@ -68,7 +72,22 @@ class SignOutWorker(context: Context, params: WorkerParameters) : CoroutineWorke
     companion object {
         const val NAME = "sign-out"
 
-        /** So long a sign-out waits for a recording on its way up at most, and so soon it looks again. */
+        /**
+         * The jobs that bring to its end what the person has begun or asked for, and that would lose it without the key: a
+         * recording, the pictures picked for it, its call's end and last lines, a call that was thrown away or only read, and
+         * the minutes that were used. Every other job only reads, or sends what it kept the next time.
+         */
+        internal val GOES_UP = listOf(
+            UploadWorker::class,
+            AddScreenshotsWorker::class,
+            CallEndWorker::class,
+            LastLinesWorker::class,
+            DiscardWorker::class,
+            ReadOnlyEndWorker::class,
+            UsageWorker::class
+        )
+
+        /** So long a sign-out waits for what is on its way up at most, and so soon it looks again. */
         const val UPLOAD_MS = 10 * 60_000L
         const val LOOK_AGAIN_MS = 60_000L
 
@@ -79,6 +98,12 @@ class SignOutWorker(context: Context, params: WorkerParameters) : CoroutineWorke
 
         /** At the start of the app. One that waits for its next try goes on waiting: Android starts the app for it, too. */
         suspend fun ifNeeded(context: Context) = ifAny(context, ExistingWorkPolicy.KEEP)
+
+        /** The person opens the app: one that waits for its next try, hours away after a few, goes now. */
+        suspend fun soon(context: Context) {
+            val jobs = WorkManager.getInstance(context).getWorkInfosForUniqueWorkFlow(NAME).first()
+            if (jobs.none { it.state == WorkInfo.State.RUNNING }) ifAny(context, ExistingWorkPolicy.REPLACE)
+        }
 
         private suspend fun ifAny(context: Context, policy: ExistingWorkPolicy) {
             val settings = (context.applicationContext as EchoLedgerApp).graph.settings

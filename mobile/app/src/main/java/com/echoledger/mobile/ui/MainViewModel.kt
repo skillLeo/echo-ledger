@@ -337,6 +337,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             newAccount()
             graph.library.clear()
         }
+        // The sign-in that was here is over, whatever becomes of this one: its server hears of it.
+        SignOutWorker.start(getApplication())
         val epoch = graph.accountEpoch.get()
         val dictated = com.echoledger.mobile.dictation.DictationHistory.of(getApplication())
         // Recordings made under another account wait for it instead of uploading into this one; while nobody can say whether
@@ -394,7 +396,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         graph.invalidateApi()
         // When this is surely somebody else, no dictated text of the person before stays. Until that is known none is shown.
         withContext(Dispatchers.IO) { dictated.settle() }
-        // A sign-in this one took the place of ends on its server as well, and the home screen shows nothing of it.
+        // One that was saved a moment before this one is over as well. And the home screen shows nothing of the last person.
         SignOutWorker.start(getApplication())
         WidgetStateStore.refresh(getApplication())
         // The server starts every account in English. Told beside the read below, never before it: this account's waiting
@@ -2594,6 +2596,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         UploadWorker.retryNow(getApplication(), id)
         reloadLocal()
     }
+
+    /** The app was opened: a sign-out that its server could not be told of yet is told now, whoever is signed in. */
+    fun tellSignOuts() = viewModelScope.launch(Dispatchers.IO) { SignOutWorker.soon(getApplication()) }
 
     /** Restarts every upload that is waiting out a retry back-off, so opening the app never leaves one stuck. */
     fun retryPending() = viewModelScope.launch(Dispatchers.IO) {

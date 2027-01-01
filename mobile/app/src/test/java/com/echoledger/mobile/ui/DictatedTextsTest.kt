@@ -4,8 +4,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.test.hasText
 import com.echoledger.mobile.core.Owner
-import com.echoledger.mobile.data.SecretCipher
-import com.echoledger.mobile.data.SettingsStore
 import com.echoledger.mobile.dictation.DictationHistory
 import com.echoledger.mobile.testsupport.FakeServer
 import com.echoledger.mobile.testsupport.ScreenTest
@@ -14,6 +12,7 @@ import com.echoledger.mobile.testsupport.awaitAppIdle
 import com.echoledger.mobile.testsupport.pumpUntil
 import com.echoledger.mobile.testsupport.signInLocally
 import com.echoledger.mobile.testsupport.signInUntilRead
+import com.echoledger.mobile.testsupport.whileItKeeps
 import com.echoledger.mobile.ui.v2.components.rememberEchoToastState
 import com.echoledger.mobile.ui.v2.settings.V2SettingsScreen
 import com.echoledger.mobile.ui.v2.shell.LocalEchoToasts
@@ -73,19 +72,6 @@ class DictatedTextsTest : ScreenTest() {
         pumpUntil("the sign-in to be over") { !vm.busy.value }
         assertEquals(Owner.of(server.baseUrl, email), runBlocking { app.graph.settings.current().account })
         awaitAppIdle()
-    }
-
-    /** Meanwhile the phone's key store encrypts nothing. */
-    private fun whileNoKeyCanBeKept(act: () -> Unit) {
-        val store = app.graph.settings
-        val field = SettingsStore::class.java.getDeclaredField("cipher").apply { isAccessible = true }
-        val whole = field.get(store) as SecretCipher
-        val refusing = object : SecretCipher by whole {
-            override fun encrypt(plain: ByteArray, context: ByteArray): ByteArray = error("no key")
-        }
-        field.set(store, refusing)
-        act()
-        field.set(store, whole)
     }
 
     private fun seen(words: String) = compose.onAllNodes(hasText(words)).fetchSemanticsNodes().isNotEmpty()
@@ -176,7 +162,7 @@ class DictatedTextsTest : ScreenTest() {
 
         // The server says yes, and the phone can't keep the key.
         server.on("POST", "/api/auth/password", FakeServer.json(201, ServerFixtures.registerResponse("2|eld_second")))
-        whileNoKeyCanBeKept {
+        app.whileItKeeps(before = { error("no key") }) {
             vm.signIn(server.baseUrl, other, "pw", null, "Phone")
             pumpUntil("the phone's no") { !vm.busy.value }
         }

@@ -4,6 +4,8 @@ import com.echoledger.mobile.EchoLedgerApp
 import com.echoledger.mobile.calls.MissedRecordingStore
 import com.echoledger.mobile.core.Owner
 import com.echoledger.mobile.core.PairingPayload
+import com.echoledger.mobile.data.SecretCipher
+import com.echoledger.mobile.data.SettingsStore
 import com.echoledger.mobile.recording.UnfinishedRecordings
 import com.echoledger.mobile.ui.MainViewModel
 
@@ -25,6 +27,27 @@ suspend fun EchoLedgerApp.signInLocally(server: FakeServer, email: String, token
     pairLocally(server, token)
     graph.settings.update { it.copy(signIns = it.signIns + 1) }
     return next
+}
+
+/**
+ * While [act] runs, [before] hears what the phone's key store is asked to encrypt, and may refuse it (throw), as a broken key
+ * store does.
+ */
+fun EchoLedgerApp.whileItKeeps(before: (String) -> Unit, act: () -> Unit) {
+    val field = SettingsStore::class.java.getDeclaredField("cipher").apply { isAccessible = true }
+    val whole = field.get(graph.settings) as SecretCipher
+    val watched = object : SecretCipher by whole {
+        override fun encrypt(plain: ByteArray, context: ByteArray): ByteArray {
+            before(String(plain))
+            return whole.encrypt(plain, context)
+        }
+    }
+    field.set(graph.settings, watched)
+    try {
+        act()
+    } finally {
+        field.set(graph.settings, whole)
+    }
 }
 
 /** Signs out, as the account page does. The recordings on the phone stay. */
