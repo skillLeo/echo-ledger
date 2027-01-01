@@ -119,7 +119,7 @@ class TranscriptPlayerEntry extends Entry
         }
 
         return [
-            // The version on screen: a line typed in it is never saved into another one (ViewCaptureSession::saveSegment).
+            // The version on screen: what a person decides in it is never taken for another one (ViewCaptureSession::decideFix).
             'id' => $shown?->id,
             // Audio in the Trash (Free up space or retention, STO-B) plays nowhere: audioTrash() says so instead.
             'audio_url' => $primary?->isReady() && $record->audio_deleted_at === null ? route('admin.recordings.stream', ['recording' => $primary->id]) : null,
