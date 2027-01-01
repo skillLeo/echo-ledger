@@ -9,7 +9,7 @@ namespace App\Support;
  * answer, and the sentence that says it. The field is there only when something was left out: a text that says nothing
  * of it was made from everything.
  *
- * - `ms` of `of_ms`: how much was left out, of how much there was;
+ * - `ms` of `of_ms`: how much was left out, of how much there was (each call from its first line to its last);
  * - `parts`: the stretches of one call, in their order (the apps and the pages name its minutes); `[]` for several;
  * - `recordings`, `recordings_read`: for several recordings, how many were searched and how many the text is made from;
  * - `older_recordings`: how many were not even searched; `memory_lines`: how many of the project's oldest memory lines
@@ -64,9 +64,38 @@ final class NotRead
 
         return $parts === [] ? null : [
             'ms' => array_sum(array_map(static fn (array $part): int => $part['to_ms'] - $part['from_ms'], $parts)),
-            'of_ms' => max(array_column($lines, 1)),
+            'of_ms' => max(array_column($lines, 1)) - min(array_column($lines, 0)),
             'parts' => $parts,
         ];
+    }
+
+    /**
+     * The same for recordings of which only passages were read, by the times of the passages; null when they were all of it.
+     *
+     * @param  array<string, array{0: int, 1: int}>  $calls  each recording that was searched: where it begins and ends, in ms
+     * @param  array<string, list<array{0: int, 1: int}>>  $passages  the passages read of a recording: where each begins and ends
+     * @return Left|null
+     */
+    public static function ofPassages(array $calls, array $passages): ?array
+    {
+        $parts = [];
+        $all = $left = 0;
+        foreach ($calls as $id => [$begins, $ends]) {
+            $all += $ends - $begins;
+            $at = $begins;
+            $read = $passages[$id] ?? [];
+            sort($read);
+            foreach ([...$read, [$ends, $ends]] as [$from, $to]) {
+                if ($from > $at) {
+                    $left += $from - $at;
+                    $parts[] = ['from_ms' => $at, 'to_ms' => $from];
+                }
+                $at = max($at, $to);
+            }
+        }
+
+        return $left === 0 ? null : ['ms' => $left, 'of_ms' => $all] + (count($calls) === 1 ? ['parts' => $parts]
+            : ['parts' => [], 'recordings' => count($calls), 'recordings_read' => count(array_intersect_key($passages, $calls))]);
     }
 
     /**

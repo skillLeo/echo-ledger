@@ -382,6 +382,16 @@ class ClaudeClientAi implements ClientAi
         return ['system' => $prompt.' '.self::ASK_CONTENT_ONLY.' '.self::languageRule($language), 'content' => $content];
     }
 
+    /**
+     * [$question] as it is asked when the passages are not all there is, with [$left] (NotRead::sentence), what is missing:
+     * what the AI does not find may have been said there. The prompts themselves stay as they are.
+     */
+    public static function askedOfParts(string $question, string $left): string
+    {
+        return $question."\n\n(You were given parts only. ".$left.' When they do not answer the question, say that the answer is not in the parts you were given. '
+            .'Never say that something was not said or not agreed because you do not find it. The reader is told what is missing below your answer.)';
+    }
+
     private static function languageRule(string $language): string
     {
         return self::LANGUAGES[$language] ?? self::LANGUAGES['en'];

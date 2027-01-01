@@ -2,13 +2,25 @@
 
 declare(strict_types=1);
 
+use Anthropic\Client;
 use App\Enums\TranscriptKind;
 use App\Enums\TranscriptStatus;
+use App\Filament\Pages\Ask;
+use App\Filament\Resources\Clients\Pages\ViewClient;
 use App\Models\CaptureSession;
 use App\Models\ClientMemoryItem;
 use App\Models\Transcript;
+use App\Services\ClientAi\ClaudeClientAi;
+use App\Services\ClientAi\ClientAi;
 use App\Services\CredentialVault;
+use App\Services\InterfaceFlags;
 use App\Services\Views\TranscriptViews;
+use App\Support\NotRead;
+use Filament\Facades\Filament;
+use GuzzleHttp\Psr7\Response;
+use Illuminate\Support\Js;
+use Livewire\Livewire;
+use Psr\Http\Message\RequestInterface;
 use Tests\Feature\Security\Support\ApiClient;
 use Tests\Feature\Security\Support\SecurityFixtures as Fx;
 
@@ -118,4 +130,118 @@ it('gives the newest lines of a long memory, the pinned ones first', function ()
         ->and($memory[0])->toContain('The oldest decision, pinned.')
         ->and($memory[1])->toContain('Decision of 1 days ago.')
         ->and($memory[199])->toContain('Decision of 199 days ago.');
+});
+
+describe('what the AI was not given', function () {
+    it('names the minutes of one recording: as a field, and in the text in the answer\'s language', function (string $language, string $says) {
+        // 64 lines, 5 minutes; only the one window around the answer has a word of the question.
+        $lines = array_fill(0, 64, 'We looked at the pictures');
+        $lines[32] = 'The launch is in spring';
+        $call = saidCall($this, 'en', 0, [], $lines);
+
+        $data = $this->api($this->token)->postJson("/api/sessions/{$call->id}/ask", ['question' => 'When is the launch?', 'language' => $language])->assertOk()->json('data');
+
+        // Lines 30 to 37 were read: all before them and all after them was not.
+        [$from, $to, $end] = [30 * 4800, 37 * 4800 + 4600, 63 * 4800 + 4600];
+        expect($data['not_read'])->toBe(['ms' => $from + $end - $to, 'of_ms' => $end, 'parts' => [['from_ms' => 0, 'to_ms' => $from], ['from_ms' => $to, 'to_ms' => $end]]])->and($data['answer'])->toBe("Launch is on November 15.\n\n{$says}");
+    })->with([
+        'English' => ['en', 'Minutes 0 to 2, 3 to 5 were not read.'],
+        'Roman Urdu' => ['roman_urdu', 'Ye minute nahi parhe gaye: 0 se 2, 3 se 5.'],
+    ]);
+
+    it('adds nothing when all of it was given', function () {
+        $call = saidCall($this, 'en', 0, [], ['Hi', 'When do we launch?', 'In spring', 'Good']);
+
+        foreach (["/api/clients/{$this->project->id}/ask", "/api/sessions/{$call->id}/ask", '/api/ask'] as $uri) {
+            $data = $this->api($this->token)->postJson($uri, ['question' => 'When do we launch?'])->assertOk()->json('data');
+            expect(array_keys($data))->toBe(['answer', 'citations'])->and($data['answer'])->toBe('Launch is on November 15.');
+        }
+    });
+
+    it('says for a project how much of its recordings the answer is made from, what was not searched, and which memory is missing', function () {
+        saidCall($this, 'en', 60, [], null, ['started_at' => now()->subDays(2)]);
+        saidCall($this, 'en', 0, [], ['We launch in spring', 'Good', 'Yes', 'Bye'], ['started_at' => now()->subDay()]);
+        $uri = "/api/clients/{$this->project->id}/ask";
+        $data = $this->api($this->token)->postJson($uri, ['question' => 'When do we launch?'])->assertOk()->json('data');
+        expect($data['not_read'])->toBe(['ms' => 749 * 4800 + 4600, 'of_ms' => 749 * 4800 + 4600 + 3 * 4800 + 4600, 'parts' => [], 'recordings' => 2, 'recordings_read' => 1])
+            ->and($data['answer'])->toEndWith("\n\nThis answer is made from 1 of 2 recordings.");
+
+        // 61 more recordings: the search goes back 60; and 205 memory lines, 200 of which are given.
+        foreach (range(3, 63) as $days) {
+            saidCall($this, 'en', 0, [], ['Hello', 'Hello', 'Fine', 'Bye'], ['started_at' => now()->subDays($days)]);
+        }
+        Fx::session($this->me, $this->device, ['client_id' => $this->project->id, 'started_at' => now()->subDays(90)]); // never transcribed: nothing to search
+        foreach (range(1, 205) as $n) {
+            ClientMemoryItem::query()->withoutGlobalScopes()->create(['workspace_id' => $this->project->workspace_id, 'client_id' => $this->project->id, 'kind' => 'scope', 'text' => "Line {$n}",
+                'happened_on' => now()->subDays($n), 'source_type' => 'user']);
+        }
+        $data = $this->api($this->token)->postJson($uri, ['question' => 'When do we launch, please?'])->assertOk()->json('data');
+        expect($data['not_read'])->toMatchArray(['recordings' => 60, 'recordings_read' => 1, 'older_recordings' => 3, 'memory_lines' => 5])
+            ->and($data['answer'])->toEndWith('Older recordings that were not searched: 3. Oldest memory lines that were not read: 5.');
+    });
+
+    it('says the same for all recordings of a person, and counts nobody else\'s', function () {
+        saidCall($this, 'en', 30, [], null, ['started_at' => now()->subDays(2)]);
+        saidCall($this, 'en', 0, [], ['We launch in spring', 'Good', 'Yes', 'Bye'], ['started_at' => now()->subDay()]);
+        $stranger = Fx::user();
+        Fx::session($stranger, Fx::device($stranger), ['status' => 'completed']);
+
+        $data = $this->api($this->token)->postJson('/api/ask', ['question' => 'When do we launch?', 'language' => 'roman_urdu'])->assertOk()->json('data');
+        expect($data['not_read'])->toMatchArray(['recordings' => 2, 'recordings_read' => 1])->not->toHaveKey('older_recordings')
+            ->and($data['answer'])->toEndWith("\n\nYe jawab 2 mein se 1 recordings se bana hai.");
+    });
+
+    it('stands on both Ask pages once, in the reader\'s language, and goes along when the answer is copied', function (string $page, string $language, string $says) {
+        saidCall($this, 'en', 60);
+        saidCall($this, 'en', 0, [], ['We launch in spring', 'Good', 'Yes', 'Bye']);
+        app(InterfaceFlags::class)->set('ui_v2.shell', true, 0, [], [], 'everyone');
+        Filament::setCurrentPanel('app');
+        $this->me->forceFill(['console_preferences' => ['shell' => ['app_language' => $language]]])->save();
+        $this->actingAs($this->me->fresh(), 'web');
+        app()->setLocale($language);
+
+        $asked = $page === Ask::class
+            ? Livewire::test(Ask::class)->set('project', $this->project->id)
+            : Livewire::test(ViewClient::class, ['record' => $this->project->id])->call('setTab', 'ask');
+        $html = str_replace(["\u{2068}", "\u{2069}"], '', $asked->set('question', 'When do we launch?')->call('ask')->assertHasNoErrors()->html());
+
+        expect($html)->toContain('Launch is on November 15.')->toContain('data-not-read')
+            ->and(substr_count(strip_tags($html), $says))->toBe(1)
+            // Copy answer copies it too.
+            ->and($html)->toContain(str_replace(["\u{2068}", "\u{2069}"], '', Js::from(NotRead::said($asked->get('answer'))['answer'])->toHtml()));
+    })->with(['the Ask page' => [Ask::class], 'the project\'s Ask tab' => [ViewClient::class]])
+        ->with(['in English' => ['en', 'This answer is made from 1 of 2 recordings.'], 'in Urdu' => ['ur', 'یہ جواب 2 میں سے 1 ریکارڈنگز سے بنا ہے۔']]);
+});
+
+it('asks the AI never to take what it was not given for something that was not said, and only then', function () {
+    $ai = new class(app(CredentialVault::class)) extends ClaudeClientAi
+    {
+        /** @var list<array<string, mixed>> */
+        public array $sent = [];
+
+        protected function client(string $key): Client
+        {
+            return new Client(apiKey: $key, requestOptions: ['middleware' => [function (RequestInterface $request): Response {
+                $this->sent[] = json_decode((string) $request->getBody(), true);
+
+                return new Response(200, ['Content-Type' => 'application/json'], (string) json_encode(['id' => 'msg_1', 'type' => 'message', 'role' => 'assistant', 'model' => 'claude-sonnet-5-5',
+                    'stop_reason' => 'end_turn', 'stop_sequence' => null, 'content' => [['type' => 'text', 'text' => 'It is not in the parts I was given.']],
+                    'usage' => ['input_tokens' => 900, 'output_tokens' => 40, 'cache_read_input_tokens' => 0, 'cache_creation_input_tokens' => 0]]));
+            }]]);
+        }
+    };
+    app()->instance(ClientAi::class, $ai);
+    $whole = saidCall($this, 'en', 0, [], ['Hi', 'We talked about the price', 'Yes', 'Bye']);
+    $long = saidCall($this, 'en', 0, [], [...array_fill(0, 40, 'We looked at the pictures'), 'And the price', ...array_fill(0, 40, 'We looked at the pictures')]);
+
+    foreach ([$whole, $long] as $call) {
+        $this->api($this->token)->postJson("/api/sessions/{$call->id}/ask", ['question' => 'Did we agree on a price?'])->assertOk();
+    }
+
+    [$all, $parts] = array_map(fn (array $sent): string => end($sent['messages'][0]['content'])['text'], $ai->sent);
+    expect($all)->toBe('Did we agree on a price?')
+        ->and($parts)->toStartWith("Did we agree on a price?\n\n(You were given parts only. Minutes 0 to 2, 3 to 6 were not read. ")
+        ->toContain('Never say that something was not said or not agreed because you do not find it.')
+        // The prompt is the same for both.
+        ->and($ai->sent[0]['system'])->toBe($ai->sent[1]['system']);
 });

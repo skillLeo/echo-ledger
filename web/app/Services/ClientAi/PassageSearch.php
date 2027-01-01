@@ -11,6 +11,7 @@ use App\Models\ClientFile;
 use App\Models\Transcript;
 use App\Services\SettingsRepository;
 use App\Services\Views\TranscriptViews;
+use App\Support\NotRead;
 use Closure;
 
 /**
@@ -22,9 +23,10 @@ use Closure;
  * finds what was said in another. What goes to Claude is always what was said, never a translation.
  *
  * A passage is: kind (call | file), id (session or file), label, title, blocks (the lines or paragraphs Claude can
- * cite) and where (per block: the moment in ms of a call line, or the page of a file paragraph).
+ * cite), where (per block: the moment in ms of a call line, or the page of a file paragraph) and until (when its last call
+ * line ends, in ms).
  *
- * @phpstan-type Passage array{kind: string, id: string, label: string, title: string, blocks: list<string>, where: list<int>, score: float, order: int}
+ * @phpstan-type Passage array{kind: string, id: string, label: string, title: string, blocks: list<string>, where: list<int>, until: int, score: float, order: int}
  */
 final class PassageSearch
 {
@@ -37,19 +39,43 @@ final class PassageSearch
     /** Since 2.0.0-o: how many recordings Ask across recordings reads at a time. */
     public const BATCH = 10;
 
+    /** How many of a project's latest recordings are searched. */
+    public const PROJECT_RECORDINGS = 60;
+
     /** The transcript columns the search reads (never the text, meta or anything else of a large row). */
     public const TRANSCRIPT_COLUMNS = ['id', 'capture_session_id', 'kind', 'status', 'segments'];
 
     private const STOP = ['the', 'and', 'for', 'was', 'what', 'when', 'did', 'does', 'are', 'with', 'that', 'this', 'from', 'have', 'has',
         'how', 'which', 'who', 'about', 'they', 'there', 'their', 'kya', 'hai', 'tha', 'thi', 'ki', 'ka', 'ke', 'ko', 'aur', 'mein', 'se'];
 
+    /** @var array<string, array{0: int, 1: int}> each recording that was searched: where its words begin and end, in ms */
+    private array $searched = [];
+
     public function __construct(private readonly SettingsRepository $settings) {}
+
+    /**
+     * What of the recordings that were searched is not in [$passages] (the additional field `not_read`); null: nothing.
+     *
+     * @param  list<Passage>  $passages  as the search gave them
+     * @return array<string, mixed>|null
+     */
+    public function notRead(array $passages): ?array
+    {
+        $read = [];
+        foreach ($passages as $passage) {
+            if ($passage['kind'] === 'call') {
+                $read[$passage['id']][] = [$passage['where'][0], $passage['until']];
+            }
+        }
+
+        return NotRead::ofPassages($this->searched, $read);
+    }
 
     /** @return list<Passage> the best [$count] passages, most recent first among equals */
     public function top(Client $client, string $question, int $count): array
     {
         $sessions = CaptureSession::query()->withoutGlobalScopes()->where('client_id', $client->id)->where('user_id', $client->user_id)->with('finalTranscript')
-            ->latest('started_at')->limit(60)->get();
+            ->latest('started_at')->limit(self::PROJECT_RECORDINGS)->get();
 
         $words = self::words($question);
 
@@ -150,6 +176,11 @@ final class PassageSearch
                 continue;
             }
             $segments = $transcript->segments ?? [];
+            if ($segments === []) {
+                continue;
+            }
+            $ends = array_map(fn (array $s): int => (int) ($s['end_ms'] ?? $s['start_ms'] ?? 0), $segments);
+            $this->searched[$session->id] = [(int) ($segments[0]['start_ms'] ?? 0), max($ends)];
             $translations = self::translations($transcript);
             $label = $session->displayTitle().' · '.$session->started_at->copy()->setTimezone($zone)->format('M j');
             for ($start = 0, $window = 0; $start < count($segments); $start += self::STEP, $window++) {
@@ -163,6 +194,7 @@ final class PassageSearch
                     'title' => $label.' · '.ClientWorkspace::clock((int) ($slice[0]['start_ms'] ?? 0)),
                     'blocks' => $blocks,
                     'where' => array_map(fn (array $s): int => (int) ($s['start_ms'] ?? 0), $slice),
+                    'until' => max(array_slice($ends, $start, self::WINDOW)),
                     // As well as the best of its languages matches: each is a text of its own.
                     'score' => max(array_map(fn (array $lines): float => self::score($words, implode("\n", $lines)),
                         [$blocks, ...array_map(fn (array $lines): array => array_slice($lines, $start, self::WINDOW), $translations)])),
@@ -227,6 +259,7 @@ final class PassageSearch
                     'title' => $file->name.' · page '.$where[$keys[0]],
                     'blocks' => $paragraphs,
                     'where' => array_map(fn (int $k): int => $where[$k], $keys),
+                    'until' => 0,
                     'score' => self::score($words, implode("\n", $paragraphs)),
                     'order' => 500_000 + $rank * 1000 + $n,
                 ];

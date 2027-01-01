@@ -49,6 +49,7 @@ use App\Services\Views\TranscriptViews;
 use App\Services\Workspaces\PlanLimits;
 use App\Stt\LanguageChoice;
 use App\Stt\SttManager;
+use App\Support\NotRead;
 use App\Support\PictureMetadata;
 use Closure;
 use Illuminate\Database\Eloquent\Builder;
@@ -1066,32 +1067,63 @@ final class ClientWorkspace
      * Answers a question about a client from its brief, memory, files and transcripts, with citations (a call and
      * its moment, or a file and its page).
      *
-     * @return array{answer: string, citations: list<array<string, mixed>>}
+     * @return array{answer: string, citations: list<array<string, mixed>>, not_read?: array<string, mixed>}
      */
     public function ask(Client $client, string $question, string $language): array
     {
         $this->assertCanWriteNotes($client->workspace_id);
-        $passages = (new PassageSearch($this->settings))->top($client, $question, self::PASSAGES);
+        $search = new PassageSearch($this->settings);
+        $passages = $search->top($client, $question, self::PASSAGES);
         $brief = ClientBrief::query()->withoutGlobalScopes()->where('client_id', $client->id)->first();
         // The newest lines first, by the day they are of, else the day they were written down: what no longer fits is the oldest.
-        $memory = ClientMemoryItem::query()->withoutGlobalScopes()->handedOn($client)->orderByDesc('pinned')->orderByRaw('coalesce(happened_on, created_at) desc')->orderByDesc('id')
+        $lines = ClientMemoryItem::query()->withoutGlobalScopes()->handedOn($client);
+        $left = self::leftOut($search->notRead($passages), [
+            'older_recordings' => $this->notSearched($client),
+            'memory_lines' => max(0, (clone $lines)->count() - self::MEMORY_LINES),
+        ]);
+        $memory = $lines->orderByDesc('pinned')->orderByRaw('coalesce(happened_on, created_at) desc')->orderByDesc('id')
             ->limit(self::MEMORY_LINES)->get()->map(fn (ClientMemoryItem $m): string => '- '.ucfirst($m->kind).($m->happened_on ? ' ('.$m->happened_on->toDateString().')' : '').': '.$m->text)->all();
 
         return $this->answer(self::payer($client),
-            $client->name, $brief?->toApi()['sections'] ?? ClientBrief::emptySections(), array_values($memory), $passages, $question, $language);
+            $client->name, $brief?->toApi()['sections'] ?? ClientBrief::emptySections(), array_values($memory), $passages, $question, $language, left: $left);
+    }
+
+    /** How many of [$client]'s recordings with a finished transcript are older than the ones Ask searches. */
+    private function notSearched(Client $client): int
+    {
+        $own = fn (): Builder => CaptureSession::query()->withoutGlobalScopes()->where('client_id', $client->id)->where('user_id', $client->user_id);
+        $searched = $own()->latest('started_at')->limit(PassageSearch::PROJECT_RECORDINGS)->pluck('id');
+
+        return $searched->count() < PassageSearch::PROJECT_RECORDINGS ? 0
+            : $own()->whereNotIn('id', $searched->all())->whereHas('finalTranscript', fn (Builder $q) => $q->where('status', TranscriptStatus::Completed->value))->count();
+    }
+
+    /**
+     * What an answer was made without (NotRead): the recordings' part with [$more], the counts that are not 0; null: nothing.
+     *
+     * @param  array<string, mixed>|null  $left
+     * @param  array<string, int>  $more
+     * @return array<string, mixed>|null
+     */
+    private static function leftOut(?array $left, array $more): ?array
+    {
+        $more = array_filter($more);
+
+        return $left === null && $more === [] ? null : [...($left ?? ['ms' => 0, 'of_ms' => 0, 'parts' => []]), ...$more];
     }
 
     /**
      * Since 2.0.0-o: answers a question about one recording from its transcript and its notes, with the same rules,
      * plan and budget checks and citations as a project's Ask. The caller has checked the recording is the person's.
      *
-     * @return array{answer: string, citations: list<array<string, mixed>>}
+     * @return array{answer: string, citations: list<array<string, mixed>>, not_read?: array<string, mixed>}
      */
     public function askRecording(CaptureSession $session, string $question, string $language): array
     {
         $this->assertCanWriteNotes($session->workspace_id);
         $session->loadMissing('finalTranscript');
-        $passages = (new PassageSearch($this->settings))->topOfRecordings([$session], $question, self::PASSAGES);
+        $search = new PassageSearch($this->settings);
+        $passages = $search->topOfRecordings([$session], $question, self::PASSAGES);
         if ($passages === []) {
             throw new ApiError(409, 'no_transcript', 'This recording has no transcript to ask about yet.');
         }
@@ -1099,7 +1131,7 @@ final class ClientWorkspace
         $memory = $note instanceof CallNote ? [$this->noteText($note->setRelation('captureSession', $session))] : [];
 
         return $this->answer(['user' => (int) $session->user_id, 'workspace' => (int) $session->workspace_id, 'client' => $session->client_id, 'session' => (string) $session->id],
-            $session->displayTitle(), ClientBrief::emptySections(), $memory, $passages, $question, $language, ClientAi::ASK_RECORDING);
+            $session->displayTitle(), ClientBrief::emptySections(), $memory, $passages, $question, $language, ClientAi::ASK_RECORDING, $search->notRead($passages));
     }
 
     /**
@@ -1108,16 +1140,17 @@ final class ClientWorkspace
      * then the transcripts are read a batch at a time, only the columns the search uses, so a heavy account never holds
      * all of them at once.
      *
-     * @return array{answer: string, citations: list<array<string, mixed>>}
+     * @return array{answer: string, citations: list<array<string, mixed>>, not_read?: array<string, mixed>}
      */
     public function askAll(int $workspaceId, int $userId, string $question, string $language): array
     {
         $this->assertCanWriteNotes($workspaceId);
         $mine = fn (): Builder => CaptureSession::query()->withoutGlobalScopes([WorkspaceScope::class, OwnerScope::class])
             ->where('workspace_id', $workspaceId)->where('user_id', $userId);
-        $ids = $mine()->whereHas('finalTranscript', fn (Builder $q) => $q->where('status', TranscriptStatus::Completed->value))
-            ->latest('started_at')->orderByDesc('id')->limit(self::ASK_ALL_RECORDINGS)->pluck('id')->all();
-        $passages = (new PassageSearch($this->settings))->topOfManyRecordings(
+        $transcribed = $mine()->whereHas('finalTranscript', fn (Builder $q) => $q->where('status', TranscriptStatus::Completed->value));
+        $ids = (clone $transcribed)->latest('started_at')->orderByDesc('id')->limit(self::ASK_ALL_RECORDINGS)->pluck('id')->all();
+        $search = new PassageSearch($this->settings);
+        $passages = $search->topOfManyRecordings(
             array_values(array_map('strval', $ids)),
             fn (array $batch): iterable => $mine()->whereKey($batch)->with(['finalTranscript' => fn ($q) => $q->select(PassageSearch::TRANSCRIPT_COLUMNS)])->get(),
             $question,
@@ -1128,7 +1161,8 @@ final class ClientWorkspace
         }
 
         return $this->answer(['user' => $userId, 'workspace' => $workspaceId, 'client' => null, 'session' => null],
-            'your recordings', ClientBrief::emptySections(), [], $passages, $question, $language, ClientAi::ASK_RECORDINGS);
+            'your recordings', ClientBrief::emptySections(), [], $passages, $question, $language, ClientAi::ASK_RECORDINGS,
+            self::leftOut($search->notRead($passages), ['older_recordings' => count($ids) < self::ASK_ALL_RECORDINGS ? 0 : max(0, $transcribed->count() - count($ids))]));
     }
 
     /**
@@ -1138,14 +1172,16 @@ final class ClientWorkspace
      * @param  array<string, mixed>  $brief
      * @param  list<string>  $memory
      * @param  list<array<string, mixed>>  $passages
-     * @return array{answer: string, citations: list<array<string, mixed>>}
+     * @param  array<string, mixed>|null  $left  what the AI is not given (NotRead): the answer's `not_read`, only when there is something
+     * @return array{answer: string, citations: list<array<string, mixed>>, not_read?: array<string, mixed>}
      */
-    private function answer(array $payer, string $name, array $brief, array $memory, array $passages, string $question, string $language, string $scope = ClientAi::ASK_PROJECT): array
+    private function answer(array $payer, string $name, array $brief, array $memory, array $passages, string $question, string $language, string $scope = ClientAi::ASK_PROJECT, ?array $left = null): array
     {
         $sent = array_map(fn (array $p): array => ['title' => $p['title'], 'blocks' => $p['blocks']], $passages);
+        $asked = $left === null ? $question : ClaudeClientAi::askedOfParts($question, NotRead::sentence($left, 'en'));
         try {
-            $result = $this->spend($payer, 'ask', self::worst(self::material($brief, $memory, $sent, $question), ClaudeClientAi::MAX_OUTPUT['ask']),
-                fn () => $this->ai->ask($name, $brief, $memory, $sent, $question, $language, $scope));
+            $result = $this->spend($payer, 'ask', self::worst(self::material($brief, $memory, $sent, $asked), ClaudeClientAi::MAX_OUTPUT['ask']),
+                fn () => $this->ai->ask($name, $brief, $memory, $sent, $asked, $language, $scope));
         } catch (ApiError $e) {
             throw $e;
         } catch (AiResting) {
@@ -1168,7 +1204,7 @@ final class ClientWorkspace
 
         $answer = NumberChecks::on() ? $this->withDoubts($result['answer'], $result['parts'] ?? [], $brief, $memory, $passages, $question, $language) : $result['answer'];
 
-        return ['answer' => $answer, 'citations' => array_values($citations)];
+        return ['answer' => $answer, 'citations' => array_values($citations), ...($left !== null ? ['not_read' => $left] : [])];
     }
 
     /**
