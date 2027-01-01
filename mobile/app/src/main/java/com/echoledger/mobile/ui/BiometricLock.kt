@@ -36,7 +36,10 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -96,6 +99,25 @@ val LocalUnlockPrompter = staticCompositionLocalOf<UnlockPrompter?> { null }
 fun rememberUnlockPrompter(): UnlockPrompter? {
     val activity = LocalContext.current.findFragmentActivity() ?: return null
     return remember(activity) { UnlockPrompter { onResult -> promptUnlock(activity, onResult = onResult) } }
+}
+
+/**
+ * Lets a change of App lock happen after one unlock by [prompter], and not at all when that is refused or cancelled: the lock
+ * goes on only for somebody who can open it again, and off only for somebody who may open it. One prompt at a time. A phone
+ * without a screen lock has nothing to ask for, and the change happens at once ([promptUnlock]).
+ */
+@Composable
+fun rememberUnlockFirst(prompter: UnlockPrompter?): (change: () -> Unit) -> Unit {
+    var prompting by remember { mutableStateOf(false) }
+    return { change ->
+        if (prompter != null && !prompting) {
+            prompting = true
+            prompter.prompt { ok ->
+                prompting = false
+                if (ok) change()
+            }
+        }
+    }
 }
 
 /**

@@ -170,7 +170,7 @@ class SettingsScreenTest : AppTest() {
     }
 
     @Test
-    fun `switching app lock on takes one successful unlock and switching it off does not`() {
+    fun `switching app lock on or off takes one successful unlock each`() {
         val prompter = FakePrompter(result = true)
         launch(open = privacyGroup, prompter = prompter)
         appLockSwitch().assertIsOff()
@@ -180,10 +180,87 @@ class SettingsScreenTest : AppTest() {
         appLockSwitch().assertIsOn()
         assertEquals(1, prompter.prompts)
 
+        prompter.result = false
+        appLockSwitch().performClick()
+        compose.waitForIdle()
+        assertEquals(2, prompter.prompts)
+        assertTrue("refused: it stays on", settings().appLockEnabled)
+        appLockSwitch().assertIsOn()
+
+        prompter.result = true
         appLockSwitch().performClick()
         pumpUntil("app lock saved off") { !settings().appLockEnabled }
         appLockSwitch().assertIsOff()
-        assertEquals("turning the lock off asks for nothing", 1, prompter.prompts)
+        assertEquals(3, prompter.prompts)
+    }
+
+    @Test
+    fun `with the real prompt a lock that is on waits for the user before it goes off`() {
+        lockIsOn()
+        launch(open = privacyGroup, biometricsAvailable = true)
+
+        appLockSwitch().performClick()
+        compose.waitForIdle()
+
+        assertTrue("nothing is saved before the user authenticates", settings().appLockEnabled)
+        appLockSwitch().assertIsOn()
+    }
+
+    @Test
+    fun `a second tap while the phone still asks opens no second question`() {
+        val asked = mutableListOf<(Boolean) -> Unit>()
+        launch(open = privacyGroup, prompter = { done -> asked += done })
+
+        repeat(2) { appLockSwitch().performClick() }
+        compose.waitForIdle()
+        assertEquals(1, asked.size)
+
+        compose.runOnIdle { asked.single()(false) }
+        appLockSwitch().performClick()
+        compose.waitForIdle()
+        assertEquals("the first one is answered", 2, asked.size)
+    }
+
+    @Test
+    fun `resetting the App lock page takes the unlock while the lock is on, and none while it is off`() {
+        val prompter = FakePrompter(result = false)
+        lockIsOn()
+        launch(open = privacyGroup, prompter = prompter)
+
+        compose.onNodeWithText("Reset to defaults").performClick()
+        compose.onNodeWithText("Reset").performClick()
+        compose.waitForIdle()
+        assertEquals(1, prompter.prompts)
+        assertTrue("refused: nothing is reset", settings().appLockEnabled)
+        assertNull("and nothing says so", vm.message.value)
+
+        prompter.result = true
+        compose.onNodeWithText("Reset to defaults").performClick()
+        compose.onNodeWithText("Reset").performClick()
+        pumpUntil("the lock to be off") { !settings().appLockEnabled }
+        assertEquals(2, prompter.prompts)
+        assertEquals("App lock reset", vm.message.value)
+
+        compose.onNodeWithText("Reset to defaults").performClick()
+        compose.onNodeWithText("Reset").performClick()
+        compose.waitForIdle()
+        assertEquals("the lock is off: nothing to ask for", 2, prompter.prompts)
+    }
+
+    @Test
+    fun `a phone that has no screen lock any more has nothing to ask for, and its lock is put back to off`() {
+        lockIsOn()
+        launch(open = privacyGroup, biometricsAvailable = false, screenLock = false)
+
+        compose.onNodeWithText("Reset to defaults").performClick()
+        compose.onNodeWithText("Reset").performClick()
+
+        pumpUntil("the lock to be off") { !settings().appLockEnabled }
+    }
+
+    private fun lockIsOn() {
+        runBlocking { app.graph.settings.update { it.copy(appLockEnabled = true) } }
+        pumpUntil("settings") { vm.settings.value.appLockEnabled }
     }
 
     @Test

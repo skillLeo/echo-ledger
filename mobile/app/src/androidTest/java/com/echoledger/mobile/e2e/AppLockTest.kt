@@ -147,6 +147,7 @@ class AppLockTest : E2eTest() {
     fun switchingTheLockOffRemovesTheCoverOnTheNextLaunch() {
         enableLockWithPin()
         Ui.switchNear(lockLabel).click()
+        enterPin()
         Ui.awaitCondition("the app lock to be switched off", Ui.NORMAL) { !AppState.settings().appLockEnabled }
         Ui.launchApp()
         Ui.awaitText("Library", Ui.NORMAL)

@@ -125,6 +125,7 @@ class PrivacyPagesParityTest : ScreenTest() {
         OneMinute,
         ScreenLockRemoved,
         ScreenLockBack,
+        OffRefused,
         TurnedOff,
         Reset,
         ResetDone
@@ -172,10 +173,22 @@ class PrivacyPagesParityTest : ScreenTest() {
                 comeBack()
             }
 
+            LockStep.OffRefused -> {
+                answer = false
+                toggle(*LOCK)
+                assertEquals("turning the lock off asks for an unlock too", 3, prompts)
+                press("Reset to defaults")
+                press("Reset")
+                assertEquals("and so does putting it back to off", 4, prompts)
+                assertTrue(s().appLockEnabled)
+                assertEquals("nothing else was reset", 60_000L, s().lockAfterMs)
+            }
+
             LockStep.TurnedOff -> {
+                answer = true
                 toggle(*LOCK)
                 pumpUntil("off") { !s().appLockEnabled }
-                assertEquals("turning the lock off asks for no unlock (as today)", 2, prompts)
+                assertEquals(5, prompts)
             }
 
             LockStep.Reset -> press("Reset to defaults")
@@ -183,6 +196,7 @@ class PrivacyPagesParityTest : ScreenTest() {
             LockStep.ResetDone -> {
                 press("Reset")
                 pumpUntil("reset") { s().lockAfterMs == AppSettings().lockAfterMs }
+                assertEquals("the lock is off: nothing to ask for", 5, prompts)
             }
         }
         compose.waitForIdle()
