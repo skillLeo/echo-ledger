@@ -79,6 +79,7 @@ use App\Services\Workspaces\Workspaces;
 use App\Stt\SttManager;
 use App\Support\Brand;
 use App\Support\EmailAddress;
+use App\Support\FailedJobs;
 use App\Support\IpNetwork;
 use App\Support\ReservedAddress;
 use App\Support\ServerNames;
@@ -114,6 +115,8 @@ use Illuminate\Queue\Events\JobExceptionOccurred;
 use Illuminate\Queue\Events\JobFailed;
 use Illuminate\Queue\Events\JobProcessing;
 use Illuminate\Queue\Events\Looping;
+use Illuminate\Queue\Failed\DatabaseUuidFailedJobProvider;
+use Illuminate\Queue\Failed\FailedJobProviderInterface;
 use Illuminate\Routing\Events\RouteMatched;
 use Illuminate\Routing\Middleware\ThrottleRequests;
 use Illuminate\Support\Facades\Blade;
@@ -141,6 +144,10 @@ class AppServiceProvider extends ServiceProvider
 
     public function register(): void
     {
+        // No error remembers what its functions were given (a title, a transcript): its trace goes into the log and `failed_jobs`.
+        ini_set('zend.exception_ignore_args', '1');
+        $this->app->extend('queue.failer', static fn (FailedJobProviderInterface $failer): FailedJobProviderInterface => $failer instanceof DatabaseUuidFailedJobProvider
+            ? new FailedJobs(app('db'), (string) config('queue.failed.database'), (string) config('queue.failed.table')) : $failer);
         // Every route's `throttle` counts a request before it compares, so a burst gets 429 from the request past the limit on.
         $this->app->bind(ThrottleRequests::class, ThrottleCountFirst::class);
         // Since v1.9 (L0) the product's name has one place (config/echoledger.php `brand`): what reads `app.name` (Laravel
