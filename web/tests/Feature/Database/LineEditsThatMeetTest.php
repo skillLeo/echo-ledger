@@ -174,9 +174,10 @@ it('lets an Improve wait for a save that came first: the words are in the versio
         $waits = hasToWait($this->improves);
     });
     ($this->saves)('The price is 6,000.');
+    expect($happened())->toBe(1)->and($waits)->toBeTrue();
     ($this->improves)();
 
-    expect($happened())->toBe(1)->and($waits)->toBeTrue()->and(($this->says)())->toBe('The price is 6,000.')
+    expect(($this->says)())->toBe('The price is 6,000.')
         ->and(($this->read)()->kind)->toBe(TranscriptKind::Alternate)->and(($this->says)($this->better))->toBe('The price is four thousand.');
 })->skip(fn () => ! locksRows(), 'Only MariaDB and MySQL lock rows.');
 
@@ -213,9 +214,11 @@ it('lets an Improve wait for a press that came first: what it changed is in the 
         $waits = hasToWait($this->improves);
     });
     ($this->presses[$press])();
+    // Before the Improve comes again: its own locks are not the ones meant here.
+    expect($happened())->toBe(1)->and($waits)->toBeTrue();
     ($this->improves)();
 
-    expect($happened())->toBe(1)->and($waits)->toBeTrue()->and(($this->says)())->toBe($says)->and(($this->read)()->kind)->toBe(TranscriptKind::Alternate);
+    expect(($this->says)())->toBe($says)->and(($this->read)()->kind)->toBe(TranscriptKind::Alternate);
 })->with([
     'Accept' => ['Accept', 'The price is 5,000 now.'],
     'Dismiss' => ['Dismiss', 'The price is 4,000 now.'],
