@@ -88,6 +88,63 @@ describe("the words as heard", () => {
     expect(line(1)).toHaveAttribute("aria-current", "true");
   });
 
+  describe("a word the engine was not sure of keeps its mark beside every other one", () => {
+    const FIX = { id: 0, index: 0, from: "Omer", to: "Omar", reason: "name", status: "open" };
+    const text = () => line(0).querySelector(".el-segment__text")!;
+    /** The line's words, letter for letter, without the "Listen again" that follows them. */
+    const said = () => text().textContent!.replace(/Listen again$/, "");
+    const unsure = () => [...text().querySelectorAll(".el-word--unsure")].map((w) => w.textContent);
+    const found = () => [...text().querySelectorAll("mark.el-find")].map((w) => w.textContent);
+    const find = (query: string) => {
+      if (!screen.queryByRole("searchbox", { name: "Find in this transcript" })) fireEvent.keyDown(document.body, { key: "f", metaKey: true });
+      fireEvent.change(screen.getByRole("searchbox", { name: "Find in this transcript" }), { target: { value: query } });
+    };
+    const SAID = "Send the proforma to Omer today";
+
+    it("an open suggested fix in its line, and a press on the word still plays from it", async () => {
+      await open(makeTranscript({ id: "tr-1", segments: SEGMENTS, suggestions: [FIX] }));
+      expect(said()).toBe(SAID);
+      expect(unsure()).toEqual(["proforma"]);
+      expect(within(line(0)).getByRole("button", { name: "Suggested fix: Omer to Omar" })).toBeInTheDocument();
+      fireEvent.click(within(line(0)).getByRole("button", { name: "proforma, not sure of this word, play it" }));
+      expect(document.querySelector("audio")!.currentTime).toBeCloseTo(0.6);
+      // Found words beside both.
+      find("today");
+      expect([unsure(), found()]).toEqual([["proforma"], ["today"]]);
+      expect(within(line(0)).getByRole("button", { name: "Suggested fix: Omer to Omar" })).toBeInTheDocument();
+      expect(said()).toBe(SAID);
+      // A search that ends inside the word: two pieces, and neither is the whole word's button.
+      find("the pro");
+      expect([unsure(), found()]).toEqual([["pro", "forma"], ["the pro"]]);
+      expect(said()).toBe(SAID);
+      expect(within(line(0)).queryByRole("button", { name: /not sure of this word/ })).toBeNull();
+    });
+
+    it("a fix over the word itself, and a search that ends inside it: every piece has all its marks, no button stands in another", async () => {
+      await open(makeTranscript({ id: "tr-1", segments: SEGMENTS, suggestions: [{ ...FIX, from: "the proforma", to: "the pro forma" }] }));
+      const fix = within(line(0)).getByRole("button", { name: "Suggested fix: the proforma to the pro forma" });
+      expect([...fix.querySelectorAll(".el-word--unsure")].map((w) => w.textContent)).toEqual(["proforma"]);
+      expect(text().querySelector("button button")).toBeNull();
+      find("send the pro");
+      expect(found()).toEqual(["Send ", "the pro"]);
+      expect(unsure()).toEqual(["pro", "forma"]);
+      expect(said()).toBe(SAID);
+      fireEvent.click(within(line(0)).getByRole("button", { name: "Suggested fix: the proforma to the pro forma" }));
+      expect(screen.getByRole("button", { name: "Accept" })).toBeInTheDocument();
+    });
+
+    it("a view's line is found as it is read, without its brackets", async () => {
+      respond("transcript_views", { status: "ready", available: ["roman"], roman: ["Omer ko [?proforma] aaj bhejo", null], english: null, model: null, made_at: null, error: null });
+      await open(makeTranscript({ id: "tr-1", segments: SEGMENTS, views: { available: ["roman"], status: "ready" } }));
+      fireEvent.click(screen.getByRole("radio", { name: "Roman Urdu" }));
+      await act(flushAsync);
+      find("ko proforma");
+      expect(found()).toEqual(["ko proforma"]);
+      expect(unsure()).toEqual(["proforma"]);
+      expect(text()).toHaveTextContent("Omer ko proforma aaj bhejo");
+    });
+  });
+
   it("DT-REC-112: a second transcription's words follow the line, never the engine's name", async () => {
     await open(makeTranscript({ id: "tr-1", segments: SEGMENTS }));
     expect(line(1)).toHaveTextContent(`${SECOND_HEARD} We will pay fourteen percent`);

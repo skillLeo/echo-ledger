@@ -13,7 +13,8 @@ import { StateBanner } from "../../components/StateBanner";
 import { beginRecordingDrag, dragJustEnded, dragLabel } from "../../lib/dragMove";
 import { SharedWithMe, sentLine } from "./SharedWithMe";
 import { MoveRecordingsDialog, moveRecordings, movedText } from "./ProjectDialogs";
-import { playerLength, activeIndex, activeWord, continuesTurn, findMatches, hasUncertainWords, KEY_SECONDS, markParts, newTerms, playerKey, skipTarget, snippetParts, speakerLabels, speakerName, suggestionSpan, uncertainWord } from "../../lib/player";
+import { playerLength, activeIndex, activeWord, continuesTurn, findMatches, hasUncertainWords, KEY_SECONDS, newTerms, playerKey, skipTarget, snippetParts, speakerLabels, speakerName, uncertainWord } from "../../lib/player";
+import { fixPlaces, heardLine, piecesOf, viewLine, type Place } from "../../lib/lineMarks";
 import { ExportMenu, FindBar, HistoryPanel, LearnOfferBar, PlayerControls, PlayerDock, ReplaceBar, SpeakersPanel, SuggestionPop, VocabularyHint, Waveform } from "./TranscriptTools";
 import { ShareDialog } from "./ShareDialog";
 import { copiedTranscript, DEFAULT_UNSURE, formatDuration, formatWhen, timestamp, whenPart, whenParts, type UnsureMarkers } from "../../lib/format";
@@ -832,7 +833,7 @@ export function LibraryView({ notify, focus = null, onFocusHandled, openRequest 
   };
 
   // Find: the lines as shown (a view's words when one is on), every match, and the one in focus.
-  const shownLines = useMemo(() => (transcript ? transcript.segments.map((s, i) => viewText(i) ?? s.text) : []),
+  const shownLines = useMemo(() => (transcript ? transcript.segments.map((s, i) => { const view = viewText(i); return view === null ? s.text : viewLine(view).text; }) : []),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [transcript, showAs, views]);
   const matches = useMemo(() => (findOpen ? findMatches(shownLines, findQuery) : []), [findOpen, shownLines, findQuery]);
@@ -1247,32 +1248,25 @@ export function LibraryView({ notify, focus = null, onFocusHandled, openRequest 
   const lineContent = (i: number): ReactNode => {
     const s = transcript!.segments[i];
     const inView = viewText(i);
-    const lineMatches = matches.map((m, index) => ({ ...m, index })).filter((m) => m.seg === i);
-    if (lineMatches.length > 0) {
-      return markParts(shownLines[i], lineMatches).map((p, k) => (p.match === null ? <span key={k}>{p.text}</span> : (
-        <mark key={k} className={`find-hit ${p.match === currentMatch ? "current" : ""}`}>{p.text}</mark>
+    const found: Place<number>[] = matches.flatMap((m, index) => (m.seg === i ? [{ from: m.start, to: m.start + m.length, mark: index }] : []));
+    // Suggested fixes are decided by whoever may change the transcript, never on a recording a teammate sent, nor in a view.
+    const fixes = readOnly || inView !== null ? [] : fixPlaces(s.text, openSuggestions.filter((f) => f.index === i));
+    // Every mark that stands in the line shows, also over another one: fixes, found words, words the engine was not sure of.
+    if (found.length > 0 || fixes.length > 0) {
+      const line = inView !== null ? viewLine(inView) : heardLine(s.text, s.words);
+      const words = (from: number, to: number) => piecesOf(line.text, from, to, line.unsure).map((p) => (p.mark === undefined ? p.text : (
+        <span key={p.from} className="word uncertain" title={UNSURE_WORD}
+          onClick={p.mark && playbackUrl ? (e) => { e.stopPropagation(); seek(p.mark!.start_ms); } : undefined}>{p.text}</span>
+      )));
+      const search = (from: number, to: number) => piecesOf(line.text, from, to, found).map((p) => (p.mark === undefined ? <span key={p.from}>{words(p.from, p.to)}</span> : (
+        <mark key={p.from} className={`find-hit ${p.mark === currentMatch ? "current" : ""}`}>{words(p.from, p.to)}</mark>
+      )));
+      return piecesOf(line.text, 0, line.text.length, fixes).map((p) => (p.mark === undefined ? <span key={p.from}>{search(p.from, p.to)}</span> : (
+        <span key={p.from} className="suggest-mark" title={`Suggested: ${p.mark.to}${p.mark.reason ? ` (${p.mark.reason})` : ""}`} aria-expanded={openSuggestion === p.mark.id}
+          onClick={(e) => { e.stopPropagation(); setOpenSuggestion(openSuggestion === p.mark!.id ? null : p.mark!.id); }}>{search(p.from, p.to)}</span>
       )));
     }
     if (inView !== null) return withUnsureMarks(inView);
-    // Suggested fixes are decided by whoever may change the transcript, never on a recording a teammate sent.
-    const fixes = (readOnly ? [] : openSuggestions).filter((f) => f.index === i).map((f) => ({ f, span: suggestionSpan(s.text, f.from) })).filter((x) => x.span)
-      .sort((a, b) => a.span![0] - b.span![0]);
-    if (fixes.length > 0) {
-      const out: ReactNode[] = [];
-      let pos = 0;
-      for (const { f, span } of fixes) {
-        const [from, to] = span!;
-        if (from < pos) continue;
-        out.push(s.text.slice(pos, from));
-        out.push(
-          <span key={f.id} className="suggest-mark" title={`Suggested: ${f.to}${f.reason ? ` (${f.reason})` : ""}`} aria-expanded={openSuggestion === f.id}
-            onClick={(e) => { e.stopPropagation(); setOpenSuggestion(openSuggestion === f.id ? null : f.id); }}>{s.text.slice(from, to)}</span>,
-        );
-        pos = to;
-      }
-      out.push(s.text.slice(pos));
-      return out;
-    }
     // Words the engine was not sure of are underlined (a click plays from that word); the text stays as heard.
     if (s.words && s.words.length > 0 && (i === activeSegment || hasUncertainWords(s))) {
       return s.words.map((w, wi) => {

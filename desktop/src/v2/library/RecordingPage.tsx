@@ -19,7 +19,8 @@ import { LineScreens, ScreensStrip, ScreenViewerV2 } from "./screens";
 import { checksOf, checkText } from "../../lib/checkMarks";
 import { itemState } from "../../lib/library";
 import { copiedTranscript, DEFAULT_UNSURE, fileSize, formatDuration, formatWhen, providerName, recordingSourceLabel, SOURCE_APP_LABELS, sourceAppLabel, timestamp, type UnsureMarkers } from "../../lib/format";
-import { playerHint, activeIndex, activeWord, waveformBars, findMatches, KEY_SECONDS, markParts, newTerms, playerKey, playerLength, skipTarget, speakerLabels, speakerName, suggestionSpan, hasUncertainWords, uncertainWord, type PlayerKey } from "../../lib/player";
+import { playerHint, activeIndex, activeWord, waveformBars, findMatches, KEY_SECONDS, newTerms, playerKey, playerLength, skipTarget, speakerLabels, speakerName, hasUncertainWords, uncertainWord, type PlayerKey } from "../../lib/player";
+import { fixPlaces, heardLine, piecesOf, viewLine, type Place } from "../../lib/lineMarks";
 import { peopleNames } from "../../lib/placeNames";
 import { CallNotesV2, ConvertingLine, FindBar, HistoryDialog, LineEditor, notSavedText, ReplaceDialog, SpeakersDialog, WaitingWords } from "./TranscriptToolsV2";
 import { giveUpLine, hasNewerText, keepLine, lineOutdated, lineRefused, lineSaved, onLineSaved, sayWordsWait, sendingLine, settleLines, useUnsavedLines, type UnsavedLine } from "./unsavedLines";
@@ -416,7 +417,8 @@ export function RecordingPage({ item, startAt = null, onBack, onMessage, menu, o
     : []),
   // eslint-disable-next-line react-hooks/exhaustive-deps
   [transcript, names, showAs, views]);
-  const matches = useMemo(() => (findOpen ? findMatches(segments.map((s) => s.text), findQuery) : []),
+  // In a view's line the words as they are read, without the brackets of an unsure one.
+  const matches = useMemo(() => (findOpen ? findMatches(segments.map((s, i) => (viewText(i) !== null ? viewLine(s.text).text : s.text)), findQuery) : []),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [findOpen, findQuery, transcript, showAs, views]);
   const findCurrent = matches.length ? Math.min(findAt, matches.length - 1) : -1;
@@ -584,47 +586,59 @@ export function RecordingPage({ item, startAt = null, onBack, onMessage, menu, o
   };
   const canPlay = detail.state === "ready" && !!detail.value.url;
   /**
-   * A line as heard: its suggested fixes marked, else its unsure words underlined (a press plays from the word), and on
+   * A line with open fixes or found words in it: these, its unsure words and what to check all show, also where they stand
+   * over each other. Inside a fix an unsure word is no button of its own (the fix is one).
+   */
+  const marked = (i: number, found: readonly Place<number>[], fixes: readonly Place<TranscriptSuggestion>[]): ReactNode => {
+    const raw = tDetail?.segments[i];
+    const view = viewText(i);
+    const line = view !== null ? viewLine(view, checks(i))
+      : heardLine(segments[i].text, raw?.words && wordsMatch(raw.words, raw.text) ? raw.words : null);
+    const words = (from: number, to: number, inFix: boolean) => piecesOf(line.text, from, to, line.unsure).map((p) => {
+      const said = doubted(p.text, p.from, line.checks);
+      if (p.mark === undefined) return <Fragment key={p.from}>{said}</Fragment>;
+      // A found word can end inside it: then it is two pieces, and a press belongs to the whole word.
+      const whole = p.mark && p.text === p.mark.text;
+      return whole && !inFix ? unsureButton(p.mark!, p.from) : <span key={p.from} className="el-word el-word--unsure" title={unsureWord()}>{said}</span>;
+    });
+    const search = (from: number, to: number, inFix: boolean) => piecesOf(line.text, from, to, found).map((p) => (p.mark === undefined
+      ? <Fragment key={p.from}>{words(p.from, p.to, inFix)}</Fragment>
+      : <mark key={p.from} className={p.mark === findCurrent ? "el-find el-find--current" : "el-find"}>{words(p.from, p.to, inFix)}</mark>));
+    return piecesOf(line.text, 0, line.text.length, fixes).map((p) => {
+      if (p.mark === undefined) return <Fragment key={p.from}>{search(p.from, p.to, false)}</Fragment>;
+      const f = p.mark;
+      return (
+        <button key={p.from} type="button" className="el-suggest" aria-expanded={openFix === f.id}
+          title={f.reason ? t("Suggested: :to (:reason)", { to: f.to, reason: f.reason }) : t("Suggested: :to", { to: f.to })}
+          aria-label={t("Suggested fix: :from to :to", { from: p.text, to: f.to })} onClick={(e) => { e.stopPropagation(); setOpenFix(openFix === f.id ? null : f.id); }}>
+          {search(p.from, p.to, true)}
+        </button>
+      );
+    });
+  };
+  /** An unsure word as heard: a press plays from it. Out of the Tab order (a long transcript would be hundreds of stops): the line's time plays it from the keys. */
+  const unsureButton = (w: { text: string; start_ms: number }, key: number, on = false) => (
+    <button key={key} type="button" tabIndex={-1} className={on ? "el-word el-word--unsure el-word--on" : "el-word el-word--unsure"} title={unsureWord()}
+      aria-label={canPlay ? t(":word, not sure of this word, play it", { word: w.text }) : t(":word, not sure of this word", { word: w.text })}
+      disabled={!canPlay} onClick={(e) => { e.stopPropagation(); playWord(w.start_ms); }}>{w.text}</button>
+  );
+  /**
+   * A line as heard, with no fix and no found word in it: its unsure words underlined (a press plays from the word), and on
    * the line being played the word heard now (`on`, -1 for none). Words are drawn only when they join back into the
    * line's text (an edited line keeps its words as written).
    */
   const heardText = (i: number, on = -1): ReactNode | undefined => {
     const raw = tDetail?.segments[i];
     if (!raw) return undefined;
-    const fixes = fixesShown.filter((f) => f.index === i).map((f) => ({ f, span: suggestionSpan(raw.text, f.from) }))
-      .filter((x): x is { f: TranscriptSuggestion; span: [number, number] } => !!x.span).sort((a, b) => a.span[0] - b.span[0]);
-    if (fixes.length) {
-      const out: ReactNode[] = [];
-      let pos = 0;
-      for (const { f, span: [from, to] } of fixes) {
-        if (from < pos) continue;
-        out.push(raw.text.slice(pos, from));
-        out.push(
-          <button key={f.id} type="button" className="el-suggest" aria-expanded={openFix === f.id}
-            title={f.reason ? t("Suggested: :to (:reason)", { to: f.to, reason: f.reason }) : t("Suggested: :to", { to: f.to })}
-            aria-label={t("Suggested fix: :from to :to", { from: raw.text.slice(from, to), to: f.to })} onClick={(e) => { e.stopPropagation(); setOpenFix(openFix === f.id ? null : f.id); }}>
-            {raw.text.slice(from, to)}
-          </button>,
-        );
-        pos = to;
-      }
-      out.push(raw.text.slice(pos));
-      return out;
-    }
     if (!raw.words?.length || !wordsMatch(raw.words, raw.text)) return undefined;
     // The line being played shows its words one by one: the word being heard now is marked (classic's).
     if (on < 0 && !raw.words.some(uncertainWord)) return undefined;
     const words = raw.words;
     return words.map((w, wi) => {
-      const cls = ["el-word", uncertainWord(w) && "el-word--unsure", wi === on && "el-word--on"].filter(Boolean).join(" ");
       return (
         <span key={wi}>
-          {uncertainWord(w) ? (
-            // Out of the Tab order (a long transcript would be hundreds of stops): the line's time plays it from the keys.
-            <button type="button" tabIndex={-1} className={cls} title={unsureWord()}
-              aria-label={canPlay ? t(":word, not sure of this word, play it", { word: w.text }) : t(":word, not sure of this word", { word: w.text })}
-              disabled={!canPlay} onClick={(e) => { e.stopPropagation(); playWord(w.start_ms); }}>{w.text}</button>
-          ) : <span className={cls} data-on={wi === on || undefined}>{w.text}</span>}
+          {uncertainWord(w) ? unsureButton(w, wi, wi === on)
+            : <span className={wi === on ? "el-word el-word--on" : "el-word"} data-on={wi === on || undefined}>{w.text}</span>}
           {wi < words.length - 1 ? " " : ""}
         </span>
       );
@@ -661,15 +675,10 @@ export function RecordingPage({ item, startAt = null, onBack, onMessage, menu, o
     const words = typed?.text ?? rawText(i);
     if (editing) return <button type="button" className="el-line-edit" aria-label={t("Edit line :n: :text", { n: i + 1, text: words })} onClick={(e) => { e.stopPropagation(); setEditLine(i); }}>{words}</button>;
     if (typed) return words;
-    const inLine = matches.map((m, index) => ({ ...m, index })).filter((m) => m.seg === i);
-    if (!inLine.length) return viewText(i) !== null ? viewMarks(segments[i].text, checks(i)) : heardText(i, on);
-    let from = 0;
-    return markParts(segments[i].text, inLine).map((p, k) => {
-      const words = doubted(p.text, from, checks(i));
-      from += p.text.length;
-      return p.match === null ? <span key={k}>{words}</span>
-        : <mark key={k} className={p.match === findCurrent ? "el-find el-find--current" : "el-find"}>{words}</mark>;
-    });
+    const found = matches.flatMap((m, index) => (m.seg === i ? [{ from: m.start, to: m.start + m.length, mark: index }] : []));
+    const fixes = fixPlaces(rawText(i), fixesShown.filter((f) => f.index === i));
+    if (found.length || fixes.length) return marked(i, found, fixes);
+    return viewText(i) !== null ? viewMarks(segments[i].text, checks(i)) : heardText(i, on);
   };
   // The line being played is marked once playing has started, not on a page just opened.
   const active = transcript.state === "ready" && transcript.value && (playing || position > 0) ? activeIndex(transcript.value.segments, position * 1000) : -1;

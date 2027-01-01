@@ -3,9 +3,10 @@
 //! repeated wrong PINs make the next try wait.
 //!
 //! Whether the lock is on, and the PIN's hash, stand in the system's key store beside the sign-in ([`AppLock`],
-//! `net::secrets`): a file in the app's folder can be deleted or changed by anybody at an open computer. Whoever deletes or
-//! changes them there is signed out with it. They are read at the start; what is changed outside while EchoLedger runs
-//! does not count ([`Lock::known`]). settings.json says the same again, for what reads the settings.
+//! `net::secrets`): a file in the app's folder can be deleted or changed by anybody at an open computer. While the lock is
+//! on, the sign-in stands in one piece with it, where versions before 2.4.1 do not look: whoever deletes or changes the lock,
+//! or starts one of those, is signed out. Both are read at the start; what is changed outside while EchoLedger runs does not
+//! count ([`Lock::known`]). settings.json says the same again, for what reads the settings.
 
 pub mod os;
 

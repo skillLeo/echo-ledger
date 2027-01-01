@@ -4,7 +4,7 @@
 
 use std::sync::Mutex;
 
-use super::secrets::{self, Item, Items, SystemItems};
+use super::secrets::{self, Item, SystemItems};
 use crate::lock::AppLock;
 use crate::sign_outs::Ending;
 
@@ -26,7 +26,7 @@ pub(crate) const SERVICE: &str = "com.echoledger.desktop";
 pub(crate) const USER: &str = "device-token";
 /// The sign-ins whose server is still to be told that they ended (`sign_outs`).
 pub(crate) const SIGN_OUTS: &str = "sign-outs";
-/// The app lock (`secrets::read_lock`).
+/// The app lock, and the token with it while the lock is on (`secrets::read_lock`).
 pub(crate) const APP_LOCK: &str = "app-lock";
 
 /// The token's own item (Windows): `service` is the app identifier's (`secrets::Names::of`).
@@ -44,7 +44,7 @@ impl TokenStore for KeyringStore {
     }
 
     fn forget(&self) -> Result<(), String> {
-        SystemItems.delete(self.item(USER))
+        secrets::forget_token(&SystemItems, self.item(USER), self.item(APP_LOCK))
     }
 
     fn sign_out(&self, ending: Option<Ending>) -> Result<(), String> {
@@ -57,11 +57,11 @@ impl TokenStore for KeyringStore {
     }
 
     fn app_lock(&self) -> Result<Option<AppLock>, String> {
-        secrets::read_lock(&SystemItems, self.item(USER), self.item(APP_LOCK))
+        secrets::read_lock(&SystemItems, self.item(APP_LOCK))
     }
 
     fn set_app_lock(&self, lock: Option<AppLock>) -> Result<(), String> {
-        secrets::write_lock(&SystemItems, self.item(USER), self.item(APP_LOCK), lock.as_ref())
+        secrets::write_lock(&SystemItems, self.item(USER), self.item(APP_LOCK), lock)
     }
 }
 
