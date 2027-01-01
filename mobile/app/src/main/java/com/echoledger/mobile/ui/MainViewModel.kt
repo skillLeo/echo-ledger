@@ -196,26 +196,16 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun moveView(id: String, delta: Int) = graph.views.move(id, delta)
 
     /**
-     * Signed out, or somebody else signs in over the person who is here: the library, My views, the projects and the lists of
-     * that person go, and what a network call still on its way brings back for them is dropped ([sameAccount]); so do the
-     * notices about their recordings, what the phone kept of their storage, their minutes and a prep that waited for a call,
-     * and the words they typed that were not saved. The settings' part is
-     * [com.echoledger.mobile.data.SettingsStore.clearPairing]. On the main thread, as every write of the projects and the
-     * lists is, so a check and its write never have a sign-out between them.
+     * Signed out, or somebody else signs in over the person who is here: the projects and the lists of that person go, and what
+     * a network call still on its way brings back for them is dropped ([sameAccount]); so does all the phone kept for them
+     * beside the settings ([com.echoledger.mobile.account.LastPerson.forget]). On the main thread, as every write of the
+     * projects and the lists is, so a check and its write never have a sign-out between them.
      */
     private suspend fun forgetAccount() = withContext(Dispatchers.Main.immediate) {
         newAccount()
         firstDaySync.reset()
         _syncedAccount.value = null
-        graph.library.clear()
-        graph.views.clear()
-        val app = getApplication<Application>()
-        com.echoledger.mobile.calls.CallShotsStore.clearAccount(app)
-        com.echoledger.mobile.notify.Notifications.forgetAccount(app)
-        com.echoledger.mobile.net.StorageWatch.forget(app)
-        com.echoledger.mobile.assist.AssistHub.disarm()
-        com.echoledger.mobile.assist.EveryCall.Budget.of(app).forget()
-        graph.unsavedLines.forget()
+        com.echoledger.mobile.account.LastPerson.forget(getApplication())
     }
 
     /** Another account from now on (a sign-out, or a sign-in's start): its projects and lists go. Main thread only. */

@@ -89,6 +89,8 @@ class EchoLedgerApp : Application() {
                         Notifications.followSwitches(this@EchoLedgerApp, read)
                     }
                 }
+                // A sign-out that was cut off when the app closed in the middle of it.
+                runCatching { com.echoledger.mobile.account.LastPerson.finish(this@EchoLedgerApp) }
                 // A sign-in that is over here and that its server could not be told of yet.
                 runCatching { com.echoledger.mobile.net.SignOutWorker.ifNeeded(this@EchoLedgerApp) }
             }

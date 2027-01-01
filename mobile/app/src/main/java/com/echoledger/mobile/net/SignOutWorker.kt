@@ -12,6 +12,7 @@ import androidx.work.WorkManager
 import androidx.work.WorkQuery
 import androidx.work.WorkerParameters
 import com.echoledger.mobile.EchoLedgerApp
+import com.echoledger.mobile.assist.AssistHub
 import com.echoledger.mobile.calls.AddScreenshotsWorker
 import com.echoledger.mobile.data.EndedSignIn
 import com.echoledger.mobile.readonly.ReadOnlyEndWorker
@@ -52,10 +53,11 @@ class SignOutWorker(context: Context, params: WorkerParameters) : CoroutineWorke
     }
 
     /**
-     * Whether one of [GOES_UP] is at work. A run that began before the sign-out holds the key of then, and goes to its end with
-     * it; one that begins later has none.
+     * Whether one of [GOES_UP] is at work, or a Call Assistant session is still to be ended on its server. What began before
+     * the sign-out holds the key of then, and goes to its end with it; what begins later has none.
      */
     private suspend fun goesUp(): Boolean {
+        if (AssistHub.needsItsKey) return true
         val running = WorkQuery.Builder.fromTags(GOES_UP.map { it.java.name }).addStates(listOf(WorkInfo.State.RUNNING)).build()
         return WorkManager.getInstance(applicationContext).getWorkInfosFlow(running).first().isNotEmpty()
     }

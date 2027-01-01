@@ -7,6 +7,7 @@ import androidx.work.Data
 import androidx.work.ListenableWorker
 import androidx.work.testing.TestListenableWorkerBuilder
 import androidx.work.workDataOf
+import com.echoledger.mobile.account.LastPerson
 import com.echoledger.mobile.account.SecretClip
 import com.echoledger.mobile.account.SignOuts
 import com.echoledger.mobile.assist.AssistHub
@@ -14,6 +15,7 @@ import com.echoledger.mobile.assist.EveryCall
 import com.echoledger.mobile.calls.CallChoice
 import com.echoledger.mobile.calls.CallShot
 import com.echoledger.mobile.calls.CallShotsStore
+import com.echoledger.mobile.calls.Decisions
 import com.echoledger.mobile.calls.MissedItem
 import com.echoledger.mobile.calls.MissedNotice
 import com.echoledger.mobile.calls.MissedReason
@@ -37,10 +39,13 @@ import com.echoledger.mobile.testsupport.pumpUntil
 import com.echoledger.mobile.testsupport.signInLocally
 import com.echoledger.mobile.testsupport.signInUntilRead
 import com.echoledger.mobile.testsupport.storeRecording
+import com.echoledger.mobile.widget.WidgetStateStore
+import java.io.File
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.robolectric.Shadows.shadowOf
@@ -72,7 +77,7 @@ class LastPersonTest : AppTest() {
         if (DeviceReports(app).lastAt() != null) add("a device report")
         if (SecretClip.waiting) add("a secret on the clipboard")
         if (SignOuts.signOuts.value == signOuts) add("the codes on an open page")
-        if (CallShotsStore.wanted(app, "L1") != null) add("the pictures picked for a call")
+        if (CallShotsStore.wanted(app, "S1") != null) add("the pictures picked for a call")
         if (StorageWatch.known(app) != null) add("the storage")
         if (AssistHub.armedNow() != null) add("a prep that waits for a call")
         if (!EveryCall.Budget.of(app).mayStart("2027-01")) add("the month without minutes")
@@ -132,7 +137,8 @@ class LastPersonTest : AppTest() {
         DeviceReports(app).sent()
         SecretClip.copy(app, "Recovery codes", "aaaa-1111")
         signOuts = SignOuts.signOuts.value
-        CallShotsStore.want(app, "L1", 1, 60_000, listOf(CallShot(Uri.parse("file:///a.png"), 1, 1)))
+        // For a call that has gone up, and for one that still waits on this phone.
+        for (id in listOf("S1", "L1")) CallShotsStore.want(app, id, 1, 60_000, listOf(CallShot(Uri.parse("file:///a.png"), 1, 1)))
         StorageWatch.take(app, StorageInfoDto(usedBytes = 10, totalBytes = 10, level = "full"))
         AssistHub.arm("prep", 0, Long.MAX_VALUE)
         EveryCall.Budget.of(app).refused("budget_exhausted", "2027-01")
@@ -231,6 +237,52 @@ class LastPersonTest : AppTest() {
 
         assertEquals(everything, left())
         answer.open()
+    }
+
+    /** They go up with it once its person is back, and go with it when it is deleted. */
+    @Test
+    fun `the pictures picked for a recording that still waits here stay with it`() {
+        fun picked() = CallShotsStore.wanted(app, "L1")?.shots?.size
+        val out = vm.unpair()
+        pumpUntil("signed out") { out.isCompleted }
+        assertEquals("after the sign-out", 1, picked())
+
+        signsIn("other@example.test", typed = true)
+        answer.open()
+        assertEquals("with somebody else here", 1, picked())
+
+        runBlocking { Decisions.discardLater(app, "L1") }
+        assertEquals("its Undo is still there", 1, picked())
+        runBlocking { Decisions.finishDiscard(app, "L1") }
+        assertNull("deleted", picked())
+    }
+
+    /** Android closes the app right after the first of the two steps of a sign-out: its next start takes the second one. */
+    @Test
+    fun `a sign-out that was cut off in the middle ends at the app's next start`() {
+        runBlocking { WidgetStateStore.refresh(app) }
+        assertEquals("Call with Acme", WidgetStateStore.load(app).lastTitle)
+        runBlocking { app.graph.settings.clearPairing(tellServer = true) }
+        assertTrue("only the first step", left().containsAll(listOf("the Library", "notice: Transcript ready", "the storage")))
+
+        // Where there is nothing left to do, nothing happens.
+        repeat(2) {
+            runBlocking { LastPerson.finish(app) }
+            assertEquals(nothing, left())
+            assertEquals(ofThePhone, notices())
+            assertNull("the home screen", WidgetStateStore.load(app).lastTitle)
+        }
+        // The start reads the settings a moment after the app is up, off the main thread, and looks then.
+        val start = File("src/main/java/com/echoledger/mobile/EchoLedgerApp.kt").readText()
+            .substringAfter("val warm = Runnable {").substringBefore("main.postDelayed(warm, SETTINGS_WARM_MS)")
+        assertTrue(start, "graph.scope.launch(Dispatchers.IO)" in start && "LastPerson.finish(this@EchoLedgerApp)" in start)
+    }
+
+    @Test
+    fun `the app's start takes nothing from whoever is signed in`() {
+        runBlocking { LastPerson.finish(app) }
+
+        assertEquals(everything, left())
     }
 
     /** Calls one after the other are asked about in one notice: never the last person's with the next one's. */

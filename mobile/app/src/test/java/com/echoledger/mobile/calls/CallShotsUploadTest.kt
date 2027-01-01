@@ -178,18 +178,24 @@ class CallShotsUploadTest : AppTest() {
         assertTrue(!CallShotsStore.dismissed(app, session))
     }
 
-    /** Signed out: what was kept for the account's recordings goes; whether photo access was asked stays the phone's. */
+    /**
+     * Signed out: what was kept for the account's recordings goes, but for the pictures of one that still waits to go up;
+     * whether photo access was asked stays the phone's.
+     */
     @Test
     fun signingOutForgetsWhatWasKeptForTheAccount() {
+        val picked = listOf(CallShot(Uri.parse("file:///b.png"), start + 1_000, 1_000))
         CallShotsStore.markAsked(app)
         CallShotsStore.markAdded(app, session, listOf("file:///a.png"))
         CallShotsStore.dismiss(app, session)
-        CallShotsStore.want(app, "call-5", start, 60_000, listOf(CallShot(Uri.parse("file:///b.png"), start + 1_000, 1_000)))
-        CallShotsStore.clearAccount(app)
+        CallShotsStore.want(app, "call-5", start, 60_000, picked)
+        CallShotsStore.want(app, "call-6", start, 60_000, picked)
+        CallShotsStore.clearAccount(app, waiting = setOf("call-6"))
         assertTrue(CallShotsStore.asked(app))
         assertEquals(emptySet<String>(), CallShotsStore.added(app, session))
         assertTrue(!CallShotsStore.dismissed(app, session))
         assertNull(CallShotsStore.wanted(app, "call-5"))
+        assertEquals(picked, CallShotsStore.wanted(app, "call-6")?.shots)
     }
 
     /** After a sync: what was kept for recordings gone from the Library (the bin's included) and the phone goes. */

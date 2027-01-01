@@ -71,11 +71,15 @@ object CallShotsStore {
         edit.apply()
     }
 
-    /** Signed out: what was kept about the account's recordings goes (whether photo access was asked stays the phone's). */
-    fun clearAccount(context: Context) {
+    /**
+     * Signed out: what was kept about the account's recordings goes (whether photo access was asked stays the phone's), but for
+     * the pictures picked for a recording that still waits on this phone ([waiting]): they go up with it, once its person is
+     * back.
+     */
+    fun clearAccount(context: Context, waiting: Set<String>) {
         val stored = prefs(context)
         val edit = stored.edit()
-        stored.all.keys.filter { it != ASKED }.forEach { edit.remove(it) }
+        stored.all.keys.filter { it != ASKED && it.removePrefix("wanted:") !in waiting }.forEach { edit.remove(it) }
         edit.apply()
     }
 

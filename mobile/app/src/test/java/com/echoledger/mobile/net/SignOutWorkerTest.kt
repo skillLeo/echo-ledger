@@ -12,6 +12,7 @@ import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import androidx.work.testing.TestListenableWorkerBuilder
 import androidx.work.testing.WorkManagerTestInitHelper
+import com.echoledger.mobile.assist.AssistHub
 import com.echoledger.mobile.data.EndedSignIn
 import com.echoledger.mobile.notify.ActivityWorker
 import com.echoledger.mobile.testsupport.AppTest
@@ -22,12 +23,20 @@ import com.echoledger.mobile.testsupport.awaitJobOver
 import com.echoledger.mobile.testsupport.pairLocally
 import com.echoledger.mobile.testsupport.pumpUntil
 import com.echoledger.mobile.testsupport.storeRecording
+import com.echoledger.mobile.ui.MainViewModel
 import com.echoledger.mobile.util.AppClock
 import java.io.File
 import java.time.Instant
 import java.time.ZoneOffset
 import java.util.UUID
+import java.util.concurrent.CopyOnWriteArrayList
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import mockwebserver3.MockResponse
 import mockwebserver3.SocketEffect
@@ -423,6 +432,108 @@ class SignOutWorkerTest : AppTest() {
         gate.open()
         awaitJobOver(next.id)
         assertEquals(emptyList<String>(), kept())
+    }
+
+    // ---- Call Assistant in the middle of a call ------------------------------------------------------------------------
+
+    private val help = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val sessions = "/api/assist/sessions"
+
+    @After
+    fun noHelpRuns() {
+        AssistHub.reset()
+        help.cancel()
+    }
+
+    /** Signed in with a call being recorded; the server answers a start once [started] is open, and an end once [ended] is. */
+    private fun helpFor(started: FakeServer.Hold, ended: FakeServer.Hold): MainViewModel {
+        val live = "${server.baseUrl}$sessions/a1/live"
+        val session = """{"session":{"id":"a1","auto_saved":true,"mode":"fast","practice":false},"transport":"http","relay":null,
+            "http":{"live_url":"$live","ready":{"protocol":1,"session_id":"a1","mode":"fast","allowed_modes":["fast"],
+            "resumed":false,"practice":false}},"stt":null,"plan":{"modes":["fast"],"seconds_left":1200}}"""
+        server.on("POST", sessions) { FakeServer.json(201, session).also { started.await() } }
+        server.on("POST", "$sessions/a1/live", FakeServer.json(200, "{}"))
+        server.on("POST", "$sessions/a1/end") { FakeServer.json(200, "{}").also { ended.await() } }
+        server.on("POST", path, FakeServer.empty(204))
+        runBlocking { app.pairLocally(server, "1|eld_first") }
+        app.graph.invalidateApi()
+        AssistHub.recordingSession("rec-1")
+        return MainViewModel(app).clearedAfterTest()
+    }
+
+    private fun helpStarts() = help.async { AssistHub.start(app.graph.api()!!, emptyList(), help) }
+
+    private fun ends(): List<String?> = server.requestsTo("POST", "$sessions/a1/end").map { it.headers["Authorization"] }
+
+    /** With another key, or none, its server would say no and keep the session open. */
+    @Test
+    fun `a Call Assistant session ends at once with the key it began with, and only then the sign-in does`() {
+        val ended = server.hold()
+        val vm = helpFor(server.hold().also { it.open() }, ended)
+        val start = helpStarts()
+        pumpUntil("help on the call") { start.isCompleted && AssistHub.active.value != null }
+        // A meeting waits for its call as well. What could be offered in the very moment in which the session is over:
+        AssistHub.arm("prep-1", fromMs = 0, untilMs = Long.MAX_VALUE)
+        val offered = CopyOnWriteArrayList<String>()
+        help.launch(Dispatchers.Unconfined) { AssistHub.active.collect { if (it == null) offered += "${AssistHub.armedNow()}" } }
+
+        val out = vm.unpair()
+        pumpUntil("signed out") { out.isCompleted }
+        assertNull("it ends with its person", AssistHub.active.value)
+        assertEquals("the meeting is gone before it", listOf("null"), offered.toList())
+        assertEquals("the recording goes on", "rec-1", AssistHub.recordingSessionId.value)
+        pumpUntil("its end to be sent") { ends().isNotEmpty() }
+        runNow(waiting())
+        assertEquals("its end has no answer yet", emptyList<String?>(), told())
+
+        ended.open()
+        pumpUntil("the answer") { !AssistHub.needsItsKey }
+        assertEquals(listOf("Bearer 1|eld_first"), ends())
+        runNow(waiting())
+        assertEquals(listOf("Bearer 1|eld_first"), told())
+    }
+
+    @Test
+    fun `a start of Call Assistant that is on its way ends itself when its person leaves`() {
+        val started = server.hold()
+        val vm = helpFor(started, server.hold().also { it.open() })
+        val start = helpStarts()
+        pumpUntil("the server to be asked") { server.requestsTo("POST", sessions).isNotEmpty() }
+
+        val out = vm.unpair()
+        pumpUntil("signed out") { out.isCompleted }
+        runNow(waiting())
+        assertEquals("the start has no answer yet", emptyList<String?>(), told())
+
+        // Its card would show even if the session were there for a moment only.
+        val shown = CopyOnWriteArrayList<String>()
+        help.launch(Dispatchers.Unconfined) { AssistHub.active.collect { if (it != null) shown += "a session" } }
+        started.open()
+        pumpUntil("the start to end itself") { start.isCompleted && !AssistHub.needsItsKey }
+        assertEquals(AssistHub.Start.NoRecording, runBlocking { start.await() })
+        assertEquals("nobody sees it", emptyList<String>(), shown.toList())
+        assertEquals(listOf("Bearer 1|eld_first"), ends())
+        runNow(waiting())
+        assertEquals(listOf("Bearer 1|eld_first"), told())
+    }
+
+    /** The recording's captions had not opened it on the server yet: for nobody who has left anything is asked there. */
+    @Test
+    fun `a start that waits for its recording asks the server for nothing once its person has left`() {
+        val vm = helpFor(server.hold().also { it.open() }, server.hold().also { it.open() })
+        AssistHub.recordingSession(null)
+        AssistHub.recordingUnderWay(AssistHub.Recording("local-1", call = true))
+        val waits = CompletableDeferred<Unit>()
+        AssistHub.captions = AssistHub.Captions { AssistHub.ForStart.Running.also { waits.complete(Unit) } }
+        val start = helpStarts()
+        pumpUntil("the start to wait") { waits.isCompleted }
+
+        val out = vm.unpair()
+        pumpUntil("signed out") { out.isCompleted }
+        AssistHub.recordingSession("rec-1")
+        pumpUntil("the start to give up") { start.isCompleted }
+        assertEquals(AssistHub.Start.NoRecording, runBlocking { start.await() })
+        assertEquals(0, server.requestsTo("POST", sessions).size)
     }
 
     @Test
