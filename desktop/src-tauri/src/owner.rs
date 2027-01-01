@@ -169,6 +169,12 @@ pub fn may_upload(owner: Option<&Owner>, current: Option<&Owner>) -> bool {
     owner.is_none_or(|o| o.is_known() && current.is_some_and(|c| o.may_upload_as(c)))
 }
 
+/// Whether the sign-in `incoming` is surely the person who was here `before`: both accounts were read, and they are one.
+/// For what only that person may read on this computer.
+pub fn same_person(before: Option<&Owner>, incoming: &Owner) -> bool {
+    incoming.is_known() && before.is_some_and(|before| before.is_known() && before.may_upload_as(incoming))
+}
+
 /// Whether something the sign-in here asked for itself (its `owner` as known then; none = the account here) goes with
 /// `current` by the account alone: the same account, or any account of a server named alone. For what nobody signed in
 /// or out since (a live session's report, `net::uploader::finish_report`; the device report it sent); a queued item of
@@ -1125,6 +1131,17 @@ mod tests {
 
     fn report(id: &str) -> UsageReport {
         UsageReport { report_id: id.into(), use_case: "live_captions".into(), provider: "assemblyai".into(), streamed_ms: 60_000, channels: 2, ..UsageReport::default() }
+    }
+
+    #[test]
+    fn an_account_nobody_read_is_never_surely_the_same_person() {
+        let of = |server: &str, email: Option<&str>| Owner::new(server, email);
+        let (a, b, unread) = (of("https://ledger.example.test", Some("a@example.test")), of("https://ledger.example.test", Some("b@example.test")), of("https://ledger.example.test", None));
+        assert!(same_person(Some(&a), &a));
+        assert!(same_person(Some(&a), &of("https://ledger.example.test/", Some(" A@example.test "))), "written in another way");
+        for (before, incoming) in [(Some(&a), &b), (Some(&a), &unread), (Some(&unread), &a), (Some(&unread), &unread), (None, &a), (Some(&a), &of("https://other.example.test", Some("a@example.test")))] {
+            assert!(!same_person(before, incoming), "{before:?} {incoming:?}");
+        }
     }
 
     #[test]

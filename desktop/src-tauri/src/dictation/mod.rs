@@ -353,6 +353,15 @@ pub fn clear_history(app: &AppHandle) -> AppResult<()> {
     Ok(())
 }
 
+/// Another person signed in: what was dictated here before is not theirs to read. A dictation that still runs ends without
+/// a text, so nothing of it comes into the list after this.
+pub fn someone_else(app: &AppHandle) {
+    cancel(app);
+    if let Err(e) = rules::History::forget(&app.state::<crate::AppState>().data_dir.join("dictation_history.json")) {
+        eprintln!("[echoledger] the last person's dictated texts could not be deleted: {e}");
+    }
+}
+
 fn new_enigo() -> Result<Enigo, String> {
     // No repeated macOS permission prompts: we show our own one-time explanation instead.
     Enigo::new(&Settings { open_prompt_to_get_permissions: false, ..Default::default() }).map_err(|e| format!("{e:?}"))

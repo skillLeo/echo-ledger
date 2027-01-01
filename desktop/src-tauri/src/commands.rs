@@ -329,6 +329,7 @@ async fn adopt_registration(app: &AppHandle, api: &ApiClient, registered: crate:
         TokenBefore::now(&state)
     };
     let ends = crate::sign_outs::of(&state);
+    let same_person = crate::owner::same_person(state.owner().as_ref(), &incoming);
     // Its mark next, kept before the token is, naming the server the token is for: a crash before the queue is handed over
     // is finished at the next start as a sign-in whose account is not read yet, or its token is forgotten when it may be
     // another server's (`owner::cut_short`), so the queue before never goes with this token. A mark an earlier sign-in
@@ -401,6 +402,9 @@ async fn adopt_registration(app: &AppHandle, api: &ApiClient, registered: crate:
     stop_live_translate(app);
     // So does the second hearing of a call that runs: its ticket is the last sign-in's.
     crate::madad::sign_in_ends();
+    if !same_person {
+        crate::dictation::someone_else(app);
+    }
     // Another account may be signing in: the last one's recordings in windows of their own close.
     crate::recording_window::close_all(app);
     crate::madad::page_window::close(app);

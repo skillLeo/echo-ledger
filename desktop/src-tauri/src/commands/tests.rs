@@ -1368,3 +1368,23 @@ fn a_forgotten_pin_costs_the_sign_in_never_a_recording() {
     let update = &update[..update.find("\n}\n").unwrap()];
     assert!(update.find("switch_app_lock(&state, on)?;").unwrap() < update.find("state.update_settings(|s| patch.apply(s))?").unwrap());
 }
+
+#[test]
+fn another_person_who_signs_in_finds_no_dictated_text_of_the_last_one() {
+    let code = include_str!("../commands.rs");
+    let adopt = &code[code.find("async fn adopt_registration(").unwrap()..];
+    let adopt = &adopt[..adopt.find("\n}\n").unwrap()];
+    let at = |needle: &str| adopt.find(needle).unwrap_or_else(|| panic!("{needle}: {adopt}"));
+    // Who it was is read while account.json still names the last one; the list goes only once the new sign-in stands (one that
+    // fails changes nothing), and before anything of it shows.
+    let asked = at("let same_person = crate::owner::same_person(state.owner().as_ref(), &incoming);");
+    let gone = at("    if !same_person {\n        crate::dictation::someone_else(app);\n    }\n");
+    assert!(asked < at("crate::owner::hand_over(") && at("roll_back_keychain(&state, previous, settings_back, &signing_in);") < gone, "{adopt}");
+    assert!(gone < at("refresh_library_inner(app)") && gone < at("Ok(status(app))"), "{adopt}");
+    assert_eq!(code.matches("dictation::someone_else(").count(), 1, "a sign-out keeps the list: the same person may come back");
+    // A dictation that still runs ends without a text, before the list goes: it would write itself into the new one's.
+    let dictation = include_str!("../dictation/mod.rs");
+    let gone = &dictation[dictation.find("pub fn someone_else(").unwrap()..];
+    let gone = &gone[..gone.find("\n}\n").unwrap()];
+    assert!(gone.find("cancel(app);").unwrap() < gone.find("rules::History::forget(").unwrap(), "{gone}");
+}
