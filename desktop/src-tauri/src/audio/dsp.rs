@@ -1,5 +1,7 @@
 //! Small, allocation-light DSP helpers (pure; unit-tested in Phase 4).
 
+use super::timeline::frames_to_nanos;
+
 /// Converts f32 [-1, 1] to i16 with clipping.
 pub fn f32_to_i16(sample: f32) -> i16 {
     let clamped = sample.clamp(-1.0, 1.0);
@@ -164,32 +166,39 @@ pub fn in_rate(samples: &[f32], input_rate: u32, output_rate: u32) -> Vec<f32> {
 pub struct TimedResampler {
     fresh: Resampler,
     now: Resampler,
-    /// When the sound that was given so far ends.
-    until_ns: Option<u64>,
+    /// When the sound that goes on here began, and how many samples of it were given.
+    since: Option<(u64, u64)>,
 }
 
-/// So much between the end of a packet and the next one is a hole, for the recorder too (`timeline::ChannelTimeline`).
+/// A packet so far from where the sound stands doesn't go on from it, for the recorder neither (`timeline::ChannelTimeline`). Counted from
+/// the beginning and not from the packet before: a clock that trembles makes no holes.
 const HOLE_NS: u64 = 5_000_000;
 
 impl TimedResampler {
     pub fn new(input_rate: u32, output_rate: u32) -> Self {
         let fresh = Resampler::new(input_rate, output_rate);
-        Self { now: fresh.clone(), fresh, until_ns: None }
+        Self { now: fresh.clone(), fresh, since: None }
+    }
+
+    /// Where the sound stands that was given so far.
+    fn stands_ns(&self) -> Option<u64> {
+        self.since.map(|(began, given)| began + frames_to_nanos(given, self.fresh.input_rate.max(1)))
     }
 
     /// What there is of it by now: one piece, or two where the packet doesn't go on from the one before.
     pub fn packet(&mut self, samples: &[f32], ts_ns: u64) -> Vec<(u64, Vec<f32>)> {
-        let is_broken = self.until_ns.is_some_and(|until| until.abs_diff(ts_ns) > HOLE_NS);
+        let is_broken = self.stands_ns().is_some_and(|stands| stands.abs_diff(ts_ns) > HOLE_NS);
         let rest = if is_broken { self.end() } else { None };
         let begins = ts_ns.saturating_sub(self.now.behind_ns());
-        self.until_ns = Some(ts_ns + samples.len() as u64 * 1_000_000_000 / u64::from(self.fresh.input_rate.max(1)));
+        self.since.get_or_insert((ts_ns, 0)).1 += samples.len() as u64;
         let piece = self.now.process(samples);
         rest.into_iter().chain((!piece.is_empty()).then_some((begins, piece))).collect()
     }
 
     /// The rest of it: the sound ends here.
     pub fn end(&mut self) -> Option<(u64, Vec<f32>)> {
-        let begins = self.until_ns.take()?.saturating_sub(self.now.behind_ns());
+        let begins = self.stands_ns()?.saturating_sub(self.now.behind_ns());
+        self.since = None;
         let rest = std::mem::replace(&mut self.now, self.fresh.clone()).finish();
         (!rest.is_empty()).then_some((begins, rest))
     }

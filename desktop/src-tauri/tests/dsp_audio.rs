@@ -2,6 +2,7 @@
 //! resampler (ratios, block-size independence, drift, odd block sizes, non-finite input).
 
 use desktop_lib::audio::dsp::{self, Resampler, TimedResampler, in_rate};
+use desktop_lib::audio::timeline::Timeline;
 
 fn sine(rate: u32, freq: f32, amplitude: f32, frames: usize) -> Vec<f32> {
     (0..frames)
@@ -490,9 +491,15 @@ fn each_piece_has_the_time_of_its_own_first_sample_and_nothing_is_lost_at_the_en
 #[test]
 fn packets_that_come_a_little_early_or_late_go_on_and_missing_sound_is_a_hole_between_two_pieces() {
     let (a, b) = (sine(48_000, 440.0, 0.5, 4_800), sine(48_000, 1_000.0, 0.5, 4_800));
-    // A clock that trembles by 4 ms: one sound all the same.
-    let pieces = in_packets(&mut TimedResampler::new(48_000, 16_000), &a, 48_000, 480, |k| if k % 2 == 1 { 2_000_000 } else { -2_000_000 });
+    // A clock that trembles: 5.2 ms from packet to packet, and never more than 2.6 ms away from where the sound stands. One sound all the same.
+    let trembling = |k: usize| if k == 0 { 0 } else if k % 2 == 0 { 2_600_000 } else { -2_600_000 };
+    let pieces = in_packets(&mut TimedResampler::new(48_000, 16_000), &a, 48_000, 480, trembling);
     assert!(joined(&pieces) == in_rate(&a, 48_000, 16_000));
+    // One that runs 300 parts in a million fast stands 5 ms beside it after 17 s, as for the recorder: one new beginning, and no sample goes.
+    let long = sine(48_000, 440.0, 0.5, 48_000 * 20);
+    let pieces = in_packets(&mut TimedResampler::new(48_000, 16_000), &long, 48_000, 480, |k| k as i64 * 3_000);
+    assert!((320_000..=320_001).contains(&joined(&pieces).len()), "{}", joined(&pieces).len());
+    assert_eq!(pieces.len(), 2_000 + 2, "one new beginning, and the end");
     // 200 ms are missing: what was held back stands before the hole, at its own time, and neither sound rings into the other.
     let mut side = TimedResampler::new(48_000, 16_000);
     let mut pieces = side.packet(&a, T0);
@@ -502,4 +509,19 @@ fn packets_that_come_a_little_early_or_late_go_on_and_missing_sound_is_a_hole_be
     assert_eq!(pieces[1].0 + pieces[1].1.len() as u64 * 62_500, T0 + 100_000_000);
     assert_eq!(pieces[2].0, T0 + 300_000_000);
     assert!(joined(&pieces[..2]) == in_rate(&a, 48_000, 16_000) && joined(&pieces[2..]) == in_rate(&b, 48_000, 16_000));
+}
+
+#[test]
+fn a_clock_that_trembles_within_the_recorder_s_own_limit_makes_it_cut_and_pad_nothing() {
+    let sound = sine(48_000, 440.0, 0.5, 48_000 * 20);
+    for away_ns in [1_000_000, 2_600_000, 4_000_000, 4_800_000] {
+        let trembling = |k: usize| if k == 0 { 0 } else if k % 2 == 0 { away_ns } else { -away_ns };
+        let pieces = in_packets(&mut TimedResampler::new(48_000, 16_000), &sound, 48_000, 512, trembling);
+        let mut file = Timeline::new(16_000);
+        for (begins, samples) in &pieces {
+            let placed = file.place(T0, Some(*begins), samples.len());
+            assert_eq!((placed.pad, placed.skip), (0, 0), "{away_ns} ns beside its time");
+        }
+        assert_eq!(file.cursor(), 320_000);
+    }
 }
