@@ -6,8 +6,8 @@
     on. The steps keep their place once the last one is done, so nothing under them moves.
 --}}
 @php
-    $words = \App\Filament\Support\ImportingWords::all();
-    $sentence = ($upload['percent'] ?? 0) > 0 ? str_replace(':percent', (string) $upload['percent'], $words['chooseAgainAt']) : $words['chooseAgain'];
+    // By the translator, which keeps the number and its % together in a line from right to left.
+    $sentence = ($upload['percent'] ?? 0) > 0 ? __('Upload interrupted at :percent%. Choose the same file again and it goes on from there.', ['percent' => $upload['percent']]) : \App\Filament\Support\ImportingWords::all()['chooseAgain'];
 @endphp
 @unless (\Livewire\Livewire::isLivewireRequest())
     @include('filament.v2.on-the-way-script')
