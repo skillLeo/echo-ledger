@@ -46,6 +46,7 @@ use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Password;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\Sleep;
 use Illuminate\Support\Str;
 use Tests\Feature\Security\Support\ApiClient;
 use Tests\Feature\Security\Support\SecurityFixtures as Fx;
@@ -722,6 +723,35 @@ describe('a job in the queue\'s tables', function () {
 
         $this->travel(3)->days();
         expect(Cache::get('erased-accounts:jobs-that-waited'))->toBeNull();
+    });
+
+    it('that fails after an update cleared the cache goes all the same, and its id not one day later', function (string $store) {
+        config(['queue.default' => 'database', 'cache.default' => $store]);
+        $running = goneQueued(($this->notice)(), 'zainab@example.test');
+        goneErased($this->person);
+        $kept = Cache::get('erased-accounts:jobs-that-waited');
+        Cache::put('something-else', 'gone after the clear');
+
+        $this->travel(2)->days();
+        $this->artisan('cache:clear')->assertSuccessful();
+
+        expect($kept)->toHaveCount(1)->and(Cache::get('erased-accounts:jobs-that-waited'))->toBe($kept)->and(Cache::get('something-else'))->toBeNull();
+        goneFailed($running);
+        expect(Artisan::call('echoledger:erase-accounts'))->toBe(0)->and(goneRows('failed_jobs'))->toBe([]);
+        $this->travel(1)->days();
+        expect(Cache::get('erased-accounts:jobs-that-waited'))->toBeNull();
+    })->with(['the database cache (production)' => 'database', 'the array cache' => 'array']);
+
+    it('never holds up an update that clears the cache', function () {
+        Exceptions::fake();
+        Sleep::fake(syncWithCarbon: true);
+        Cache::put('erased-accounts:jobs-that-waited', ['of-somebody' => now()->addDay()->getTimestamp()], now()->addDay());
+        // Another process writes them at that moment, and does not come to an end.
+        Cache::lock('erased-accounts:jobs-that-waited:lock', 60)->get();
+
+        $this->artisan('cache:clear')->assertSuccessful();
+
+        Exceptions::assertReported(RuntimeException::class);
     });
 
     it('that waits is left alone where the queue is kept somewhere else', function () {

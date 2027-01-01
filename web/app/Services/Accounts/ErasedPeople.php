@@ -44,6 +44,9 @@ final class ErasedPeople
 
     private const WAITED_DAYS = 3;
 
+    /** @var array<string, int> those ids while `cache:clear` empties the cache (holdWaited) */
+    private static array $held = [];
+
     /** Everything of [$user], whose account goes now. */
     public function forget(User $user): void
     {
@@ -270,7 +273,8 @@ final class ErasedPeople
             if (! self::isTheirs($job->payload, $addresses, $student)) {
                 continue;
             }
-            self::quietly(fn () => self::waited((string) (json_decode($job->payload, true)['uuid'] ?? '')));
+            $id = (string) (json_decode($job->payload, true)['uuid'] ?? '');
+            self::quietly(fn () => self::waited([$id => now()->addDays(self::WAITED_DAYS)->getTimestamp()]));
             if (self::classOf($job->payload) !== DeletionScheduledMail::class) {
                 (clone $waiting)->where('id', $job->id)->delete();
             }
@@ -307,21 +311,30 @@ final class ErasedPeople
         $ids === [] || DB::table(self::failedTable())->whereIn('uuid', $ids)->delete();
     }
 
+    /** Before `cache:clear`, which every update runs (AppServiceProvider): the ids, for putBackWaited() to write them again. */
+    public static function holdWaited(): void
+    {
+        self::quietly(fn () => self::$held = (array) Cache::get(self::WAITED));
+    }
+
+    /** After `cache:clear`: the ids holdWaited() read, each still until its own day. */
+    public static function putBackWaited(): void
+    {
+        self::quietly(fn () => self::waited(self::$held));
+        self::$held = [];
+    }
+
     /**
-     * The ids kept under WAITED, without those whose days are over, and with [$new] from now on.
+     * The ids kept under WAITED, with [$more] and without those whose days are over.
      *
+     * @param  array<string, int>  $more  until when, by id
      * @return list<string>
      */
-    private static function waited(string $new = ''): array
+    private static function waited(array $more = []): array
     {
-        return Cache::lock(self::WAITED.':lock', 10)->block(3, function () use ($new): array {
+        return Cache::lock(self::WAITED.':lock', 10)->block(3, function () use ($more): array {
             $now = now()->getTimestamp();
-            /** @var array<string, int> $ids */
-            $ids = Cache::get(self::WAITED, []);
-            if ($new !== '') {
-                $ids[$new] = $now + self::WAITED_DAYS * 86400;
-            }
-            $ids = array_filter($ids, fn (int $until): bool => $until > $now);
+            $ids = array_filter([...(array) Cache::get(self::WAITED), ...$more], fn (int $until): bool => $until > $now);
             $ids === [] ? Cache::forget(self::WAITED) : Cache::put(self::WAITED, $ids, max($ids) - $now);
 
             return array_keys($ids);

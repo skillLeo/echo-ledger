@@ -27,6 +27,7 @@ use App\Models\User;
 use App\Models\WebhookEvent;
 use App\Services\Accounts\AccountSessions;
 use App\Services\Accounts\EmailChange;
+use App\Services\Accounts\ErasedPeople;
 use App\Services\Accounts\KnownBrowsers;
 use App\Services\Accounts\LeakedPasswordCheck;
 use App\Services\ActionBadge;
@@ -326,6 +327,9 @@ class AppServiceProvider extends ServiceProvider
         // the preflight do not say the scheduler or a worker stopped until its next beat (Uptime::holdBeats).
         Event::listen('cache:clearing', static fn () => Uptime::holdBeats());
         Event::listen('cache:cleared', static fn () => Uptime::putBackBeats());
+        // The ids of an erased account's last jobs too, for the days they still have (ErasedPeople::holdWaited).
+        Event::listen('cache:clearing', static fn () => ErasedPeople::holdWaited());
+        Event::listen('cache:cleared', static fn () => ErasedPeople::putBackWaited());
         // Since QA-H10: a queued job that failed for good is told off the server too (ErrorAlerts), one time: the error of each
         // of its tries is the job's own, so it is no second problem.
         Event::listen(JobFailed::class, fn (JobFailed $event) => ErrorAlerts::failedJob($event->job->resolveName(), $event->exception));
