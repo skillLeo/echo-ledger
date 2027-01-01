@@ -900,13 +900,14 @@ async fn flush_turns(app: &AppHandle, force: bool) {
 
 /// The turns of a session that was taken out, sent once more (best effort).
 async fn send_last_turns(app: &AppHandle, taken: &Taken) {
-    if taken.rows.is_empty() {
-        return;
-    }
     if let Ok(api) = app.state::<crate::AppState>().api() {
-        for rows in taken.rows.chunks(card::BATCH_SIZE) {
-            let _ = api.assist_turns(&taken.id, rows).await;
-        }
+        send_turns_of(&api, taken).await;
+    }
+}
+
+async fn send_turns_of(api: &crate::net::api::ApiClient, taken: &Taken) {
+    for rows in taken.rows.chunks(card::BATCH_SIZE) {
+        let _ = api.assist_turns(&taken.id, rows).await;
     }
 }
 
@@ -957,6 +958,9 @@ async fn start_as(app: &AppHandle, prep_id: Option<String>, mode: Option<String>
     // session yet and be refused by the server as `session_active`, its card offering to end its own session.
     let Some(starting) = STARTS.begin() else { return Err(still_starting()) };
     let state = app.state::<crate::AppState>();
+    // A sign-out, or somebody else's sign-in, ends it ([`sign_in_ends`]).
+    let sign_in = state.sign_in_number();
+    let signed_out = || state.sign_in_number() != sign_in;
     // Practice these again (V23-23): its chosen questions only (with the start, as where it starts).
     let chosen = from.questions.clone().filter(|_| practice).map(practice_questions).filter(|q| !q.is_empty());
     let running = state.capture.info().map(|i| i.client_ref);
@@ -990,6 +994,10 @@ async fn start_as(app: &AppHandle, prep_id: Option<String>, mode: Option<String>
         Some(id) => Some(api.assist_prep(checked(id)?).await?),
         None => None,
     };
+    // While it was read: nothing begins to record for whoever is here now.
+    if signed_out() {
+        return Err(offer_gone());
+    }
     let mode = mode.filter(|m| !m.is_empty()).or_else(|| prep.as_ref().map(|p| p.mode.clone())).unwrap_or_else(|| "balanced".into());
     // F4: the prep's project (its brief and memory) is read while the session starts, for the relay's `memory`.
     let project_read = prep.as_ref().and_then(reads_project).map(|project| {
@@ -1045,8 +1053,9 @@ async fn start_as(app: &AppHandle, prep_id: Option<String>, mode: Option<String>
     let mut card_starting = StartingCard::default();
     let this_device = state.settings().device_id.clone();
     let (held, api_ref, request_ref, state_ref) = (&starting, &api, &request, &state);
-    // Its call is over once another recording runs, or none: the one an offer was about, and the one this session is for.
-    let call_over = |running: Option<&str>| gone_meanwhile(client_ref.as_deref(), running) || gone_meanwhile(beside.as_deref(), running);
+    // Its call is over once another recording runs, or none: the one an offer was about, and the one this session is for. And
+    // for whoever signs out.
+    let call_over = |running: Option<&str>| signed_out() || gone_meanwhile(client_ref.as_deref(), running) || gone_meanwhile(beside.as_deref(), running);
     let call_over_ref = &call_over;
     let asked = ask_until_answered(
         // Each ask runs until the start is stopped (Stop, End, Live Assist turned off), even while it is on its way.
@@ -1058,7 +1067,7 @@ async fn start_as(app: &AppHandle, prep_id: Option<String>, mode: Option<String>
             })
         },
         |pause: Duration| {
-            if by == By::Person {
+            if by == By::Person && !signed_out() {
                 card_starting.show(app);
             }
             Box::pin(async move {
@@ -1087,7 +1096,7 @@ async fn start_as(app: &AppHandle, prep_id: Option<String>, mode: Option<String>
     };
     // Stopped as the answer came (the card's Stop, End, Live Assist turned off): no question comes back, and what it
     // turned on goes with the card. A session it made after all is ended below.
-    if !matches!(first, Ok(Ok(_))) && starting.cancelled() {
+    if !matches!(first, Ok(Ok(_))) && (starting.cancelled() || signed_out()) {
         undo(app, &attempt, cancelled_by(&state)).await;
         card_starting.hide(app);
         return Err(start_stopped());
@@ -1149,6 +1158,7 @@ async fn start_as(app: &AppHandle, prep_id: Option<String>, mode: Option<String>
         terms_app.state::<crate::AppState>().live.terms.session_refreshed(&terms_id, captions);
     });
     let ask_names = asks_for_names(&answer).then(|| names_asker(app, &answer.session.id, on_plan.clone(), on_captions.clone()));
+    let theirs = api.clone();
     let handle = session::connect(api, &answer, pins, on_plan, on_captions, move |event| {
         let mut early = events.lock().unwrap_or_else(|p| p.into_inner());
         match early.id.clone() {
@@ -1231,7 +1241,12 @@ async fn start_as(app: &AppHandle, prep_id: Option<String>, mode: Option<String>
     // words of the next one.
     let running_now = state.capture.info().map(|i| i.client_ref);
     if call_over(running_now.as_deref()) {
-        if let Some(taken) = state.assist.take_session(&started.session_id) {
+        let taken = state.assist.take_session(&started.session_id);
+        if signed_out() {
+            end_with_sign_in(app, taken, Ok(theirs));
+            return Err(offer_gone());
+        }
+        if let Some(taken) = taken {
             end_at_once(app, taken);
         }
         undo(app, &attempt.left(beside.as_deref(), running_now.as_deref()), Why::Gone).await;
@@ -1290,6 +1305,13 @@ async fn start_as(app: &AppHandle, prep_id: Option<String>, mode: Option<String>
     show_window(app);
     spawn_upkeep(app, started.session_id.clone());
     super::screen_help::session_started(app, deeper_left);
+    // Signed out in this very moment: the card had closed before the words above came, and the stream before it was asked for.
+    if signed_out() {
+        let taken = state.assist.take_session(&started.session_id);
+        release_stream(app, &started.session_id);
+        end_with_sign_in(app, taken, Ok(theirs));
+        return Err(offer_gone());
+    }
     Ok(started)
 }
 
@@ -1855,13 +1877,23 @@ fn cancelled_by(state: &crate::AppState) -> Why {
     if super::enabled(&crate::ui_flags::cached(state)) { Why::Declined } else { Why::Failed }
 }
 
-/// Undoes what an attempt turned on.
+/// What undoing `attempt` does now ([`undo_of`]): nothing once its person has signed out ([`is_left`]), and the recording goes on,
+/// with its captions.
+pub(crate) fn undo_now(state: &crate::AppState, attempt: &Attempt, why: Why) -> Undo {
+    let started = attempt.started_recording.as_deref();
+    let running = state.capture.info().map(|i| i.client_ref);
+    if [started, running.as_deref()].into_iter().flatten().any(|recording| is_left(state, recording)) {
+        return Undo::Nothing;
+    }
+    let by_quit = started.is_some_and(|started| state.session_link.lock().unwrap_or_else(|p| p.into_inner()).by_quit_alone(started));
+    undo_of(attempt, running.as_deref(), by_quit, why)
+}
+
+/// Undoes what an attempt turned on ([`undo_now`]).
 async fn undo(app: &AppHandle, attempt: &Attempt, why: Why) {
     let state = app.state::<crate::AppState>();
     let started = attempt.started_recording.as_deref();
-    let running = state.capture.info().map(|i| i.client_ref);
-    let by_quit = started.is_some_and(|started| state.session_link.lock().unwrap_or_else(|p| p.into_inner()).by_quit_alone(started));
-    match undo_of(attempt, running.as_deref(), by_quit, why) {
+    match undo_now(&state, attempt, why) {
         // The recording it started, by name: one that took its place since (the person stopped it and started their
         // own) is left alone.
         Undo::Discard => {
@@ -1875,6 +1907,11 @@ async fn undo(app: &AppHandle, attempt: &Attempt, why: Why) {
         Undo::CaptionsOff => crate::actions::stop_captions(app),
         Undo::Nothing => {}
     }
+}
+
+/// Whether the sign-in `recording` began in is over: it is still that person's, and goes on as it is.
+pub(crate) fn is_left(state: &crate::AppState, recording: &str) -> bool {
+    state.recording_sign_ins.of(recording).is_some_and(|began| began.number != state.sign_in_number())
 }
 
 /// "Keep running" on the `session_active` card (or the card closed): what the waiting start turned on is undone.
@@ -2339,6 +2376,52 @@ fn end_at_once(app: &AppHandle, taken: super::Taken) {
         }
     });
 }
+
+/// The sign-in ended (a sign-out, or somebody signed in over it). Live Assist is that person's, with the prep, the notes and the
+/// answers on its card: it is over at once, and a start that is on its way ends itself ([`start_as`]). What records goes on, with
+/// its captions. `api` is that sign-in's, read before its key went.
+pub fn sign_in_ends(app: &AppHandle, api: AppResult<crate::net::api::ApiClient>) {
+    let taken = taken_at_sign_out(&app.state::<crate::AppState>());
+    end_with_sign_in(app, taken, api.map(Arc::new));
+}
+
+/// The session that runs, a practice too, as its person signs out. What waits for them goes with it: the meetings Live Assist is
+/// armed for, and a start whose question ("End it and start this one") still stands.
+pub(crate) fn taken_at_sign_out(state: &crate::AppState) -> Option<Taken> {
+    state.assist.armed().clear();
+    state.assist.pending().take();
+    state.assist.take().map(|taken| but_unwanted(state, taken))
+}
+
+/// Nothing stays on the card, screen answers and questions included, also when no session runs any more. The last turns of `taken`
+/// and its end go to the server with the key of that sign-in, and the server hears that the key ended after them (`sign_outs`).
+fn end_with_sign_in(app: &AppHandle, taken: Option<Taken>, api: AppResult<Arc<crate::net::api::ApiClient>>) {
+    if let Some(taken) = &taken {
+        super::screen_help::session_ended(app, &taken.id);
+        release_stream(app, &taken.id);
+    }
+    emit(app, &card::ended_message("closed", None));
+    crate::overlay::keyboard::give_back(app);
+    crate::lifecycle::hide(app, WINDOW, "assist");
+    let (Some(taken), Ok(api)) = (taken, api) else { return };
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        // Held, not waited for: an upload that is on its way keeps the key as long. On a dead connection not for long, as the
+        // next person's uploads wait for it.
+        let state = app.state::<crate::AppState>();
+        let _round = state.upload_round.try_lock();
+        let told = async {
+            send_turns_of(&api, &taken).await;
+            end_on_server(|| api.assist_end(&taken.id), END_AGAIN_AFTER).await
+        };
+        if !matches!(tokio::time::timeout(LAST_WORDS, told).await, Ok(Ok(()))) {
+            eprintln!("[echoledger] ending Live Assist with its sign-in: the server ends it by its own time");
+        }
+    });
+}
+
+/// How long the last turns and the end of a session may take after its sign-in ended.
+const LAST_WORDS: Duration = Duration::from_secs(20);
 
 /// A practice asked its every question (`practice_done`, V23-08): it ends as the person's own end does (its microphone,
 /// its last turns, the server's report), but its card stays on Practice done (Practice again, Close) until closed.
@@ -3333,7 +3416,7 @@ mod tests {
         let show = &show[..show.find("\n    }\n").unwrap()];
         assert!(show.contains("emit(app, &card::starting_message());") && show.contains("reveal_card(app);"), "the card comes, saying it starts");
         let start = &live[live.find("async fn start_as(app: &AppHandle").unwrap()..];
-        assert!(start.contains("if by == By::Person {\n                card_starting.show(app);"), "only for a start the person asked for");
+        assert!(start.contains("if by == By::Person && !signed_out() {\n                card_starting.show(app);"), "only for a start the person asked for, while they are here");
     }
 
     #[test]
@@ -3352,7 +3435,7 @@ mod tests {
         let start = &start[..start.find("\n}\n").unwrap()];
         assert!(start.contains("Ok(Err(_)) => card_starting.make_way(),\n        Err(_) => card_starting.hide(app),"));
         // Stopped as the answer came: the question never comes back after the card's Stop.
-        let stopped = start.find("if !matches!(first, Ok(Ok(_))) && starting.cancelled() {").expect("checked");
+        let stopped = start.find("if !matches!(first, Ok(Ok(_))) && (starting.cancelled() || signed_out()) {").expect("checked");
         assert!(stopped < start.find("card_starting.make_way()").unwrap() && stopped < start.find("*state.assist.pending() = Some(attempt);\n            show_window(app);").unwrap());
         // And the pill and the captions' buttons stop saying "Starting…" with the question.
         assert!(start.contains("emit(app, &message);\n            // The pill's and the captions' buttons stop saying \"Starting…\" at once.\n            drop(starting);\n            crate::actions::emit_status(app);"));
@@ -3838,10 +3921,10 @@ mod tests {
         assert!(release[..release.find("\n}\n").unwrap()].contains("state.live.terms.session_ended(id);"));
         assert_eq!(
             live.matches("release_stream(app, &taken.id);").count(),
-            6,
-            "the card's end, one as the next recording begins, an end by itself, a practice's, a practice out of Practice time or ended on the server, and one without its last turns"
+            7,
+            "the card's end, one as the next recording begins, one with its sign-in, an end by itself, a practice's, a practice out of Practice time or ended on the server, and one without its last turns"
         );
-        assert_eq!(live.matches("release_stream(").count(), 7);
+        assert_eq!(live.matches("release_stream(").count(), 9, "and a start whose person signed out in its last moment");
     }
 
     #[test]
@@ -4064,7 +4147,7 @@ mod tests {
             ("{ cancelled_by(&state) } else { Why::Gone }).await;", 2), ("running_now.as_deref()), Why::Gone).await;", 1), ("undo(app, &", 8)] {
             assert_eq!(code.matches(says).count(), times, "{says}");
         }
-        assert!(code.contains("match undo_of(attempt, running.as_deref(), by_quit, why) {") && code.contains(".by_quit_alone(started));"));
+        assert!(code.contains("    undo_of(attempt, running.as_deref(), by_quit, why)\n}") && code.contains(".by_quit_alone(started));"));
         assert!(code.contains("if super::enabled(&crate::ui_flags::cached(state)) { Why::Declined } else { Why::Failed }"));
     }
 

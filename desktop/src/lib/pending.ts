@@ -101,8 +101,8 @@ const isCall = (item: PendingItem) => item.mode === "call" && item.sourceApp !==
 /** Recordings that wait for the person: one whose after-call chip still counts down keeps itself and is not listed. */
 export const waitingItems = (items: readonly PendingItem[]): PendingItem[] => items.filter((i) => !i.deadlineAt);
 
-/** In place of a waiting recording's words when another account made it (`someoneElses`): what can be done with it. */
-export const someoneElsesLine = (lang?: Lang): string => wordsIn(lang).t("This recording was made with another account. You can keep it or delete it.");
+/** In place of a waiting recording's words when it is not surely this account's (`someoneElses`): what can be done with it. */
+export const someoneElsesLine = (lang?: Lang): string => wordsIn(lang).t("This recording may have been made with another account. You can keep it or delete it.");
 
 /** "3 calls waiting" ("recordings" once a voice note is among them). */
 function waitingCount(items: readonly PendingItem[], lang?: Lang): string {

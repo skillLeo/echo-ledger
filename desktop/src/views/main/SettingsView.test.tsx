@@ -490,7 +490,7 @@ describe("Sign out", () => {
 
   it("asks first, says what happens to recordings waiting, and signs out on confirm", async () => {
     expect(signOutBody(0)).toBeNull();
-    expect(signOutBody(1)).toBe("1 recording hasn't uploaded yet. It'll stay on this computer, but nobody else can see it until you sign in again.");
+    expect(signOutBody(1)).toBe("1 recording hasn't uploaded yet. It'll stay on this computer, but nobody else can open it until you sign in again.");
     respond("unpair", makeStatus({ paired: false }));
     const { onUnpaired } = await setup({ status: { pendingUploads: 2 } });
     fireEvent.click(within(list()).getByRole("button", { name: "Sign out" }));

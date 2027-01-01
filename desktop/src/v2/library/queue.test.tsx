@@ -146,7 +146,7 @@ describe("waiting recordings at the top of the v2 Library", () => {
     expect(screen.getByTestId("waiting-line")).toHaveTextContent("3 calls waiting");
     fireEvent.click(review());
     const row = rowOf("WhatsApp call");
-    expect(within(row).getByTestId("someone-elses")).toHaveTextContent("This recording was made with another account. You can keep it or delete it.");
+    expect(within(row).getByTestId("someone-elses")).toHaveTextContent("This recording may have been made with another account. You can keep it or delete it.");
     expect(row).not.toHaveTextContent("Recovered after a problem");
     expect(within(row).queryByRole("button", { name: /^More for / })).toBeNull();
     expect(screen.getAllByTestId("someone-elses")).toHaveLength(1);
