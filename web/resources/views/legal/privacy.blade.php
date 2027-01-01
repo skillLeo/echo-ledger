@@ -16,7 +16,7 @@
     $sonioxFirst = \App\Support\SonioxFirstOnSite::languages();
     $sonioxFirstText = $sonioxFirst === '' ? '' : " When you choose {$sonioxFirst} as the spoken language, live captions can go to Soniox first, because it hears "
         .(str_contains($sonioxFirst, ' or ') ? 'them' : $sonioxFirst).' better, and to AssemblyAI when Soniox is busy or down. Soniox hears them on servers in the United States.';
-    $text = \Illuminate\Support\Carbon::parse('2027-01-01');
+    $text = \Illuminate\Support\Carbon::parse('2026-12-28');
     $changed = collect([$text, \App\Support\CallSoundOnSite::changedOn(), \App\Support\SonioxFirstOnSite::changedOn()])->filter()->max();
 @endphp
 
@@ -133,7 +133,7 @@
         <h2>How long we keep it</h2>
         <ul>
             <li>Recordings: for as long as your plan keeps them (shown on <a href="{{ route('site.pricing') }}">Pricing</a>), unless you keep them forever or delete them sooner. Deleted ones wait {{ \App\Models\CaptureSession::binDuration() }} in Trash, then they are erased. The speech engines' copies are deleted as soon as the transcript comes back, where the engine allows it.</li>
-            <li>Your account: until you delete it; 7 days later it is erased with everything only it owns. {{ __('Recordings you sent to teammates stay in their libraries.') }} {{ __('A message you wrote on a teammate\'s request link stays with that teammate.') }} Security records of what happened in your account (for example a sign-in or a deleted recording) are kept 90 days after that with your name, email and internet address removed, so only a random number and the event remain, and are then deleted.</li>
+            <li>Your account: until you delete it; 7 days later it is erased with everything only it owns. {{ __('A recording you sent that a teammate saved stays with that teammate.') }} {{ __('A message you wrote on a teammate\'s request link stays with that teammate.') }} Security records of what happened in your account (for example a sign-in or a deleted recording) are kept 90 days after that with your name, email and internet address removed, so only a random number and the event remain, and are then deleted.</li>
             <li>Device reports you send from Help: 90 days after your phone or computer last sent one.</li>
             <li>The free trial: we keep a keyed hash of your email address (and of your Google account, if you sign in with it), never the address itself, also after your account is erased, so the free trial is given only once per person.</li>
             <li>An export of your data: 24 hours.</li>

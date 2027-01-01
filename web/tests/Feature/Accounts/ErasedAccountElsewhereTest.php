@@ -170,6 +170,20 @@ function goneWatched(User $person): void
     (new ReflectionMethod(AssistBudgetAlerts::class, 'tell'))->invoke(app(AssistBudgetAlerts::class), $person, false, 12.0, 15.0, now()->format('Y-m'));
 }
 
+it('leaves a teammate the recording they saved, and nothing of one that was only sent: the Privacy Policy says so', function () {
+    goneSent($this->person, 'bilal@example.test', 'Saved');
+    goneSent($this->person, 'bilal@example.test', 'Only sent');
+    app(Teammates::class)->save($this->mate, $this->mate->current_workspace_id, SentItem::query()->where('title', 'Saved')->sole());
+    expect(goneRows('sent_items'))->toHaveCount(2)->and(goneRows('capture_sessions'))->toHaveCount(3);
+
+    goneErased($this->person);
+
+    $theirs = (array) DB::table('capture_sessions')->sole();
+    expect([$theirs['user_id'], $theirs['title']])->toBe([$this->mate->id, 'Saved'])->and(goneRows('sent_items'))->toBe([])
+        ->and(DB::table('recordings')->pluck('capture_session_id')->all())->toBe([$theirs['id']])
+        ->and(DB::table('transcripts')->distinct()->pluck('capture_session_id')->all())->toBe([$theirs['id']]);
+});
+
 it('leaves nobody with the name, the address or the phone number of an erased customer', function () {
     $request = ($this->paid)();
     goneSent($this->person, 'bilal@example.test', "Zainab's plan", 'My number is 03211234567');
