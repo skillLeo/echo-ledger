@@ -31,14 +31,14 @@ it('serves the final Terms and Privacy Policy, phone-sized, without signing in',
     'privacy' => ['/privacy', 'Privacy Policy'],
 ]);
 
-it('is for people of 18 and over, in the Terms and in the Privacy Policy', function (string $url, string $sentence) {
-    $page = (string) preg_replace('/\s+/', ' ', (string) $this->get($url)->assertOk()->assertSee('Last changed December 28, 2026')->getContent());
+it('is for people of 18 and over, in the Terms and in the Privacy Policy', function (string $url, string $sentence, string $changed) {
+    $page = (string) preg_replace('/\s+/', ' ', (string) $this->get($url)->assertOk()->assertSee("Last changed {$changed}")->getContent());
 
     expect($page)->toContain($sentence)
         ->not->toContain('13 years')->not->toContain('under 18')->not->toContain('guardian')->not->toContain('parent');
 })->with([
-    'terms' => ['/terms', 'You must be 18 or older to use EchoLedger.'],
-    'privacy' => ['/privacy', 'EchoLedger is not for children. You must be 18 or older to use it.'],
+    'terms' => ['/terms', 'You must be 18 or older to use EchoLedger.', 'December 28, 2026'],
+    'privacy' => ['/privacy', 'EchoLedger is not for children. You must be 18 or older to use it.', 'January 1, 2027'],
 ]);
 
 it('lists every processor of recordings and what each receives', function () {
@@ -88,6 +88,21 @@ function privacyWords(): string
     return (string) preg_replace('/\s+/', ' ', (string) test()->get('/privacy')->assertOk()->getContent());
 }
 
+it('says what teammates keep of somebody whose account is erased, as the Delete page does', function () {
+    $sent = 'Recordings you sent to teammates stay in their libraries.';
+    $written = "A message you wrote on a teammate's request link stays with that teammate.";
+    $read = fn (string $url): string => html_entity_decode((string) preg_replace('/\s+/', ' ', (string) $this->get($url)->assertOk()->getContent()), ENT_QUOTES);
+    $urdu = (array) json_decode((string) file_get_contents(lang_path('ur.json')), true);
+
+    // The policy is in English for everybody: nobody reads it half in Urdu.
+    expect($read('/privacy'))->toContain("7 days later it is erased with everything only it owns. {$sent} {$written} Security records of what happened in your account")
+        ->and($read('/privacy?lang=ur'))->toContain($sent)->toContain($written)
+        ->and($urdu[$written] ?? '')->toContain('ساتھی کے پاس رہتا ہے')
+        // The Delete page, in both languages.
+        ->and($read('/account/delete?lang=en'))->toContain($sent)
+        ->and($read('/account/delete?lang=ur'))->toContain($urdu[$sent] ?? 'not in Urdu');
+});
+
 it('says nothing of a call\'s sound on our own server while no call sends it there', function () {
     $this->travelTo('2027-01-15 09:00:00');
     app(SettingsRepository::class)->set('assemblyai.region', 'eu');
@@ -99,7 +114,7 @@ it('says nothing of a call\'s sound on our own server while no call sends it the
         expect(privacyWords())->not->toContain('Calls that are checked')->not->toContain('the call window checks a call')
             ->toContain('the call\'s text, and a screen help picture, on their way to the engines above')
             ->toContain('or the live audio while captions, dictation or '.oldNameNow('Live Assist').' run; the vocabulary you added.')
-            ->toContain('Last changed December 28, 2026');
+            ->toContain('Last changed January 1, 2027');
     }
 });
 
