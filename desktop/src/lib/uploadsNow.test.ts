@@ -63,11 +63,25 @@ describe("how far an upload is", () => {
     act(() => noteUploads([file("a", "uploading", 20), file("b", "queued")]));
     expect(row.result.current?.percent).toBe(20);
     expect(recording.result.current?.percent).toBe(20);
-    expect(line.result.current).toBe(20);
+    expect(line.result.current).toEqual({ percent: 20, paused: false });
     expect(other.result.current, "the row of a file that waits is not drawn again").toBe(still);
     act(() => noteUploads([file("b", "queued")]));
     expect(row.result.current).toBeNull();
-    expect(line.result.current).toBeNull();
+    expect(line.result.current).toEqual({ percent: null, paused: false });
+  });
+
+  it("the status line: the file that goes up, else one that is checked, else one that waits for an answer", () => {
+    const line = renderHook(() => useSending(false));
+    const stopped = { lastError: "The server is busy." };
+    act(() => noteUploads([file("a", "queued", 42, stopped), file("b", "verifying", 100), file("c", "uploading", 7)]));
+    expect(line.result.current).toEqual({ percent: 7, paused: false });
+    act(() => noteUploads([file("a", "queued", 42, stopped), file("b", "verifying", 100)]));
+    expect(line.result.current).toEqual({ percent: 100, paused: false });
+    act(() => noteUploads([file("a", "queued", 42, stopped), file("b", "queued")]));
+    const paused = line.result.current;
+    expect(paused).toEqual({ percent: 42, paused: true });
+    act(() => noteUploads([file("a", "queued", 42, stopped), file("b", "queued", null, { title: "Renamed" })]));
+    expect(line.result.current, "nothing new for it, so it isn't drawn again").toBe(paused);
   });
 
   it("says the time left once it is measured, and takes it back when nothing comes any more", () => {
@@ -88,7 +102,7 @@ describe("how far an upload is", () => {
     const line = renderHook(() => useSending(false));
     act(() => noteUploads([file("a", "uploading", 10, { heldFor: "sara@example.com" })]));
     expect(recording.result.current).toBeNull();
-    expect(line.result.current).toBeNull();
+    expect(line.result.current).toEqual({ percent: null, paused: false });
   });
 });
 

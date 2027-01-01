@@ -1,12 +1,12 @@
 // What the v2 Library shows of the core's recordings (api.library(), the same list today's Library uses): the saved
 // views, the WhatsApp-style row and the day groups. Pure functions, so the rules are tested without a window.
 import type { BinItem, LibraryItem, ViewsSummary } from "../../lib/ipc";
-import { rowViewsLine } from "../../lib/progress";
+import { convertingText, rowViewsLine, transcribingLine, type Step } from "../../lib/progress";
 import { TRASH_KEEP_HOURS_FALLBACK, hoursWords } from "../../lib/trash";
 import { inSmartView, isWaiting } from "../../lib/organise";
 import { dayGroup, itemState, recordingName, searchItems, sortItems } from "../../lib/library";
 import { formatTime, rowDate } from "../../lib/format";
-import { partsText } from "../../lib/languages";
+import { failureLine } from "../../lib/languages";
 import { personInitials } from "../../lib/personInitials";
 import { facetsOf, kindOfItem, languageOf, sourceOf, statusOf, type Kind } from "./facets";
 import { language, PDI, RLI, t, tc } from "../../i18n";
@@ -87,10 +87,13 @@ const SERVER_STATES = new Set(["audio_only", "transcribing", "failed", "waiting_
 
 /**
  * A recording's state (null: transcribed) at [now]: the server's `facets.state` when it sent one, else from its one
- * Status.
+ * Status. One that stopped at the plan's transcription limit says that, without the red: nothing went wrong, and trying
+ * again can't help before the plan has room.
  */
 export function rowState(item: LibraryItem, now: number = Date.now()): RowState | null {
-  const state = (key: RowStateKey): RowState => ({ key, text: STATE_WORDS[key], tone: key === "failed" ? "danger" : "quiet" });
+  const limit = item.transcript?.final_error_code === "budget_exceeded";
+  const state = (key: RowStateKey): RowState => (key === "failed" && limit ? { key, text: failureLine("budget_exceeded"), tone: "quiet" }
+    : { key, text: STATE_WORDS[key], tone: key === "failed" ? "danger" : "quiet" });
   if (item.transcript?.final_error_code === "no_audio") return state("no_audio");
   const sent = facetsOf(item)?.state;
   // A call over and waiting for the person's choice (the session is `recording`, isWaiting): the contract's Status is
@@ -106,6 +109,24 @@ export function rowState(item: LibraryItem, now: number = Date.now()): RowState 
     case "not_transcribed": return state("audio_only");
     default: return state(item.status === "uploading" ? "waiting_to_upload" : "transcribing");
   }
+}
+
+/** What a recording on its way does now: in words without a number (`says`), and in percent where the app knows it (else null). */
+export type RowWay = { step: Step; percent: number | null; says: string };
+
+/**
+ * Where a recording is on its way (null: nowhere, it is ready or it stopped): going up (this computer's queue knows how
+ * far, lib/uploadsNow.ts), being transcribed (the parts done, when it is made in parts), or its default view being
+ * written (the lines done).
+ */
+export function wayOf(item: LibraryItem, state: RowState | null, views: ViewsSummary | null | undefined): RowWay | null {
+  if (state?.key === "waiting_to_upload") return { step: "upload", percent: null, says: state.text };
+  if (state?.key === "transcribing") {
+    const parts = item.transcript?.final_progress;
+    return { step: "transcribe", percent: parts && parts.total >= 2 ? Math.round((Math.min(parts.done, parts.total) / parts.total) * 100) : null, says: state.text };
+  }
+  const converting = state === null ? rowViewsLine(views) : null;
+  return converting?.state === "making" ? { step: "improve", percent: converting.percent, says: convertingText(converting.view, null) } : null;
 }
 
 /**
@@ -201,8 +222,10 @@ export type RowModel = {
   avatar: RowAvatar;
   /** Its screen moments, for the screens mark (0: none, or a server without them). */
   screens: number;
-  /** Its default view (Roman Urdu for an Urdu call) is being written, with a spinner, or could not be (U19). */
+  /** Its default view (Roman Urdu for an Urdu call) is being written, or could not be (U19). */
   converting: "making" | "failed" | null;
+  /** On its way: its mark has no colour yet, and the ring round it says how far it is (null: ready, or stopped). */
+  way: RowWay | null;
   /** The recording's own words at the end of `meta` (null: the line only says a state), and their language (heardLang). */
   words: string | null;
   wordsLang: string | undefined;
@@ -228,13 +251,13 @@ export function rowModel(item: LibraryItem, now: Date = new Date(), views: Views
   // A ready transcript whose default view is still written says "Converting to Roman Urdu… 60%" in place of its first
   // words (they come in Urdu script until then); one that could not be written says so before them.
   const converting = state === null ? rowViewsLine(views) : null;
-  // Transcribing says which part it is on (classic's step line).
-  const parts = state?.key === "transcribing" ? partsText(item.transcript?.final_progress) : null;
+  // Transcribing says which part it is on and how long it still takes, in the recording page's words (one line for both).
+  const transcribing = state?.key === "transcribing" ? transcribingLine(item.transcript?.final_progress) : null;
   // Retention moved its audio to Trash (STO-A): said before its first words; the transcript stays.
   const audioGone = item.audio_deleted_at ? t("Audio in Trash") : null;
   const meta = converting?.state === "making" ? converting.text
     : state === null ? [audioGone, converting?.text, preview ?? ""].filter(Boolean).join(" · ")
-      : parts ? `${state.text} ${parts}` : state.text;
+      : transcribing ?? state.text;
   const words = state === null && converting?.state !== "making" ? preview : null;
   const { title, fallback } = titleOf(item, kind);
   // From the caller's name, never from the app's words for none: an unknown caller shows the person, in any language.
@@ -246,7 +269,7 @@ export function rowModel(item: LibraryItem, now: Date = new Date(), views: Views
   };
   return {
     title, meta, state, when: rowWhen(item.started_at, now, timeOnly), duration: rowDuration(item.duration_ms), app, kind, avatar,
-    screens: item.screen_count ?? 0, converting: converting?.state ?? null, words, wordsLang: heardLang(item, words),
+    screens: item.screen_count ?? 0, converting: converting?.state ?? null, way: wayOf(item, state, views), words, wordsLang: heardLang(item, words),
   };
 }
 

@@ -225,7 +225,7 @@ export function WorkspaceV2({
   // What is on its way into this project (an import with its percent), as the Library's queue says it.
   const queue = useLibraryQueue(useCallback<Notify>((text, error, target) => queueNotice(say, text, error, target), [say]));
   const projectQueue = useMemo(() => queueFor(queue, project.id), [queue, project.id]);
-  const notUploaded = useNotUploaded(projectQueue, items);
+  const notUploaded = useNotUploaded(projectQueue, items, live.quietSync);
   const load = useCallback(async () => {
     setWsFailed(null);
     try {

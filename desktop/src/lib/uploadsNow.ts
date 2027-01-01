@@ -137,10 +137,16 @@ const ofSession = (session: string | null | undefined): UploadNow | null => {
   if (session) for (const h of held.values()) if (h.item.sessionId === session && !h.item.heldFor) return h.now;
   return null;
 };
-/** The percent of the file that goes up now; null with none, and before its first part is there. */
-const sending = (): number | null => {
-  for (const { item, now } of held.values()) if (now.state === "uploading" && !item.heldFor) return now.percent;
-  return null;
+/** What the window's status line says of the queue: the file that goes up now, else one that is checked, else one that waits for an answer. */
+export type Sending = { percent: number | null; paused: boolean };
+const NOTHING: Sending = { percent: null, paused: false };
+let sends = NOTHING;
+const sending = (): Sending => {
+  const mine = [...held.values()].filter((h) => !h.item.heldFor).map((h) => h.now);
+  const now = mine.find((u) => u.state === "uploading") ?? mine.find((u) => u.state === "verifying") ?? mine.find((u) => u.state === "queued" && u.lastError);
+  const next = !now ? NOTHING : { percent: now.state === "verifying" ? 100 : now.percent, paused: now.state === "queued" };
+  if (next.percent !== sends.percent || next.paused !== sends.paused) sends = next;
+  return sends;
 };
 
 /** How far one upload is, by its id in the queue; null once it has left it. */
@@ -155,11 +161,8 @@ export function useSessionUpload(session: string | null | undefined): UploadNow 
   return useSyncExternalStore(subscribe, read, read);
 }
 
-/**
- * The percent of the file that goes up now (the window's status line, which shows in places without a list): while `on`,
- * it reads the core's queue itself.
- */
-export function useSending(on: boolean): number | null {
+/** How far the queue is, for the window's status line, which shows in places without a list: while `on`, it reads the core's queue itself. */
+export function useSending(on: boolean): Sending {
   useEffect(() => {
     if (!on) return;
     let here = true;

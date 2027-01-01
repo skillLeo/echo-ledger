@@ -1,0 +1,117 @@
+// A file that is still on this computer, as a row of the Library: the list's own mark, name and line, so nothing changes
+// its place when the server has it and the recording's row takes over. Its mark is its kind (a film, a sound) with no
+// colour yet; while it goes up the ring goes round it; once the recording is ready the circle is filled (RecordingRow).
+// One line says how it stands. Cancel comes with the pointer or the keyboard; what needs the person stays in sight.
+import { useId, type ReactNode } from "react";
+import type { UploadItem } from "../../lib/ipc";
+import { kindOfUpload } from "../../lib/films";
+import { uploadTitle } from "../../lib/pending";
+import { etaText, uploadLine } from "../../lib/progress";
+import { useUploadNow } from "../../lib/uploadsNow";
+import { hasSourceLogo, SourceLogo } from "../../components/SourceLogos";
+import { Icon, Icons, Ring } from "../components";
+import { rowWhen } from "./model";
+import { piecesDir, t } from "../../i18n";
+
+/**
+ * What it is, as its sign: a file the person brought is a film or a sound (sound alone where this window doesn't know), a
+ * recording made here its app's own logo, or what made it where the app has none.
+ */
+function Sign({ item }: { item: UploadItem }) {
+  if (!item.imported && hasSourceLogo(item.sourceApp) && item.sourceApp !== "voice_note") return <SourceLogo app={item.sourceApp} size={20} />;
+  const kind = item.imported ? kindOfUpload(item) : item.sourceApp === "voice_note" ? "sound" : null;
+  return <Icon icon={kind === "film" ? Icons.FilmIcon : kind === "sound" ? Icons.VoiceNoteIcon : Icons.WaveIcon} />;
+}
+
+/**
+ * One small action at a row's or a heading's end, in words. `main`: the one thing that helps here (the accent). `quiet`:
+ * only with the pointer or the keyboard on the row (always where there is no pointer). `expanded`, `controls`: it opens
+ * and closes that list. What it runs hears whether the keyboard pressed it (a click without a pointer has no count).
+ */
+export function WayAct({ children, onClick, disabled, main = false, quiet = false, expanded, controls }: {
+  children: ReactNode; onClick: (keys: boolean) => void; disabled?: boolean; main?: boolean; quiet?: boolean; expanded?: boolean; controls?: string;
+}) {
+  const cls = ["el-way__act", main && "el-way__act--main", quiet && "el-way__act--quiet"].filter(Boolean).join(" ");
+  return <button type="button" className={cls} disabled={disabled} aria-expanded={expanded} aria-controls={controls} onClick={(e) => onClick(e.detail === 0)}>{children}</button>;
+}
+
+/**
+ * The row: `line` under the name (the reason it stopped may take two lines), `left` at its end until the pointer comes,
+ * then `acts`. `ring`: how far it is, round its mark (left out: nothing goes on). `onOpen`: the recording's own page, once
+ * there is one.
+ */
+export function WayRow({ item, line, left = null, acts, ring, compact = false, reason = false, next = false, onOpen }: {
+  item: UploadItem;
+  line: ReactNode;
+  left?: ReactNode;
+  acts?: ReactNode;
+  ring?: { value: number | null; still?: boolean };
+  compact?: boolean;
+  reason?: boolean;
+  /** One of many that only wait, in the opened list: its name alone, its line said and not shown a hundred times. */
+  next?: boolean;
+  onOpen?: () => void;
+}) {
+  const id = useId();
+  const title = uploadTitle(item);
+  const cls = ["el-rec", "el-way", compact && "el-rec--compact", reason && "el-way--reason", next && "el-way--next"].filter(Boolean).join(" ");
+  return (
+    <li className={cls} data-way-id={item.sessionId ?? item.id}>
+      {onOpen && <button type="button" className="el-rec__hit" aria-labelledby={`${id}-title`} aria-describedby={`${id}-line`} onClick={onOpen} />}
+      <span className="el-rec__mark">
+        <span className="el-rec-avatar el-rec-avatar--way" aria-hidden="true"><Sign item={item} /></span>
+        {ring && <Ring value={ring.value} still={ring.still} label={t("Upload of :title", { title })} />}
+      </span>
+      <span className="el-rec__main">
+        <span className="el-rec__line">
+          <span className="el-rec__title" id={`${id}-title`} dir="auto">{title}</span>
+          {/* A recording made here says when, as its row will; a file's own day nobody knows before the server has read it. */}
+          {!item.imported && <span className="el-rec__end"><bdi>{rowWhen(item.startedAt)}</bdi></span>}
+        </span>
+        <span className="el-rec__line el-rec__line--2 el-caption">
+          <span className="el-way__line" id={`${id}-line`} dir={piecesDir(line)}>{line}</span>
+          <span className="el-way__end">
+            {left && <span className="el-way__left"><bdi>{left}</bdi></span>}
+            {acts && <span className="el-way__acts" role="group" aria-label={title} data-testid={`upload-${item.id}`}>{acts}</span>}
+          </span>
+        </span>
+      </span>
+    </li>
+  );
+}
+
+/**
+ * An imported file, from the queue until the list of recordings has it (`land`). Its percent comes from the store
+ * (lib/uploadsNow.ts), so a percent draws this row again and nothing else.
+ */
+export function FileRow({ item, land = false, among = true, many = false, compact, busy, onOpen, onCancel, onRetry }: {
+  item: UploadItem;
+  land?: boolean;
+  /** Among files that go on: one that stopped says that it did. Its heading says it where nothing goes on. */
+  among?: boolean;
+  /** In the opened list of many. */
+  many?: boolean;
+  compact?: boolean;
+  busy: boolean;
+  onOpen?: () => void;
+  onCancel: (keys: boolean) => void;
+  onRetry: () => void;
+}) {
+  const now = useUploadNow(item.id);
+  const percent = land ? 100 : now ? now.percent : item.progress;
+  const failed = item.state === "failed";
+  const paused = item.state === "queued" && !!item.lastError;
+  const why = item.lastError;
+  const line = land ? t("Uploaded") : !failed ? uploadLine({ ...item, progress: percent }) : !among && why ? why
+    : <>{t("Not uploaded")}{why && <>{" · "}<bdi>{why}</bdi></>}</>;
+  return (
+    <WayRow item={item} compact={compact} onOpen={onOpen} reason={failed} next={many && item.state === "queued" && !why}
+      line={paused ? <span title={why ?? undefined}>{line}</span> : line}
+      left={land ? null : etaText(now?.left)}
+      ring={land || item.state === "uploading" || item.state === "verifying" ? { value: item.state === "verifying" ? 100 : percent } : paused && percent ? { value: percent, still: true } : undefined}
+      acts={land || item.state === "verifying" ? undefined : <>
+        <WayAct quiet disabled={busy} onClick={onCancel}>{t("Cancel")}</WayAct>
+        {failed && <WayAct main disabled={busy} onClick={onRetry}>{t("Try again")}</WayAct>}
+      </>} />
+  );
+}

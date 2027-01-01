@@ -17,7 +17,8 @@ import { makeItem, makePendingItem, makeUploadItem } from "../../test/fixtures";
 import { answerConfirm } from "../../test/confirm";
 import { answerConfirmForTests } from "../../lib/confirm";
 import { formatWhen } from "../../lib/format";
-import { heldLine, importProgressText, waitingLine } from "../../lib/pending";
+import { heldLine, waitingLine } from "../../lib/pending";
+import { uploadLine } from "../../lib/progress";
 import { learnPrompt } from "../../lib/languages";
 import { filedByRuleText, ruleText } from "../../lib/sharing";
 import { CALL_WORDS } from "../../lib/callChoice";
@@ -563,7 +564,7 @@ describe("the queue at the top of the Library in Urdu", () => {
     await show([], importing, "all");
     expect(screen.getByRole("heading", { name: `امپورٹ ہو رہی ہیں · ${iso(2)}` })).toBeInTheDocument();
     expect(screen.getByRole("region", { name: "امپورٹ ہو رہی ہیں" })).toBeInTheDocument();
-    expect(rowOf("interview.m4a")).toHaveTextContent(importProgressText(importing[0]));
+    expect(rowOf("interview.m4a")).toHaveTextContent(uploadLine(importing[0]));
     expect(screen.getByRole("progressbar", { name: `${iso("interview.m4a")} کا اپ لوڈ` })).toHaveAttribute("aria-valuenow", "40");
     expect(within(rowOf("interview.m4a")).getByRole("button")).toHaveTextContent("منسوخ کریں");
   });

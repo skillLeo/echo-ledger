@@ -46,8 +46,8 @@ function Indicators({ of: ind, id }: { of: RowIndicators; id: string }) {
 const endDir = (line: ReactNode) => (lineDir(line) === "rtl" ? "rtl" : "ltr");
 
 /** A list of rows with an accessible name. */
-export function List({ label, children, className }: { label: string; children: ReactNode; className?: string }) {
-  return <ul className={["el-list", className].filter(Boolean).join(" ")} aria-label={label}>{children}</ul>;
+export function List({ label, children, className, id }: { label: string; children: ReactNode; className?: string; id?: string }) {
+  return <ul className={["el-list", className].filter(Boolean).join(" ")} id={id} aria-label={label}>{children}</ul>;
 }
 
 /** A plain heading between groups of rows (Today, Yesterday; Recording, Privacy). */

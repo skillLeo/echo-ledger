@@ -11,7 +11,8 @@ import { Badge, Icon, Icons, PickBox } from "../components";
 import { RECOVERED_CHIP } from "../../lib/recovered";
 import type { MenuItem } from "../components/Menu";
 import { SourceAvatar, sourceOneWords } from "./SourceAvatar";
-import { groupTitle } from "./model";
+import { groupTitle, rowModel } from "./model";
+import { WayLine } from "./RecordingRow";
 import { t } from "../../i18n";
 
 export type Layout = "list" | "table";
@@ -82,9 +83,10 @@ function cell(item: LibraryItem, column: Column, views: ViewsSummary | null): Re
     case "app": return <span dir="auto">{sourceOneWords(item)}</span>;
     case "project": return item.client?.name ?? t("No project");
     case "status": {
-      // A ready transcript whose default view is still written: "Converting to Roman Urdu… 60%" (U19).
+      // On its way: the ring and the words of the list's row ("Uploading… 42%", "Converting to Roman Urdu… 60%", U19).
+      const r = rowModel(item, undefined, views);
+      if (r.way) return <WayLine item={item} r={r} />;
       const converting = itemState(item) === "ready" ? rowViewsLine(views) : null;
-      if (converting?.state === "making") return <span className="el-converting"><span className="el-spinner" aria-hidden="true" />{converting.text}</span>;
       if (converting?.state === "failed") return <span className="el-converting el-converting--danger" data-testid="table-convert-failed"><Icon icon={Icons.ErrorIcon} size="sm" />{converting.text}</span>;
       return statusWords(itemState(item));
     }

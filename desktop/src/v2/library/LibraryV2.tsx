@@ -50,7 +50,8 @@ import { changePreferences, DENSITIES, loadPreferences, PREFERENCES_EVENT, type 
 import { RecordingPage, type PaneHandle } from "./RecordingPage";
 import { useRowViews } from "../../lib/rowViews";
 import { LibraryTop, type LibraryTopProps } from "./LibraryTop";
-import { QueueV2, queueNeedsCount, queueNotice, useNotUploaded } from "./QueueV2";
+import { filesOf, QueueV2, queueNeedsCount, queueNotice, useNotUploaded } from "./QueueV2";
+import { Glide } from "./Glide";
 import { useLibraryQueue } from "../../views/main/LibraryQueue";
 import { addToListMenu, listKey, NewLabelFor, rowLabels, useLists } from "./lists";
 import { columnsMenu, LibraryTable, loadColumns, loadLayout, saveColumns, saveLayout, type Column, type Layout } from "./LibraryTable";
@@ -859,10 +860,12 @@ export function LibraryV2({ onImport, onRecord, openRequest, viewRequest, review
   }, [scope, applied, query, tab]);
   // Only pinned recordings on screen already (Marked is Pinned alone): no Pinned section of its own.
   const onlyPinned = applied.marked?.values.length === 1 && applied.marked.values[0] === "pinned" && applied.marked.op !== "is_not";
-  // A recording whose upload failed stands in the queue above ("Not uploaded", with Open and Try again). The server's row
-  // of the same recording would say Waiting to upload or Failed beside it, so it is left out while that one is there (not
-  // in Needs you, which has its own list, and not while recordings are picked: the queue is away then).
-  const notUploaded = useNotUploaded(queue, items);
+  // A file on its way, and a recording whose upload failed, stand in the queue above ("Not uploaded", with Open and Try
+  // again). The server's row of the same recording would say Waiting to upload or Failed beside it, so it is left out
+  // while that one is there (not in Needs you, which has its own list, and not while recordings are picked: the queue is
+  // away then). One that is through is asked for at once, so its row takes over.
+  const notUploaded = useNotUploaded(queue, items, quietSync);
+  const filesHere = filesOf(queue, notUploaded.listed).map((f) => f.item.id).join(" ");
   const inQueue = baseView === "needs" || selecting || picked.size > 0 ? null : notUploaded.queued;
   const listed = useMemo(() => (inQueue?.size ? shownItems.filter((i) => !inQueue.has(i.id)) : shownItems), [shownItems, inQueue]);
   const groups = useMemo(() => sections(listed, choice.group, choice.sort, heldOpened ?? opened, !onlyPinned),
@@ -2252,7 +2255,7 @@ export function LibraryV2({ onImport, onRecord, openRequest, viewRequest, review
           )}
           {!trash && !choosing && (
             <QueueV2 queue={queue} reviewRequest={reviewRequest} openWaiting={baseView === "needs"} parts={baseView === "needs" ? "needs" : "progress"}
-              known={notUploaded} onOpen={setOpenId} />
+              known={notUploaded} onOpen={setOpenId} compact={density === "compact"} />
           )}
           {!trash && found.length > 0 && (
             <section className="el-group el-hits" aria-label={t("Matches in transcripts")}>
@@ -2321,6 +2324,9 @@ export function LibraryV2({ onImport, onRecord, openRequest, viewRequest, review
               action={<Button variant="primary" onClick={() => void load()}>{t("Try again")}</Button>} />
           ) : !items ? (
             <Loading label={t("Loading recordings")}>{Array.from({ length: 7 }, (_, i) => <SkeletonRow key={i} />)}</Loading>
+          ) : prepared.facts.length === 0 && filesHere ? (
+            // The first file of a new library is on its way: it stands above, and nothing says beside it that there is nothing.
+            null
           ) : prepared.facts.length === 0 && needsHere === 0 && scope.kind === "view" && scope.view === "all" ? (
             <EmptyState icon={Icons.LibraryIcon} title={t("No recordings yet")}
               body={t("Calls and meetings you record on this computer or your phone, and files you import, appear here.")}
@@ -2376,6 +2382,7 @@ export function LibraryV2({ onImport, onRecord, openRequest, viewRequest, review
               ])}
             </List>
           )}
+          <Glide root={root} on={choosing ? "" : filesHere} />
           {/* UX-25: after one screen down, ↑ at the list's bottom end corner (Home, ⌘↑ and Ctrl+Home too). */}
           {items && <BackToTop />}
         </div>

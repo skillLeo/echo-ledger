@@ -4,15 +4,20 @@
 // badge, no pin, no coloured chip but Failed · Retry; a meeting's screens mark stays (the project and the bookmarks are
 // the Table's, the recording's and the filters'). On hover or keyboard focus the end side shows the row's actions
 // (Transcribe for Audio only · Pin · Label · ⋯) in place of when and how long; the row's height doesn't change.
+// On its way (uploading, transcribed, improved) its mark is an outline without a colour, the ring round it as far as the app
+// knows, and line 2 says what goes on; the moment it is ready the circle is filled and its first words stand there.
 // With row_menu_v2 (ROW_MENU.md) it is a chat app's row instead: no hover buttons and no hover box (the box shows only
 // in selection mode); one chevron at the end of line 2, under the time, shown on hover or keyboard focus in room kept
 // for it, opening the row's one menu; and its state drawn on it: a pin and a star by the time, an unread row's title in
 // bold with its dot, up to three label dots then "+2".
 import type { MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent, ReactNode } from "react";
-import { useId } from "react";
+import { useId, useRef } from "react";
 import type { LibraryItem } from "../../lib/ipc";
+import { isFilm } from "../../lib/films";
+import { uploadLine } from "../../lib/progress";
+import { useSessionUpload } from "../../lib/uploadsNow";
 import { hasSourceLogo, SourceLogo } from "../../components/SourceLogos";
-import { Badge, Icon, Icons, LabelDot, LabelMark, PickBox } from "../components";
+import { Badge, Icon, Icons, LabelDot, LabelMark, PickBox, Ring } from "../components";
 import type { RowModel } from "./model";
 import { sourceWords } from "./SourceAvatar";
 import { t } from "../../i18n";
@@ -26,28 +31,64 @@ const AVATAR_ICONS = { mic: Icons.VoiceNoteIcon, calendar: Icons.CalendarIcon, p
  */
 export function RowMetaText({ r }: { r: Pick<RowModel, "meta" | "state" | "converting" | "words" | "wordsLang"> }) {
   const heard = r.words && r.wordsLang && r.meta.endsWith(r.words) ? r.words : null;
-  const tone = r.state?.tone === "danger" ? " el-rec-state--danger" : r.state ? " el-rec-state--quiet" : "";
+  const failed = r.state?.tone === "danger";
+  const tone = failed ? " el-rec-state--danger" : r.state ? " el-rec-state--quiet" : "";
   return (
     <span className={`el-rec-state${tone}`} data-state={r.state?.key} data-testid={r.converting === "making" ? "row-converting" : undefined}>
-      {r.state?.key === "failed" && <Icon icon={Icons.RefreshIcon} />}
-      {r.converting === "making" && <span className="el-spinner" aria-hidden="true" />}
+      {failed && <Icon icon={Icons.RefreshIcon} />}
       <span dir="auto">{heard ? <>{r.meta.slice(0, -heard.length)}<span lang={r.wordsLang}>{heard}</span></> : r.meta}</span>
     </span>
   );
 }
 
-/** The row's mark: initials or an icon on a tinted circle, the app's badge on it (named together: "WhatsApp, on a phone"). */
-export function RowAvatar({ item, r }: { item: Pick<LibraryItem, "source_app" | "source_app_label" | "source_device">; r: Pick<RowModel, "avatar" | "app"> }) {
+/** The same in a line of its own (the table's Status): the ring before the words. */
+export function WayLine({ item, r }: { item: Pick<LibraryItem, "id">; r: RowModel }) {
+  return <span className="el-converting">{r.way && <WayRing item={item} r={r} size="line" />}{r.way?.step === "upload" ? <UploadWords item={item} r={r} /> : <RowMetaText r={r} />}</span>;
+}
+
+/** Line 2 of a recording that goes up from this computer: as far as its queue knows; one from another device only waits. */
+function UploadWords({ item, r }: { item: Pick<LibraryItem, "id">; r: RowModel }) {
+  const now = useSessionUpload(item.id);
+  return <RowMetaText r={now ? { ...r, meta: uploadLine({ ...now, progress: now.percent }) } : r} />;
+}
+
+/**
+ * The row's mark: initials or an icon on a tinted circle, the app's badge on it (named together: "WhatsApp, on a phone").
+ * On its way the circle is an outline (`ring`) and the letters have no colour; `ready`: it was on its way until now.
+ */
+export function RowAvatar({ item, r, ring, ready = false }: {
+  item: Pick<LibraryItem, "id" | "source_app" | "source_app_label" | "source_device">;
+  r: Pick<RowModel, "avatar" | "app">;
+  ring?: ReactNode;
+  ready?: boolean;
+}) {
+  const icon = r.avatar.icon === "mic" && isFilm(item.id) ? Icons.FilmIcon : AVATAR_ICONS[r.avatar.icon];
   return (
-    <span className={`el-rec-avatar el-rec-avatar--tint-${r.avatar.tint}`} role="img" aria-label={sourceWords(item)}>
-      {r.avatar.initials ? <span className="el-rec-avatar__initials" aria-hidden="true">{r.avatar.initials}</span>
-        : <Icon icon={AVATAR_ICONS[r.avatar.icon]} />}
-      <span className="el-rec-avatar__badge" aria-hidden="true">
-        {hasSourceLogo(r.app) ? <SourceLogo app={r.app} size={14} />
-          : <Icon icon={(p) => <Icons.SourceAppIcon app={r.app} {...p} />} />}
+    <>
+      <span className={`el-rec-avatar ${ring && !ready ? "el-rec-avatar--way" : `el-rec-avatar--tint-${r.avatar.tint}`}`} role="img" aria-label={sourceWords(item)}>
+        {r.avatar.initials ? <span className="el-rec-avatar__initials" aria-hidden="true">{r.avatar.initials}</span> : <Icon icon={icon} />}
+        {/* A voice note's badge says what its mark says: it waits for the colour, and leaves the ring whole. */}
+        {!(ring && !ready && r.app === "voice_note") && (
+          <span className="el-rec-avatar__badge" aria-hidden="true">
+            {hasSourceLogo(r.app) ? <SourceLogo app={r.app} size={14} />
+              : <Icon icon={(p) => <Icons.SourceAppIcon app={r.app} {...p} />} />}
+          </span>
+        )}
       </span>
-    </span>
+      {ring}
+    </>
   );
+}
+
+/**
+ * The ring of a recording on its way: what its stage knows; an upload from this computer, what the queue knows. Once it is
+ * ready the ring closes, and goes as the circle fills (v2.css).
+ */
+function WayRing({ item, r, size }: { item: Pick<LibraryItem, "id">; r: RowModel; size?: "line" }) {
+  const now = useSessionUpload(r.way?.step === "upload" ? item.id : null);
+  if (!r.way) return <Ring size={size} value={100} />;
+  const upload = now && { value: now.state === "verifying" ? 100 : now.percent, still: now.state === "queued" };
+  return <Ring size={size} value={upload ? upload.value : r.way.percent} still={upload?.still} label={now ? t("Upload of :title", { title: r.title }) : r.way.says} />;
 }
 
 export type RecordingRowProps = {
@@ -86,10 +127,16 @@ export type RecordingRowProps = {
 
 export function RecordingRow({ item, r, compact, choosing, picked, labels, onLabel, recovered, onClick, onPointerDown, onContextMenu, onPick, actions, last = false, unread = false, current = false, fresh = false, menu, important = false, labelChips = false }: RecordingRowProps) {
   const id = useId();
+  // It was on its way until now: the circle fills and the words come, once; a row that comes ready simply is. A file's name
+  // is then often a name of its own ("Delivery dates…"), which comes the same way.
+  const onItsWay = useRef<string | null>(null);
+  if (r.way) onItsWay.current = r.title;
+  const ready = onItsWay.current !== null && !r.way && !r.state;
+  const named = ready && onItsWay.current !== r.title;
   // Said with the row, though not all shown: pinned (its section says so), every label (up to three dots show), Recovered.
   const marks = [item.pinned ? t("Pinned") : null, menu && important ? t("Important") : null, ...labels.map((l) => l.name)].filter(Boolean).join(", ");
   const described = [unread && `${id}-unread`, `${id}-meta`, marks && `${id}-marks`, recovered && `${id}-recovered`, `${id}-when`, `${id}-length`].filter(Boolean).join(" ");
-  const cls = ["el-rec", compact && "el-rec--compact", choosing && "el-rec--picking", picked && "el-rec--selected", last && !picked && !current && "el-rec--last", current && !picked && "el-rec--current", actions && !menu && "el-rec--actions", menu && "el-rec--menu-v2", menu?.active && "el-rec--menu-open", menu && unread && "el-rec--unread", fresh && "el-rec--fresh"].filter(Boolean).join(" ");
+  const cls = ["el-rec", compact && "el-rec--compact", choosing && "el-rec--picking", picked && "el-rec--selected", last && !picked && !current && "el-rec--last", current && !picked && "el-rec--current", actions && !menu && "el-rec--actions", menu && "el-rec--menu-v2", menu?.active && "el-rec--menu-open", menu && unread && "el-rec--unread", fresh && "el-rec--fresh", r.way && "el-rec--way", ready && "el-rec--ready", named && "el-rec--named"].filter(Boolean).join(" ");
   return (
     <li className={cls} onContextMenu={(e) => { e.preventDefault(); onContextMenu(e); }}>
       <button type="button" className="el-rec__hit" aria-labelledby={`${id}-title`} aria-describedby={described}
@@ -101,7 +148,7 @@ export function RecordingRow({ item, r, compact, choosing, picked, labels, onLab
         </span>
       )}
       {/* The mark only says who or what (a label dot still filters; Source is Filters', the kind tabs' and ⌘K's). */}
-      <span className="el-rec__mark"><RowAvatar item={item} r={r} /></span>
+      <span className="el-rec__mark"><RowAvatar item={item} r={r} ring={(r.way || ready) && <WayRing item={item} r={r} />} ready={ready} /></span>
       <span className="el-rec__main">
         <span className="el-rec__line">
           {/* Not opened yet by this person (the server's `opened`, contract v1.3; Mark as unread brings it back, 2.0.0-t). */}
@@ -132,7 +179,7 @@ export function RecordingRow({ item, r, compact, choosing, picked, labels, onLab
           <span className="el-rec__end" id={`${id}-when`}><bdi>{r.when}</bdi></span>
         </span>
         <span className="el-rec__line el-rec__line--2 el-caption">
-          <span className="el-rec__meta" id={`${id}-meta`}>{r.screens > 0 && <><ScreensMark count={r.screens} />{" "}</>}<RowMetaText r={r} /></span>
+          <span className="el-rec__meta" id={`${id}-meta`}>{r.screens > 0 && <><ScreensMark count={r.screens} />{" "}</>}{r.way?.step === "upload" ? <UploadWords item={item} r={r} /> : <RowMetaText r={r} />}</span>
           <span className="el-rec__end" id={`${id}-length`}><bdi>{r.duration}</bdi></span>
           {/* It stands over the length's end and takes its place under the pointer, so the row never moves as that comes and goes. */}
           {menu && (
