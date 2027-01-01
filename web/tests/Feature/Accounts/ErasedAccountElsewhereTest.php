@@ -21,6 +21,7 @@ use App\Models\Workspace;
 use App\Models\WorkspaceInvitation;
 use App\Services\Accounts\AccountDeletion;
 use App\Services\Accounts\AccountEraser;
+use App\Services\Accounts\ErasedPeople;
 use App\Services\ActivityFeed;
 use App\Services\Assist\AssistBudgetAlerts;
 use App\Services\AuditLog;
@@ -741,6 +742,40 @@ describe('a job in the queue\'s tables', function () {
 
         $this->travel(3)->days();
         expect(Cache::get('erased-accounts:jobs-that-waited'))->toBeNull();
+    });
+
+    it('that somebody starts again between the two looks is found too', function () {
+        config(['queue.default' => 'database']);
+        goneFailed($job = goneQueued(($this->notice)(), 'zainab@example.test'));
+        $again = 0;
+        // `queue:retry`, by hand, right before the failed ones are read.
+        DB::connection()->beforeExecuting(function (string $query) use (&$again): void {
+            if ($again === 0 && preg_match('/^select .*payload.* from .?failed_jobs/', $query) === 1) {
+                $again++;
+                expect(Artisan::call('queue:retry', ['id' => ['all']]))->toBe(0);
+            }
+        });
+
+        goneErased($this->person);
+
+        expect($again)->toBe(1)->and(goneRows('jobs'))->toBe([])->and(goneRows('failed_jobs'))->toBe([])
+            ->and(Cache::get('erased-accounts:jobs-that-waited'))->toHaveKey(json_decode($job->payload, true)['uuid']);
+    });
+
+    it('whose error names two people loses both when both are erased at once', function () {
+        $row = goneFailed(goneQueued(($this->notice)(), 'omar@example.test'), 'No answer for zainab@example.test, bilal@example.test and omar@example.test.');
+        $both = 0;
+        // The other erasure is done between this one's look at the error and its change of it.
+        DB::connection()->beforeExecuting(function (string $query) use (&$both): void {
+            if ($both === 0 && preg_match('/^update .?failed_jobs/', $query) === 1) {
+                $both++;
+                app(ErasedPeople::class)->forget($this->mate);
+            }
+        });
+
+        app(ErasedPeople::class)->forget($this->person);
+
+        expect($both)->toBe(1)->and(goneRows('failed_jobs')[$row]['exception'])->toContain('No answer for …, … and omar@example.test.');
     });
 
     it('that its worker has in hand while the account goes, and gives up only later, goes with the next hourly run', function () {

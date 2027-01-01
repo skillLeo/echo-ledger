@@ -60,9 +60,11 @@ final class ErasedPeople
             }
         }
         $student = array_values(array_filter([(string) $user->student_email, (string) $user->student_pending_email]));
-        // In this order: a job that fails meanwhile goes from the first table to the second.
+        // In this order: a job that fails meanwhile goes from the first table to the second, and one that somebody starts again
+        // (`queue:retry`) from the second to the first.
         self::quietly(fn () => $this->inWaitingJobs($addresses, $student), tries: 3);
         self::quietly(fn () => $this->inFailedJobs($addresses, $student), tries: 3);
+        self::quietly(fn () => $this->inWaitingJobs($addresses, $student), tries: 3);
         // Old devices that were put together with a newer one (2026_11_28_000007), with their names and internet addresses.
         self::quietly(fn () => DB::table('device_merges')->where('device->user_id', $user->id)->delete(), tries: 3);
     }
@@ -297,11 +299,26 @@ final class ErasedPeople
 
                 continue;
             }
-            $error = preg_replace(array_map(EmailAddress::whole(...), $addresses), '…', $job->exception) ?? $job->exception;
-            if ($error !== $job->exception) {
-                (clone $failed)->where('id', $job->id)->update(['exception' => $error]);
-            }
+            self::blank((clone $failed)->where('id', $job->id), $job->exception, array_map(EmailAddress::whole(...), $addresses));
         }
+    }
+
+    /**
+     * Takes [$addresses] out of the error of the job [$row]. Only while it still is the [$error] that was read: another
+     * erasure may take its own address out of it at the same moment, and writing back what was read would bring that one back.
+     *
+     * @param  list<string>  $addresses  EmailAddress::whole()
+     */
+    private static function blank(Builder $row, string $error, array $addresses): void
+    {
+        for ($read = 0; $read < 10; $read++) {
+            $without = preg_replace($addresses, '…', $error) ?? $error;
+            if ($without === $error || (clone $row)->where('exception', $error)->update(['exception' => $without]) > 0) {
+                return;
+            }
+            $error = (string) (clone $row)->value('exception');
+        }
+        throw new RuntimeException('The error of a failed job changed each time it was read.');
     }
 
     /** Jobs that waited with somebody at their erasure, and failed for good only afterwards. */
