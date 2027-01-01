@@ -135,7 +135,7 @@ it('remembers both people when two recordings of a project get their names at th
     $project = Fx::client($this->owner)->id;
     ($this->session)()->update(['client_id' => $project]);
     $other = Fx::session($this->owner, $this->device, ['client_id' => $project])->id;
-    $remember = fn (string $recording, string $name) => app(TranscriptEditor::class)->renameSpeakers(CaptureSession::query()->withoutGlobalScopes()->findOrFail($recording), ['Speaker 1' => $name], true);
+    $remember = fn (string $recording, string $name) => app(TranscriptEditor::class)->renameSpeakers(CaptureSession::query()->withoutGlobalScopes()->with('client')->findOrFail($recording), ['Speaker 1' => $name], true);
     // We have our recording and have begun to read; the other one is saved before we come to the project.
     $happened = meanwhile('/^select .*meta.* from transcripts where .*kind = /', fn () => $remember($other, 'Sara'));
 

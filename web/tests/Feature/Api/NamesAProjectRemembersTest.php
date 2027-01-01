@@ -182,6 +182,26 @@ describe('a call, which has the person\'s own microphone and the other side', fu
         'a file of their own' => [CaptureSession::ORIGIN_IMPORTED, ['Me' => 'Sam']],
     ]);
 
+    it('never takes the name of somebody else\'s microphone for the person\'s own, and knows them as another person', function (string $origin) {
+        $theirs = ($this->recording)($this->call, ['origin' => $origin, 'speaker_names' => ['Me' => 'Bilal']]);
+        ($this->name)($theirs, ['Client' => 'Omar'], true);
+
+        expect(($this->names)(($this->recording)($this->call)))->toBe(['Me' => 'Sam'])->and(($this->asks)(($this->recording)($this->call))[1])->toEqualCanonicalizing(['Omar', 'Jane', 'Bilal']);
+        ($this->name)($theirs, ['Me' => ''], true);
+        expect(($this->names)(($this->recording)($this->call)))->toBe(['Me' => 'Sam']);
+    })->with([CaptureSession::ORIGIN_SAVED, CaptureSession::ORIGIN_REQUESTED]);
+
+    it('goes to a teammate with the name of the one who sends it', function () {
+        $call = ($this->recording)($this->call);
+        $receiver = User::factory()->create(['email' => 'receiver@example.test']);
+        [, $theirs] = $this->enroll($receiver);
+        $this->postJson("/api/sessions/{$call->id}/send", ['to' => [$receiver->email]])->assertCreated();
+        $sent = $this->asToken($theirs)->getJson('/api/shared-with-me')->assertOk()->json('data.0.id');
+        $copy = CaptureSession::query()->withoutGlobalScopes()->findOrFail($this->postJson("/api/shared-with-me/{$sent}/save")->assertCreated()->json('session_id'));
+
+        expect($copy->speaker_names)->toBe(['Me' => 'Sam']);
+    });
+
     it('offers the person\'s own name last, and only where they can be one of the voices', function () {
         expect(($this->asks)(($this->recording)($this->room)))->toBe([['Speaker 1', 'Speaker 2'], ['Jane', 'Sam']])
             ->and(($this->asks)(($this->recording)($this->call)))->toBe([['Client'], ['Jane']]);

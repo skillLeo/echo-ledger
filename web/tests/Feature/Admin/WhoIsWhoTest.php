@@ -178,6 +178,13 @@ describe('the next recording of a project that remembers names', function () {
             ->and($this->project->fresh()->speaker_names)->toEqual(['Me' => 'Sam', 'Client' => 'Jane', 'Speaker 1' => 'Omar', 'Ahmed' => 'Ahmed']);
     });
 
+    it('keeps the other side that the project knows when its field is left empty in a call with somebody else', function () {
+        ($this->call)();
+        ($this->open)()->mountAction('speakers')->setActionData(['names' => [0 => 'Sam', 1 => ''], 'remember' => true])->callMountedAction()->assertHasNoActionErrors();
+
+        expect(($this->shown)())->not->toHaveKey('who')->speaker_names->toBe(['Me' => 'Sam'])->and($this->project->fresh()->speaker_names)->toEqual(['Me' => 'Sam', 'Client' => 'Jane', 'Speaker 1' => 'Ahmed']);
+    });
+
     it('says in the box what it does: the names are remembered, not used by themselves', function () {
         ($this->open)()->mountAction('speakers')->assertMountedActionModalSee('Remember these names for this project')->assertMountedActionModalDontSee('next recordings');
     });

@@ -115,36 +115,47 @@ final class VoiceNames
      */
     public static function byItself(CaptureSession $session): array
     {
-        // A teammate or somebody with a link recorded this one: "Me" is them.
-        $isTheirs = in_array($session->origin, [CaptureSession::ORIGIN_SAVED, CaptureSession::ORIGIN_REQUESTED], true);
+        return self::isTheirs($session) ? [] : array_filter(array_intersect_key($session->client->speaker_names ?? [], [self::me() => true]), filled(...));
+    }
 
-        return $isTheirs ? [] : array_filter(array_intersect_key($session->client->speaker_names ?? [], [self::me() => true]), filled(...));
+    /** Whether a teammate or somebody with a link recorded it: "Me" is them there. */
+    private static function isTheirs(CaptureSession $session): bool
+    {
+        return in_array($session->origin, [CaptureSession::ORIGIN_SAVED, CaptureSession::ORIGIN_REQUESTED], true);
     }
 
     /**
-     * What the project remembers once somebody kept the names of a recording for it. Each label has the name that was given at it
-     * last; the one before stays too, under itself, because two people can both have been "Speaker 1" in two recordings. Only a
-     * name that stood at the same voice of this recording goes, when it is corrected or taken away.
+     * What the project of [$session] remembers once somebody kept the names of this recording for it. Each label has the name that
+     * was given at it last; the one before stays too, under itself, because two people can both have been "Speaker 1" in two
+     * recordings. Only a name that stood at the same voice of this recording goes, when it is corrected or taken away. Whoever was
+     * "Me" in a recording of somebody else is known as another person, and never the person's own name.
      *
-     * @param  array<string, string>  $known  what it remembers until now
      * @param  array<string, string>  $stood  the names that stood in this recording
      * @param  array<string, string>  $given  those that stand in it now
      * @param  list<string>  $blank  the labels whose field is empty now
      * @return array<string, string>
      */
-    public static function remembered(array $known, array $stood, array $given, array $blank): array
+    public static function remembered(CaptureSession $session, array $stood, array $given, array $blank): array
     {
+        $known = $session->client->speaker_names ?? [];
+        $isNotMe = static fn (string $label): bool => $label === self::me() && self::isTheirs($session);
+        $keep = static fn (array $known, string $name): array => self::names([$name]) === [] || count($known) >= self::PEOPLE ? $known : $known + [$name => $name];
         foreach ($blank as $label) {
-            if (self::isTrack($label) && isset($stood[$label])) {
+            if (self::isTrack($label) && isset($stood[$label]) && ! $isNotMe($label)) {
                 unset($known[$label]);
             }
             $known = array_filter($known, static fn (string $name, int|string $at): bool => $name !== ($stood[$label] ?? null) || self::isTrack((string) $at), ARRAY_FILTER_USE_BOTH);
         }
         foreach ($given as $label => $name) {
+            if ($isNotMe((string) $label)) {
+                $known = $keep($known, $name);
+
+                continue;
+            }
             $last = $known[$label] ?? $name;
             $known[$label] = $name;
-            if ($last !== $name && $last !== ($stood[$label] ?? null) && $label !== self::me() && self::names([$last]) !== [] && count($known) < self::PEOPLE) {
-                $known += [$last => $last];
+            if ($last !== $name && $last !== ($stood[$label] ?? null)) {
+                $known = $keep($known, $last);
             }
         }
 

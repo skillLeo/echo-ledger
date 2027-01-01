@@ -472,7 +472,7 @@ final class TranscriptEditor
             if ($client !== null) {
                 $stood = array_filter(array_replace(VoiceNames::byItself($now->setRelation('client', $client)), $before), filled(...));
                 $blank = array_map(strval(...), array_keys(array_filter($names, static fn (?string $name): bool => SessionMarkers::cleanText($name) === null)));
-                $remembered = VoiceNames::remembered($client->speaker_names ?? [], $stood, array_filter($current, filled(...)), $blank);
+                $remembered = VoiceNames::remembered($now, $stood, array_filter($current, filled(...)), $blank);
                 $client->update(['speaker_names' => $remembered === [] ? null : $remembered]);
             }
         });
