@@ -1,0 +1,194 @@
+// How far each upload of this computer is, kept apart from the lists. The core sends its whole queue at every percent
+// ("uploads:changed"); with the number in a list's own state the whole Library was drawn again a hundred times for one
+// file. Here only what shows the number is drawn again. From the percents as they come it also works out the time left:
+// measured, never guessed, and none before there is a measure.
+import { useEffect, useSyncExternalStore } from "react";
+import { api, listenTo, type UploadItem } from "./ipc";
+
+export type UploadNow = Pick<UploadItem, "state" | "lastError" | "imported"> & {
+  /** Percent of the file the server has; null before its first part is there. */
+  percent: number | null;
+  /** Seconds left at the speed measured here; null without a measure. */
+  left: number | null;
+};
+
+/** What was measured of one upload: the first percent seen and when, the newest and when, and in how many steps. */
+export type Pace = { from: number; since: number; percent: number; at: number; steps: number };
+
+/** A time left needs this much of the file… */
+const MEASURED_PERCENT = 10;
+/** …over this long, in two steps or more: one fast part says nothing about the rest. */
+const MEASURED_MS = 10_000;
+/** Under a minute the percent says enough, so no time is said. */
+const SAID_FROM_SECONDS = 60;
+/** Nothing new for this many steps' time: the speed is not that speed any more, and the time goes. */
+const QUIET_STEPS = 3;
+
+/** Seconds left at the speed so far (pure); null while too little is measured, and when less than a minute is left. */
+export function secondsLeft(pace: Pace): number | null {
+  const gone = pace.percent - pace.from;
+  const took = pace.at - pace.since;
+  if (pace.steps < 2 || gone < MEASURED_PERCENT || took < MEASURED_MS || pace.percent >= 100) return null;
+  const left = ((100 - pace.percent) * took) / gone / 1000;
+  return left >= SAID_FROM_SECONDS ? left : null;
+}
+
+/** The pace with one more percent (pure); a lower one is a file that starts again, measured from there. */
+export function nextPace(pace: Pace | null, percent: number | null, at: number): Pace | null {
+  if (percent === null) return null;
+  if (!pace || percent < pace.percent) return { from: percent, since: at, percent, at, steps: 0 };
+  return percent === pace.percent ? pace : { ...pace, percent, at, steps: pace.steps + 1 };
+}
+
+type Held = { item: UploadItem; now: UploadNow; pace: Pace | null };
+let held = new Map<string, Held>();
+const listeners = new Set<() => void>();
+const tell = () => listeners.forEach((l) => l());
+
+/** Once nothing came for a while, the times left go (the percents stay: they are still true). */
+let quiet = 0;
+function watchQuiet() {
+  window.clearTimeout(quiet);
+  const waits = [...held.values()].flatMap(({ now, pace }) => (now.left !== null && pace ? [(QUIET_STEPS * (pace.at - pace.since)) / pace.steps] : []));
+  if (waits.length === 0) return;
+  quiet = window.setTimeout(() => {
+    for (const [id, h] of held) if (h.now.left !== null) held.set(id, { ...h, now: { ...h.now, left: null } });
+    tell();
+  }, Math.max(...waits));
+}
+
+/**
+ * Imported files the server has whole, which left the queue a moment ago: their rows stay until the list of recordings
+ * has them (`landed`), so none is gone in between. The list asks the server at once; one it never gets goes by itself.
+ */
+let landing: readonly UploadItem[] = [];
+export const LANDING_MS = 12_000;
+const land = (next: readonly UploadItem[]) => {
+  if (next.length !== landing.length) landing = next;
+};
+/** Taken out by the person (Cancel, Discard): they end there, and land nowhere. */
+const dropped = new Set<string>();
+export const dropUpload = (id: string) => dropped.add(id);
+/** The list of recordings has these now. */
+export function landed(ids: ReadonlySet<string>) {
+  const left = landing.filter((u) => !ids.has(u.id));
+  if (left.length === landing.length) return;
+  land(left);
+  tell();
+}
+
+/** The core's queue as it is now (each list and the window's status line say it; the same one twice changes nothing). */
+export function noteUploads(items: readonly UploadItem[], at: number = Date.now()): void {
+  const next = new Map<string, Held>();
+  let changed = false;
+  for (const item of items) {
+    const before = held.get(item.id);
+    const pace = item.state === "uploading" ? nextPace(before?.pace ?? null, item.progress, at) : null;
+    const now: UploadNow = { state: item.state, lastError: item.lastError, imported: item.imported, percent: item.progress, left: pace ? secondsLeft(pace) : null };
+    const same = before && before.now.state === now.state && before.now.lastError === now.lastError && before.now.percent === now.percent && before.now.left === now.left;
+    if (!same || before.item.sessionId !== item.sessionId) changed = true;
+    next.set(item.id, { item, now: same ? before.now : now, pace });
+  }
+  const through: UploadItem[] = [];
+  for (const [id, { item, now }] of held) {
+    if (next.has(id)) continue;
+    changed = true;
+    if (!dropped.delete(id) && item.imported && item.sessionId && (now.state === "verifying" || now.percent === 100)) through.push(item);
+  }
+  held = next;
+  if (through.length) {
+    land([...landing, ...through]);
+    window.setTimeout(() => landed(new Set(through.map((u) => u.id))), LANDING_MS);
+  }
+  if (!changed) return;
+  watchQuiet();
+  tell();
+}
+
+/**
+ * Somebody hears the core's queue and notes it here, until the call it gives back. With nobody left what was noted is
+ * old, so it goes: a file that is through by the time somebody looks again is simply in the list.
+ */
+let watchers = 0;
+export function watchUploads(): () => void {
+  watchers++;
+  return () => {
+    if (--watchers > 0) return;
+    window.clearTimeout(quiet);
+    held = new Map();
+  };
+}
+
+/** Whether two queues differ by nothing but how far their files are: no list changes then. */
+export function sameButPercent(a: readonly UploadItem[], b: readonly UploadItem[]): boolean {
+  return a.length === b.length && a.every((was, i) => {
+    const is = b[i];
+    return [...new Set([...Object.keys(was), ...Object.keys(is)])].every((key) => key === "progress" || was[key as keyof UploadItem] === is[key as keyof UploadItem]);
+  });
+}
+
+const subscribe = (l: () => void) => {
+  listeners.add(l);
+  return () => {
+    listeners.delete(l);
+  };
+};
+const ofSession = (session: string | null | undefined): UploadNow | null => {
+  if (session) for (const h of held.values()) if (h.item.sessionId === session && !h.item.heldFor) return h.now;
+  return null;
+};
+/** The percent of the file that goes up now; null with none, and before its first part is there. */
+const sending = (): number | null => {
+  for (const { item, now } of held.values()) if (now.state === "uploading" && !item.heldFor) return now.percent;
+  return null;
+};
+
+/** How far one upload is, by its id in the queue; null once it has left it. */
+export function useUploadNow(id: string): UploadNow | null {
+  const read = () => held.get(id)?.now ?? null;
+  return useSyncExternalStore(subscribe, read, read);
+}
+
+/** How far a recording's upload from this computer is, by its id on the server; null when it isn't in this queue. */
+export function useSessionUpload(session: string | null | undefined): UploadNow | null {
+  const read = () => ofSession(session);
+  return useSyncExternalStore(subscribe, read, read);
+}
+
+/**
+ * The percent of the file that goes up now (the window's status line, which shows in places without a list): while `on`,
+ * it reads the core's queue itself.
+ */
+export function useSending(on: boolean): number | null {
+  useEffect(() => {
+    if (!on) return;
+    let here = true;
+    const unwatch = watchUploads();
+    const take = (items: unknown) => {
+      if (here && Array.isArray(items)) noteUploads(items as UploadItem[]);
+    };
+    api.uploadList().then(take).catch(() => undefined);
+    const un = listenTo("uploads:changed", take);
+    return () => {
+      here = false;
+      unwatch();
+      un.then((f) => f()).catch(() => undefined);
+    };
+  }, [on]);
+  return useSyncExternalStore(subscribe, sending, sending);
+}
+
+/** The imported files that are through and not in the list of recordings yet. */
+export function useLanding(): readonly UploadItem[] {
+  const read = () => landing;
+  return useSyncExternalStore(subscribe, read, read);
+}
+
+/** For tests: nothing is on its way. */
+export function resetUploadsNow() {
+  window.clearTimeout(quiet);
+  held = new Map();
+  landing = [];
+  dropped.clear();
+  tell();
+}
