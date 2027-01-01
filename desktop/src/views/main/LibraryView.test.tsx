@@ -1548,9 +1548,13 @@ describe("transcript tools in the library (B6-B12)", () => {
       })));
       await type(0, "Hello, this is Farah.");
       await type(0, t.segments[0].text);
-      expect(callsOf("transcript_edit").map((c) => [c.text, c.was])).toEqual([["Hello, this is Farah.", t.segments[0].text], [t.segments[0].text, "Hello, this is Farah."]]);
       expect(field(0), "the last words typed, while both are on their way").toHaveValue(t.segments[0].text);
-      for (const answer of answers) await act(async () => answer());
+      // One after the other: two at once could reach the server the wrong way round.
+      expect(callsOf("transcript_edit").map((c) => c.text)).toEqual(["Hello, this is Farah."]);
+      await act(async () => answers[0]());
+      await flushAsync();
+      expect(callsOf("transcript_edit").map((c) => [c.text, c.was])).toEqual([["Hello, this is Farah.", t.segments[0].text], [t.segments[0].text, "Hello, this is Farah."]]);
+      await act(async () => answers[1]());
       await flushAsync();
       expect(field(0)).toHaveValue(t.segments[0].text);
       await type(0, "  ");
@@ -1568,12 +1572,15 @@ describe("transcript tools in the library (B6-B12)", () => {
         let refuse: (e: unknown) => void = () => undefined;
         respondWith("transcript_edit", () => new Promise((_, no) => { refuse = no; }));
         await type(0, `Mine ${typeof answer}`);
+        // And words that wait for that answer before they are sent: they never go out with the next person's sign-in.
+        await type(0, "Mine too");
+        const sent = callsOf("transcript_edit").length;
         // The window does this when the sign-in changes.
         act(() => forgetUnsavedLines());
         const read = callsOf("library_refresh").length;
         refuse(answer);
         await flushAsync();
-        expect([box(), notify.mock.calls.length, callsOf("library_refresh").length]).toEqual([null, 0, read]);
+        expect([box(), notify.mock.calls.length, callsOf("library_refresh").length, callsOf("transcript_edit").length]).toEqual([null, 0, read, sent]);
         expect(field(0)).toHaveValue(t.segments[0].text);
       }
     });

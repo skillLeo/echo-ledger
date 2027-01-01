@@ -17,7 +17,7 @@ import { MoveRecordingsDialog, moveRecordings, movedText } from "./ProjectDialog
 import { playerLength, activeIndex, activeWord, continuesTurn, findMatches, hasUncertainWords, KEY_SECONDS, newTerms, playerKey, skipTarget, snippetParts, speakerLabels, speakerName, uncertainWord } from "../../lib/player";
 import { fixPlaces, heardLine, piecesOf, viewLine, type Place } from "../../lib/lineMarks";
 import { ExportMenu, FindBar, HistoryPanel, LearnOfferBar, LineField, PlayerControls, PlayerDock, ReplaceBar, SpeakersPanel, SuggestionPop, VocabularyHint, WaitingLine, Waveform } from "./TranscriptTools";
-import { bringLines, giveUpLine, hasNewerText, lineOutdated, lineRefused, lineSaved, momentOf, sendingLine, settleLines, useUnsavedLines, type UnsavedLine } from "../../v2/library/unsavedLines";
+import { bringLines, giveUpLine, hasNewerText, inTurn, lineOutdated, lineRefused, lineSaved, momentOf, sendingLine, settleLines, useUnsavedLines, type UnsavedLine } from "../../v2/library/unsavedLines";
 import { ShareDialog } from "./ShareDialog";
 import { copiedTranscript, DEFAULT_UNSURE, formatDuration, formatWhen, timestamp, whenPart, whenParts, type UnsureMarkers } from "../../lib/format";
 import { bookmarksOf, namesOf, filterByTag, itemState, LIVE_STATUS_MS, libraryTags, needsLiveStatus, recordingName, searchItems, SORT_LABELS, sortItems, type Bookmark, type SortKey } from "../../lib/library";
@@ -1047,15 +1047,17 @@ export function LibraryView({ notify, focus = null, onFocusHandled, openRequest 
     settleLines(transcript.id, transcript.segments.map((s) => s.text));
   }, [transcript]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  /** As the page is drawn: a field that closes sends its words when another recording may have come already. */
+  const ofPage = transcriptOf.current;
   /** Words typed over `base` go to the server. `waited`: they waited under the line, and go over what stands there now ("Try again"). */
   const saveLine = async (index: number, text: string, base: string, waited?: UnsavedLine) => {
-    const session = transcriptOf.current;
+    const session = ofPage;
     if (!transcript || !session) return;
     const before = waited ? transcript.segments[index].text : base;
     const id = transcript.id;
     const line = sendingLine(id, index, { text, base, recording: session.id, moment: waited?.moment ?? momentOf(transcript.segments[index]) }, waited);
     try {
-      const { learn: offers, ...edited } = await api.editTranscript(id, index, text, before);
+      const { learn: offers, ...edited } = await inTurn(id, index, line, () => api.editTranscript(id, index, text, before));
       lineSaved(id, index, line, edited);
       if (shownTranscript.current !== id) return;
       setTranscript(edited);
