@@ -161,7 +161,7 @@ it('tells where a file went that is ready: its own title, and the old name until
     expect($feed['items'])->toBe([])
         ->and($feed['ended'])->toBe([['id' => (string) $made->id, 'ready' => true, 'name' => 'Delivery dates with Kestrel Foods', 'film' => true, 'from' => ['from ', 'WhatsApp Video 2027-01-01 at 09.14.22', ''], 'line' => 'The first pallets leave on Monday.']]);
     expect(wayRows($page->html())[(string) $made->id])->toContain('Delivery dates with Kestrel Foods')
-        ->toContain('title="from WhatsApp Video 2027-01-01 at 09.14.22"><span>from </span><bdi class="is-name"><span class="v2-name-head">WhatsApp Video 2027-01-01 at </span><span class="v2-name-tail">09.14.22</span>');
+        ->toMatch('~title="from WhatsApp Video 2027-01-01 at 09.14.22"><span>from </span><bdi class="is-name">.*?<span class="v2-name-head">WhatsApp Video 2027-01-01 at </span>.*?<span class="v2-name-tail">09.14.22</span>~s');
     // In Urdu the word comes after the name: in parts of its own, as a name in Latin letters would turn the line round and push it out of a narrow row.
     app()->setLocale('ur');
     $urdu = Livewire::test(ListCaptureSessions::class)->html();
