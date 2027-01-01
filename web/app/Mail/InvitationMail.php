@@ -19,6 +19,7 @@ final class InvitationMail extends AccountMail
 
     public readonly string $inviter;
 
+    /** @param  int|null  $accountId  who invites: it goes when their account is erased (WhoseJob) */
     public function __construct(
         string $workspace,
         string $inviter,
@@ -26,6 +27,7 @@ final class InvitationMail extends AccountMail
         public readonly bool $signUp,
         public readonly ?string $expires = null,
         public readonly bool $join = false,
+        public readonly ?int $accountId = null,
     ) {
         $this->workspace = WebAddresses::unlinked($workspace);
         $this->inviter = WebAddresses::unlinked($inviter);

@@ -93,7 +93,7 @@ final class EmailChange
             'blockVerificationUrl' => ServerNames::onMain(fn (): string => $panel->getBlockEmailChangeVerificationUrl($user, $email, $signature)),
             'newEmail' => $email,
         ]));
-        Mail::to($email)->locale($user->preferredLocale())->queue(new EmailCodeMail($code, 'email_change', self::MINUTES, $url));
+        Mail::to($email)->locale($user->preferredLocale())->queue(new EmailCodeMail($code, 'email_change', self::MINUTES, $url, $user->id));
         $this->audit->record('email_change_requested', $user->id, $user, 'Email change asked for: '.AccountRules::maskEmail($email));
 
         return ['pending_email' => $email, 'pending_email_expires_at' => $expires->toAtomString()];
