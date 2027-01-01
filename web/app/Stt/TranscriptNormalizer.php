@@ -12,9 +12,6 @@ use App\Stt\Data\Word;
  */
 final class TranscriptNormalizer
 {
-    /** A silence this long ends a line. */
-    private const GAP_MS = 1000;
-
     /** Percent of a line the other must cover for it to go as an echo: at most a fifth of its words besides. */
     public const ECHO_MIN_COVER = 80.0;
 
@@ -102,7 +99,7 @@ final class TranscriptNormalizer
      * @param  list<Word>  $words
      * @return list<Segment>
      */
-    public static function segmentWords(array $words, int $channel, string $speaker, int $gapMs = self::GAP_MS, int $softMaxMs = 12000): array
+    public static function segmentWords(array $words, int $channel, string $speaker, int $gapMs = 1000, int $softMaxMs = 12000): array
     {
         $segments = [];
         $current = [];
@@ -110,8 +107,9 @@ final class TranscriptNormalizer
             if ($current !== []) {
                 $last = $current[count($current) - 1];
                 $tooLong = ($last->endMs - $current[0]->startMs) >= $softMaxMs && preg_match('/[.!?…۔؟]$/u', $last->text) === 1;
-                if ($word->startMs - $last->endMs >= $gapMs || $tooLong) {
-                    $segments[] = self::makeSegment($current, $channel, $speaker);
+                $isSilent = $word->startMs - $last->endMs >= $gapMs;
+                if ($isSilent || $tooLong) {
+                    $segments[] = self::makeSegment($current, $channel, $speaker, ! $isSilent && preg_match('/[۔؟]$/u', $last->text) === 1);
                     $current = [];
                 }
             }
@@ -125,11 +123,11 @@ final class TranscriptNormalizer
     }
 
     /** @param non-empty-list<Word> $words */
-    private static function makeSegment(array $words, int $channel, string $speaker): Segment
+    private static function makeSegment(array $words, int $channel, string $speaker, bool $goesOn = false): Segment
     {
         $text = trim((string) preg_replace('/\s+([,.!?;:…])/u', '$1', implode(' ', array_map(fn (Word $w) => $w->text, $words))));
 
-        return new Segment($channel, $speaker, $words[0]->startMs, $words[count($words) - 1]->endMs, $text, $words);
+        return new Segment($channel, $speaker, $words[0]->startMs, $words[count($words) - 1]->endMs, $text, $words, goesOn: $goesOn);
     }
 
     /**
@@ -160,9 +158,10 @@ final class TranscriptNormalizer
      * - the line kept covers it ([coverage]): one unbroken run of its words, with at most a fifth of its words besides
      *   (`$threshold` percent). A line that also holds your own reply, or that matches only scattered words, stays.
      *
-     * A long passage is cut at its full stops ([segmentWords]), and an echo often lacks one of them: then the two sides are
-     * cut at different places, and no line covers another. So they are judged as they were said first ([uncut]). Of a passage
-     * that goes, a line that the other side did not say at that moment stays: your own reply behind it, or your read-back.
+     * A long line is cut at an Urdu or Arabic full stop ([segmentWords]), and an echo often lacks one of them: then the two
+     * sides are cut at different places, and no line covers another. So they are judged as they were said first ([uncut]), but
+     * then a line goes only when the other side said its words at that very moment ([saidMeanwhile]): your own reply behind an
+     * echo stays, and so does your read-back.
      *
      * @param  list<Segment>  $segments
      * @param  (callable(Segment): array{0: float|null, 1: float|null})|null  $levels
@@ -173,8 +172,9 @@ final class TranscriptNormalizer
         [$passages, $linesOf] = self::uncut($segments);
         $gone = [];
         foreach (self::echoes($passages, $threshold, $levels) as $passage => $keep) {
+            $isUncut = count($linesOf[$passage]) + count($linesOf[$keep]) > 2;
             foreach ($linesOf[$passage] as $line) {
-                if (count($linesOf[$passage]) === 1 || self::saidMeanwhile($segments[$line], $keep, $threshold)) {
+                if (! $isUncut || self::saidMeanwhile($segments[$line], $passages[$keep], $threshold)) {
                     $gone[$line] = true;
                 }
             }
@@ -185,11 +185,11 @@ final class TranscriptNormalizer
     }
 
     /**
-     * The lines that are echoes of another one, each by its key with the line that is kept.
+     * The lines that are echoes of another one: the key of each, with the key of the line that is kept.
      *
      * @param  array<int, Segment>  $segments
      * @param  (callable(Segment): array{0: float|null, 1: float|null})|null  $levels
-     * @return array<int, Segment>
+     * @return array<int, int>
      */
     private static function echoes(array $segments, float $threshold, ?callable $levels): array
     {
@@ -207,10 +207,10 @@ final class TranscriptNormalizer
             if ($side === null) {
                 continue;
             }
-            [$keep, $drop] = $side === 1 ? [$mine, $j] : [$theirs, $i];
-            [$cover, $runs, $total] = self::matched($segments[$drop]->text, $keep->text);
+            [$keep, $drop] = $side === 1 ? [$i, $j] : [$j, $i];
+            [$cover, $runs, $total] = self::matched($segments[$drop]->text, $segments[$keep]->text);
             $known = $over !== null && ! in_array(null, [...$over[0], ...$over[1]], true);
-            if ($cover * 100 >= $threshold && self::heardTogether($segments[$drop], $keep, $runs, $total, $known)) {
+            if ($cover * 100 >= $threshold && self::heardTogether($segments[$drop], $segments[$keep], $runs, $total, $known)) {
                 $dropped[$drop] = $keep;
             }
         }
@@ -219,29 +219,35 @@ final class TranscriptNormalizer
     }
 
     /**
-     * Each side's lines as they were said, before a long one was cut at an Urdu or Arabic full stop, and the keys of the lines in each.
+     * Each side's lines as they were said, before a long one was cut at an Urdu or Arabic full stop, and the keys of the lines
+     * in each. What is too long to be compared in one piece ([ECHO_MAX_WORDS]) stays as it is cut.
      *
-     * @param  list<Segment>  $segments
+     * @param  array<int, Segment>  $segments
      * @return array{0: list<Segment>, 1: list<non-empty-list<int>>}
      */
     private static function uncut(array $segments): array
     {
-        $order = array_keys($segments);
-        usort($order, fn (int $a, int $b): int => [$segments[$a]->startMs, $a] <=> [$segments[$b]->startMs, $b]);
-        [$passages, $linesOf, $newest] = [[], [], []];
-        foreach ($order as $k) {
-            $line = $segments[$k];
+        uasort($segments, fn (Segment $a, Segment $b): int => $a->startMs <=> $b->startMs);
+        [$said, $open] = [[], []];
+        foreach ($segments as $k => $line) {
             $side = $line->channel.' '.$line->speaker;
-            $n = $newest[$side] ?? null;
-            if ($n !== null && $line->startMs - $passages[$n]->endMs < self::GAP_MS && preg_match('/[۔؟]$/u', $passages[$n]->text) === 1) {
-                $said = $passages[$n];
-                $passages[$n] = new Segment($line->channel, $line->speaker, $said->startMs, $line->endMs, $said->text.' '.$line->text, [...$said->words, ...$line->words]);
-                $linesOf[$n][] = $k;
+            $n = $open[$side] ?? count($said);
+            $said[$n][] = $k;
+            $open[$side] = $line->goesOn ? $n : null;
+        }
+        [$passages, $linesOf] = [[], []];
+        foreach ($said as $keys) {
+            $lines = array_map(fn (int $k): Segment => $segments[$k], $keys);
+            $text = implode(' ', array_column($lines, 'text'));
+            if (count($keys) > 1 && count(self::echoWords($text)) <= self::ECHO_MAX_WORDS) {
+                $passages[] = new Segment($lines[0]->channel, $lines[0]->speaker, $lines[0]->startMs, end($lines)->endMs, $text, array_merge(...array_column($lines, 'words')));
+                $linesOf[] = $keys;
 
                 continue;
             }
-            $newest[$side] = count($passages);
-            [$passages[], $linesOf[]] = [$line, [$k]];
+            foreach ($keys as $n => $k) {
+                [$passages[], $linesOf[]] = [$lines[$n], [$k]];
+            }
         }
 
         return [$passages, $linesOf];
@@ -251,9 +257,10 @@ final class TranscriptNormalizer
     private static function saidMeanwhile(Segment $line, Segment $said, float $threshold): bool
     {
         [$cover, $runs, $total] = self::matched($line->text, $said->text);
+        $slack = self::wordTimes($said, $total) === null ? self::ECHO_START_MS : self::ECHO_WORD_MS;
 
         return $cover * 100 >= $threshold
-            && array_filter($runs, fn (array $run): bool => abs($line->startMs - self::saidAt($said, $run[0], $total)) <= self::ECHO_START_MS) !== [];
+            && array_filter($runs, fn (array $run): bool => abs($line->startMs - self::saidAt($said, $run[0], $total)) <= $slack) !== [];
     }
 
     /**

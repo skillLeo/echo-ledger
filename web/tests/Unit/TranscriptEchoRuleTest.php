@@ -282,20 +282,22 @@ describe('coverage, as the desktop app measures it', function () {
 describe('a long passage that is cut at its full stops', function () {
     $said = ['ہم اگلے ہفتے نئی ویب سائٹ کا کام شروع کریں گے اور پہلے ہوم پیج بنائیں گے۔', 'اس کے بعد بلاگ اور رابطے کا صفحہ تیار ہو گا جس میں تین دن لگیں گے۔',
         'پھر ہم سب صفحے موبائل پر دیکھ کر چھوٹی غلطیاں ٹھیک کریں گے۔', 'آخر میں آپ کو لنک بھیج دیں گے تاکہ آپ آرام سے دیکھ لیں۔'];
-    /** A side's words, one after the other from $from, as the engine gives them, cut into lines. */
-    $lines = function (int $channel, string $text, int $from = 10_000): array {
+    /** What a side says, one word every $each ms and $pause ms after a full stop, as the engine gives it. */
+    $words = function (string $text, int $from = 10_000, int $each = 450, int $pause = 0): array {
         $words = [];
-        foreach (explode(' ', $text) as $n => $word) {
-            $words[] = new Word($word, $from + $n * 450, $from + $n * 450 + 400);
+        foreach (explode(' ', $text) as $word) {
+            $words[] = new Word($word, $from, $from + $each - 50);
+            $from += $each + (str_ends_with($word, '۔') ? $pause : 0);
         }
 
-        return TranscriptNormalizer::segmentWords($words, $channel, $channel === 1 ? 'Me' : 'Client');
+        return $words;
     };
+    $lines = fn (int $channel, array $words): array => TranscriptNormalizer::segmentWords($words, $channel, $channel === 1 ? 'Me' : 'Client');
     $texts = fn (array $kept): array => array_map(fn (Segment $s): array => [$s->channel, $s->text], $kept);
 
-    it('is one passage heard twice, also when the echo lacks a full stop and is cut elsewhere', function (bool $known) use ($said, $lines, $texts) {
-        $theirs = $lines(2, implode(' ', $said));
-        $echo = $lines(1, implode(' ', [$said[0], rtrim($said[1], '۔'), $said[2], $said[3]]), 10_250);
+    it('is one passage heard twice, also when the echo lacks a full stop and is cut elsewhere', function (bool $known) use ($said, $words, $lines, $texts) {
+        $theirs = $lines(2, $words(implode(' ', $said)));
+        $echo = $lines(1, $words(implode(' ', [$said[0], rtrim($said[1], '۔'), $said[2], $said[3]]), 10_250));
         expect($theirs)->toHaveCount(2)->and($echo)->toHaveCount(2)->and($echo[0]->endMs)->toBeGreaterThan($theirs[0]->endMs + 2_000);
 
         $kept = TranscriptNormalizer::dedupeBleed(TranscriptNormalizer::sortByStart([...$theirs, ...$echo]), levels: $known ? fn (Segment $s): array => ECHO_LOUD_SYSTEM : null);
@@ -303,39 +305,61 @@ describe('a long passage that is cut at its full stops', function () {
         expect($texts($kept))->toBe([[2, $said[0].' '.$said[1]], [2, $said[2].' '.$said[3]]]);
     })->with(['the levels not known' => [false], 'the other side was louder' => [true]]);
 
-    it('goes without your own reply behind it, a sentence of its own', function () use ($said, $lines, $texts) {
-        $reply = 'جی بالکل کل صبح سے شروع کریں۔';
-        $echo = $lines(1, implode(' ', [$said[0], $said[1], $reply]), 10_250);
-        expect($echo)->toHaveCount(2)->and($echo[1]->text)->toBe($reply);
+    it('goes without your own reply behind it', function (string $echoEnd, string $reply) use ($said, $words, $lines, $texts) {
+        $theirs = implode(' ', array_slice($said, 0, 3));
+        $echo = $lines(1, $words($said[0].' '.$said[1].' '.$echoEnd.$reply, 10_250));
+        expect($echo)->toHaveCount(2)->and($echo[1]->text)->toBe($echoEnd.$reply);
 
-        $kept = TranscriptNormalizer::dedupeBleed([...$lines(2, $said[0].' '.$said[1]), ...$echo]);
+        $kept = TranscriptNormalizer::dedupeBleed([...$lines(2, $words($theirs)), ...$echo]);
 
-        expect($texts($kept))->toBe([[2, $said[0].' '.$said[1]], [1, $reply]]);
-    });
+        expect($texts($kept))->toBe([...$texts($lines(2, $words($theirs))), [1, $echoEnd.$reply]]);
+    })->with([
+        'a sentence of its own' => ['', 'جی بالکل کل صبح سے شروع کریں۔'],
+        'on one line with the end of the echo' => [rtrim($said[2], '۔').' ', 'جی بالکل کل صبح سے شروع۔'],
+    ]);
 
-    it('goes without your read-back of its last words, said after them', function () use ($said, $lines, $texts) {
-        $readBack = 'جس میں تین دن لگیں گے۔';
-        $echo = $lines(1, implode(' ', [$said[0], $said[1], $readBack]), 10_250);
+    it('goes without your read-back of its last words, said after them', function (string $theirEnd, string $readBack, int $pause) use ($said, $words, $lines, $texts) {
+        $theirs = rtrim($said[0], '۔').' '.rtrim($said[1], '۔').' '.rtrim($said[2], '۔').' '.$theirEnd;
+        $echo = $lines(1, $words($theirs.' '.$readBack, 10_250, 300, $pause));
         expect($echo)->toHaveCount(2)->and($echo[1]->text)->toBe($readBack);
 
-        $kept = TranscriptNormalizer::dedupeBleed([...$lines(2, $said[0].' '.$said[1]), ...$echo]);
+        $kept = TranscriptNormalizer::dedupeBleed([...$lines(2, $words($theirs, each: 300)), ...$echo]);
 
-        expect($texts($kept))->toBe([[2, $said[0].' '.$said[1]], [1, $readBack]]);
-    });
+        expect($texts($kept))->toBe([[2, $theirs], [1, $readBack]]);
+    })->with([
+        'five words' => ['اس میں پورے تین دن لگیں گے۔', 'پورے تین دن لگیں گے۔', 50],
+        'a price, at once' => ['اس کی قیمت پانچ ہزار ریال۔', 'پانچ ہزار ریال۔', 200],
+        'a price, a little later' => ['اس کی قیمت پانچ ہزار ریال۔', 'پانچ ہزار ریال۔', 400],
+        'a "not"' => ['اس سے پہلے ممکن نہیں ہے۔', 'ممکن نہیں ہے۔', 200],
+    ]);
 
-    it('ends at a silence: two of them are two, however long both are together', function () use ($said, $lines) {
-        [$first, $second] = [implode(' ', $said), implode(' ', [$said[2], $said[0], $said[3], $said[1]])];
+    it('ends at a silence: two of them are two, however long both are together', function () use ($said, $words, $lines) {
         $without = fn (string $text, int $stop): string => (string) preg_replace_callback('/۔/u', function () use (&$stop): string {
             return $stop-- === 0 ? '' : '۔';
         }, $text);
-        $theirs = [...$lines(2, $first), ...$lines(2, $second, 42_000)];
-        $echo = [...$lines(1, $without($first, 1), 10_250), ...$lines(1, $without($second, 1), 42_250)];
-        expect(count($echo))->toBeGreaterThan(2);
+        [$first, $second] = [implode(' ', $said), implode(' ', [$said[2], $said[0], $said[3], $said[1]])];
+        $theirs = $lines(2, [...$words($first), ...$words($second, 42_000)]);
+        $echo = $lines(1, [...$words($without($first, 1), 10_250), ...$words($without($second, 1), 42_250)]);
 
-        $kept = TranscriptNormalizer::dedupeBleed(TranscriptNormalizer::sortByStart([...$theirs, ...$echo]));
-
-        expect($kept)->toEqual($theirs);
+        expect(TranscriptNormalizer::dedupeBleed(TranscriptNormalizer::sortByStart([...$theirs, ...$echo])))->toEqual($theirs);
     });
+
+    it('goes on in its next line only after an Urdu or Arabic full stop, as what they say does', function (string $stop, bool $goesOn) use ($said, $words, $lines) {
+        $text = str_replace('۔', $stop, implode(' ', $said));
+        $cut = $lines(2, [...$words($text), ...$words($text, 60_000)]);
+
+        expect(array_map(fn (Segment $s): bool => $s->goesOn, $cut))->toBe([$goesOn, false, $goesOn, false])
+            ->and($cut[0]->withLanguage('ur')->goesOn)->toBe($goesOn)
+            ->and($cut[0]->toArray())->not->toHaveKey('goes_on');
+    })->with([['۔', true], ['؟', true], ['.', false]]);
+
+    it('is never made of lines that an engine wrote as its own, one a sentence', function (array $segments) {
+        expect(TranscriptNormalizer::dedupeBleed($segments))->toBe($segments);
+    })->with([
+        'your question before their answer' => [[new Segment(1, 'Me', 0, 1_100, 'پانچ ہزار ریال؟'), new Segment(2, 'Client', 1_300, 1_900, 'جی ہاں۔'), new Segment(2, 'Client', 2_000, 3_100, 'پانچ ہزار ریال۔')]],
+        'your read-back while they ask on' => [[new Segment(2, 'Client', 0, 1_200, 'پانچ ہزار ڈالر۔'), new Segment(2, 'Client', 1_300, 2_600, 'کیا یہ ٹھیک ہے؟'), new Segment(1, 'Me', 1_350, 2_500, 'پانچ ہزار ڈالر۔')]],
+        'you say it first' => [[new Segment(1, 'Me', 100, 1_300, 'ہم کل صبح ملتے ہیں۔'), new Segment(2, 'Client', 200, 1_000, 'جی بالکل۔'), new Segment(2, 'Client', 1_200, 2_900, 'ایک منٹ رکیے۔'), new Segment(2, 'Client', 3_000, 4_200, 'ہم کل صبح ملتے ہیں۔')]],
+    ]);
 });
 
 describe('long lines and long calls', function () {
