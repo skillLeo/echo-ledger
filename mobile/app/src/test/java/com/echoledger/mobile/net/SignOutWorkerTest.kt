@@ -1,0 +1,347 @@
+package com.echoledger.mobile.net
+
+import androidx.work.BackoffPolicy
+import androidx.work.Data
+import androidx.work.ListenableWorker
+import androidx.work.NetworkType
+import androidx.work.WorkInfo
+import androidx.work.WorkManager
+import androidx.work.testing.TestListenableWorkerBuilder
+import androidx.work.testing.WorkManagerTestInitHelper
+import com.echoledger.mobile.data.EndedSignIn
+import com.echoledger.mobile.testsupport.AppTest
+import com.echoledger.mobile.testsupport.DEFAULT_RECORDING_ID
+import com.echoledger.mobile.testsupport.FakeServer
+import com.echoledger.mobile.testsupport.ServerFixtures
+import com.echoledger.mobile.testsupport.awaitJobOver
+import com.echoledger.mobile.testsupport.pairLocally
+import com.echoledger.mobile.testsupport.pumpUntil
+import com.echoledger.mobile.testsupport.storeRecording
+import com.echoledger.mobile.util.AppClock
+import java.io.File
+import java.time.Instant
+import java.time.ZoneOffset
+import java.util.UUID
+import kotlinx.coroutines.runBlocking
+import mockwebserver3.MockResponse
+import mockwebserver3.SocketEffect
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.robolectric.shadows.ShadowLog
+
+/**
+ * Sign out on the phone ends the sign-in on its server too (docs/API.md, `POST /api/devices/sign-out`): at once when the
+ * server can be reached, else later, each with the key it was signed in with. The phone was signed out before any of this.
+ */
+class SignOutWorkerTest : AppTest() {
+    private val path = "/api/devices/sign-out"
+    private val done = ListenableWorker.Result.success()
+    private val later = ListenableWorker.Result.retry()
+
+    @After
+    fun noKeyWasWrittenDown() {
+        AppClock.reset()
+        val said = ShadowLog.getLogs().filter { "eld_" in "${it.tag} ${it.msg} ${it.throwable?.stackTraceToString()}" }
+        assertEquals("a key in the log", emptyList<ShadowLog.LogItem>(), said)
+    }
+
+    /** Signed in at [at] with [key], then signed out on the phone. */
+    private fun signedOut(key: String, at: FakeServer = server) = runBlocking {
+        app.pairLocally(at, key)
+        app.graph.settings.clearPairing(tellServer = true)
+        app.graph.invalidateApi()
+    }
+
+    private fun run(): ListenableWorker.Result {
+        val run = TestListenableWorkerBuilder<SignOutWorker>(app).build().startWork()
+        pumpUntil("the servers to be asked") { run.isDone }
+        return run.get()
+    }
+
+    private fun kept(): List<String> = runBlocking { app.graph.settings.endedSignIns().map { it.key } }
+
+    private fun key(): String? = runBlocking { app.graph.settings.token() }
+
+    /** The keys [at] was told to end, in order. */
+    private fun told(at: FakeServer = server): List<String?> = at.requestsTo("POST", path).map { it.headers["Authorization"] }
+
+    private fun jobs(): List<WorkInfo> = WorkManager.getInstance(app).getWorkInfosForUniqueWork(SignOutWorker.NAME).get()
+
+    private fun waiting(): WorkInfo = jobs().single { it.state == WorkInfo.State.ENQUEUED }
+
+    /** Runs a job that waits, as with a connection and with its time come. */
+    private fun runNow(job: WorkInfo) {
+        val driver = WorkManagerTestInitHelper.getTestDriver(app)!!
+        if (job.initialDelayMillis > 0) driver.setInitialDelayMet(job.id)
+        driver.setAllConstraintsMet(job.id)
+        pumpUntil("the job to run") { jobs().first { it.id == job.id }.state.isFinished }
+        awaitJobOver(job.id)
+    }
+
+    /** What Android's own list of work has under [field] of [job], beyond what it tells everybody. */
+    private fun written(job: WorkInfo, field: String): Any? {
+        val work = WorkManager.getInstance(app)
+        val list = work.javaClass.getMethod("getWorkDatabase").invoke(work)!!
+        val rows = list.javaClass.getMethod("workSpecDao").invoke(list)!!
+        val row = rows.javaClass.getMethod("getWorkSpec", String::class.java).invoke(rows, "${job.id}")!!
+        return row.javaClass.getField(field).get(row)
+    }
+
+    private fun clock(at: Instant) = AppClock.fix(at, ZoneOffset.UTC)
+
+    // ---- what the server says ------------------------------------------------------------------------------------------
+
+    @Test
+    fun `a sign-out is told with the key that ended, and forgotten once the server has ended it`() {
+        signedOut("1|eld_first")
+        server.on("POST", path, FakeServer.empty(204))
+
+        assertEquals(done, run())
+
+        assertEquals(listOf("Bearer 1|eld_first"), told())
+        assertEquals(emptyList<String>(), kept())
+        assertEquals(done, run())
+        assertEquals("told once", 1, told().size)
+    }
+
+    @Test
+    fun `a sign-in the server has ended before is forgotten too`() {
+        signedOut("1|eld_first")
+        server.on("POST", path, FakeServer.json(401, """{"message":"Unauthenticated.","code":"unauthenticated"}"""))
+
+        assertEquals(done, run())
+
+        assertEquals(listOf("Bearer 1|eld_first"), told())
+        assertEquals(emptyList<String>(), kept())
+    }
+
+    @Test
+    fun `every other answer keeps it for the next try`() {
+        signedOut("1|eld_first")
+        val codes = mapOf(
+            401 to "otp_required",
+            403 to "account_suspended",
+            404 to "not_found",
+            405 to "method_not_allowed",
+            426 to "update_required",
+            429 to "rate_limited",
+            500 to "server_error",
+            503 to "maintenance"
+        )
+        val refusals = codes.map { (status, code) -> FakeServer.json(status, """{"message":"Not now.","code":"$code"}""") }
+        val pages = listOf(200, 401, 403, 404, 503).map { status ->
+            MockResponse.Builder().code(status).addHeader("Content-Type", "text/html").body("<html>Sign in to this Wi-Fi</html>").build()
+        }
+        val redirects = listOf(301, 302, 303, 307, 308).map { status ->
+            MockResponse.Builder().code(status).addHeader("Location", "${server.baseUrl}/elsewhere").build()
+        }
+        val odd = listOf(FakeServer.empty(200), FakeServer.empty(401), FakeServer.json(401, """{"message":"Unauthenticated."}"""))
+        server.on(FakeServer.ANY, "/elsewhere", FakeServer.empty(204))
+        for (answer in refusals + pages + redirects + odd) {
+            server.on("POST", path, answer)
+            assertEquals("$answer", later, run())
+            assertEquals("$answer", listOf("1|eld_first"), kept())
+        }
+        assertTrue("no key follows a redirect", server.requests.none { it.url.encodedPath == "/elsewhere" })
+    }
+
+    @Test
+    fun `without internet it is kept, and told later`() {
+        signedOut("1|eld_first")
+        server.on("POST", path, MockResponse.Builder().onRequestStart(SocketEffect.CloseSocket()).build())
+        assertEquals(later, run())
+        assertEquals(listOf("1|eld_first"), kept())
+
+        server.on("POST", path, FakeServer.empty(204))
+        assertEquals(done, run())
+        assertEquals(emptyList<String>(), kept())
+    }
+
+    // ---- whose key goes where ------------------------------------------------------------------------------------------
+
+    @Test
+    fun `two sign-outs without internet are both told later, each with its own key to its own server`() {
+        FakeServer().use { other ->
+            signedOut("1|eld_first")
+            signedOut("2|eld_second", other)
+            assertEquals(listOf("1|eld_first", "2|eld_second"), kept())
+            server.on("POST", path, FakeServer.empty(503))
+            other.on("POST", path, FakeServer.empty(204))
+
+            assertEquals("one server is away: the other is told all the same", later, run())
+            assertEquals(listOf("1|eld_first"), kept())
+
+            server.on("POST", path, FakeServer.empty(204))
+            assertEquals(done, run())
+            assertEquals(emptyList<String>(), kept())
+            assertEquals(listOf("Bearer 1|eld_first", "Bearer 1|eld_first"), told())
+            assertEquals(listOf("Bearer 2|eld_second"), told(other))
+        }
+    }
+
+    @Test
+    fun `whoever has signed in since stays signed in`() {
+        signedOut("1|eld_first")
+        runBlocking { app.pairLocally(server, "2|eld_second") }
+        server.on("POST", path, FakeServer.empty(204))
+
+        assertEquals(done, run())
+
+        assertEquals("never with the key that is here now", listOf("Bearer 1|eld_first"), told())
+        assertEquals("2|eld_second", key())
+        assertTrue(runBlocking { app.graph.settings.current().paired })
+    }
+
+    @Test
+    fun `the phone's own key is never sent, also when it is the one that was kept`() {
+        signedOut("1|eld_first")
+        runBlocking { app.pairLocally(server, "1|eld_first") }
+        server.on("POST", path, FakeServer.empty(204))
+
+        assertEquals(done, run())
+
+        assertTrue(server.requests.isEmpty())
+        assertEquals(emptyList<String>(), kept())
+        assertEquals("1|eld_first", key())
+    }
+
+    @Test
+    fun `a sign-out that comes while the server answers is not lost`() {
+        signedOut("1|eld_first")
+        server.on("POST", path) {
+            signedOut("2|eld_second")
+            FakeServer.empty(204)
+        }
+
+        assertEquals(done, run())
+
+        assertEquals(listOf("2|eld_second"), kept())
+    }
+
+    @Test
+    fun `its server is asked with the pins it was signed in with`() {
+        val ended = EndedSignIn("https://echo.example.com", listOf(ServerFixtures.PIN_A), "1|eld_first", 0)
+
+        val pin = SignOutWorker.client(ended).http.certificatePinner.pins.single()
+
+        assertEquals("echo.example.com", pin.pattern)
+        assertEquals(ServerFixtures.PIN_A, "$pin")
+    }
+
+    // ---- a recording on its way up -------------------------------------------------------------------------------------
+
+    /** An upload runs in Android's list of work: the server has its first question, and answers once [gate] opens. */
+    private fun uploadRuns(gate: FakeServer.Hold): UUID {
+        app.storeRecording()
+        server.on("POST", "/api/sessions") {
+            gate.await(60)
+            FakeServer.json(201, ServerFixtures.sessionCreated(uploadStatus = "ready"))
+        }
+        UploadWorker.enqueue(app, DEFAULT_RECORDING_ID)
+        val work = WorkManager.getInstance(app)
+        val upload = work.getWorkInfosForUniqueWork("upload-$DEFAULT_RECORDING_ID").get().single().id
+        WorkManagerTestInitHelper.getTestDriver(app)!!.setAllConstraintsMet(upload)
+        pumpUntil("the upload to be on its way") { server.requestsTo("POST", "/api/sessions").size == 1 }
+        assertEquals(WorkInfo.State.RUNNING, work.getWorkInfoById(upload).get()!!.state)
+        return upload
+    }
+
+    @Test
+    fun `a recording on its way up goes to its end first, then the sign-out is told`() {
+        val gate = server.hold()
+        runBlocking { app.pairLocally(server, "1|eld_first") }
+        val upload = uploadRuns(gate)
+        server.on("POST", path, FakeServer.empty(204))
+        runBlocking {
+            app.graph.settings.clearPairing(tellServer = true)
+            app.graph.invalidateApi()
+            SignOutWorker.start(app)
+        }
+
+        runNow(waiting())
+        assertEquals("the key is still the upload's", emptyList<String?>(), told())
+        assertEquals(listOf("1|eld_first"), kept())
+        assertTrue("${waiting().initialDelayMillis} ms", waiting().initialDelayMillis in 1..60_000)
+        runNow(waiting())
+        assertEquals("and still", emptyList<String?>(), told())
+
+        gate.open()
+        pumpUntil("the upload's end") { WorkManager.getInstance(app).getWorkInfoById(upload).get()!!.state.isFinished }
+        awaitJobOver(upload)
+        assertNull("the recording arrived", app.graph.recordings.get(DEFAULT_RECORDING_ID))
+        assertEquals("Bearer 1|eld_first", server.requestsTo("POST", "/api/sessions").single().headers["Authorization"])
+
+        runNow(waiting())
+        assertEquals(listOf("Bearer 1|eld_first"), told())
+        assertEquals(emptyList<String>(), kept())
+        assertTrue("no job is left", jobs().all { it.state.isFinished })
+    }
+
+    @Test
+    fun `it is not waited for longer than ten minutes after the sign-out`() {
+        val gate = server.hold()
+        val start = Instant.parse("2027-01-01T08:00:00Z")
+        clock(start)
+        runBlocking { app.pairLocally(server, "1|eld_first") }
+        val upload = uploadRuns(gate)
+        server.on("POST", path, FakeServer.empty(204))
+        runBlocking { app.graph.settings.clearPairing(tellServer = true) }
+
+        clock(start.plusSeconds(570))
+        assertEquals(done, run())
+        assertEquals(emptyList<String?>(), told())
+        assertEquals("it comes again when the ten minutes are over", 30_000L, waiting().initialDelayMillis)
+
+        clock(start.plusSeconds(600))
+        assertEquals(done, run())
+        assertEquals(listOf("Bearer 1|eld_first"), told())
+        assertEquals(emptyList<String>(), kept())
+
+        gate.open()
+        awaitJobOver(upload)
+    }
+
+    // ---- the job -------------------------------------------------------------------------------------------------------
+
+    @Test
+    fun `it is one job with a connection, at once for a new sign-out, and it says nothing of whom it is for`() {
+        signedOut("1|eld_first")
+        runBlocking { SignOutWorker.start(app) }
+        val first = jobs().single()
+        assertEquals(WorkInfo.State.ENQUEUED, first.state)
+        assertEquals(NetworkType.CONNECTED, first.constraints.requiredNetworkType)
+        assertEquals(0L, first.initialDelayMillis)
+        assertEquals(setOf(SignOutWorker::class.java.name), first.tags)
+        assertEquals("that list is not encrypted", Data.EMPTY, written(first, "input"))
+        assertEquals(BackoffPolicy.EXPONENTIAL, written(first, "backoffPolicy"))
+        assertEquals(60_000L, written(first, "backoffDelayDuration"))
+
+        runBlocking { SignOutWorker.ifNeeded(app) }
+        assertEquals("the app's start leaves one that waits", first.id, jobs().single().id)
+        signedOut("2|eld_second")
+        runBlocking { SignOutWorker.start(app) }
+        assertNotEquals("a new sign-out waits for nobody's next try", first.id, jobs().single().id)
+    }
+
+    @Test
+    fun `at the app's start it is asked for when a sign-in is still to be ended, and only then`() {
+        runBlocking { SignOutWorker.ifNeeded(app) }
+        runBlocking { SignOutWorker.start(app) }
+        assertEquals("nothing to tell", emptyList<WorkInfo>(), jobs())
+
+        signedOut("1|eld_first")
+        runBlocking { SignOutWorker.ifNeeded(app) }
+        server.on("POST", path, FakeServer.empty(204))
+        runNow(waiting())
+        assertEquals(listOf("Bearer 1|eld_first"), told())
+
+        // The start reads the settings a moment after the app is up, off the main thread, and looks then.
+        val start = File("src/main/java/com/echoledger/mobile/EchoLedgerApp.kt").readText()
+            .substringAfter("val warm = Runnable {").substringBefore("main.postDelayed(warm, SETTINGS_WARM_MS)")
+        assertTrue(start, "graph.scope.launch(Dispatchers.IO)" in start && "SignOutWorker.ifNeeded(this@EchoLedgerApp)" in start)
+    }
+}

@@ -55,6 +55,18 @@ class ApiClientEndpointsTest {
     // ---- pairing and configuration ------------------------------------------------------------------------------
 
     @Test
+    fun `a sign-out ends the sign-in of its own key and says nothing else`() = runBlocking {
+        server.on("POST", "/api/devices/sign-out", FakeServer.empty(204))
+
+        assertTrue(client().signOut())
+
+        val request = only("POST", "/api/devices/sign-out")
+        assertEquals("Bearer $token", request.headers["Authorization"])
+        assertEquals("application/json", request.headers["Accept"])
+        assertEquals("{}", request.bodyText())
+    }
+
+    @Test
     fun `register posts the pairing request without credentials and parses the registration`() = runBlocking {
         server.on("POST", "/api/devices/register", FakeServer.json(201, ServerFixtures.registerResponse()))
 

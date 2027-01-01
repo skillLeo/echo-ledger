@@ -89,6 +89,8 @@ class EchoLedgerApp : Application() {
                         Notifications.followSwitches(this@EchoLedgerApp, read)
                     }
                 }
+                // A sign-in that is over here and that its server could not be told of yet.
+                runCatching { com.echoledger.mobile.net.SignOutWorker.ifNeeded(this@EchoLedgerApp) }
             }
         }
         val main = android.os.Handler(android.os.Looper.getMainLooper())

@@ -103,6 +103,9 @@ const val HTTPS_ONLY = "The server address must use https://"
 /** The longest name of a caller the server reads. */
 private const val WHO_NAME = 300
 
+/** How long telling the server of a sign-out may take. */
+private const val SIGN_OUT_MS = 15_000L
+
 /** The header that tells the server this app's version (it keeps the device's app version up to date). */
 const val APP_VERSION_HEADER = "X-App-Version"
 
@@ -332,6 +335,21 @@ class ApiClient(
     suspend fun signOutEverywhere() {
         call(request("account/sign-out-everywhere").post("{}".toRequestBody(jsonType)).build(), null as KSerializer<Unit>?)
     }
+
+    /**
+     * `POST /api/devices/sign-out` (since 2.0.0-TBD): ends the sign-in this client's key belongs to. True once it has ended:
+     * `204`, or the server's own 401, which says that it had before. Everything else says nothing about it: a firewall's page,
+     * an older server's 405, a redirect (none is followed). [limitMs]: for the whole of it.
+     */
+    suspend fun signOut(limitMs: Long = SIGN_OUT_MS): Boolean = withContext(Dispatchers.IO) {
+        val once = http.newBuilder().callTimeout(limitMs, TimeUnit.MILLISECONDS).followRedirects(false).followSslRedirects(false).build()
+        once.newCall(request("devices/sign-out").post("{}".toRequestBody(jsonType)).build()).execute().use { resp ->
+            resp.code == 204 || (resp.code == 401 && codeOf(resp.body.string()) == "unauthenticated")
+        }
+    }
+
+    private fun codeOf(body: String): String? = runCatching { ApiJson.parseToJsonElement(body).jsonObject["code"] }.getOrNull()
+        ?.let { (it as? JsonPrimitive)?.contentOrNull }
 
     /** `DELETE /api/account` (since v1.5), confirmed with the password or a two-factor code; when it will be deleted. */
     suspend fun deleteAccount(password: String?, otp: String?): String? {

@@ -4,17 +4,21 @@ import android.os.Build
 import android.os.Looper
 import androidx.work.WorkInfo
 import androidx.work.WorkManager
+import androidx.work.testing.WorkManagerTestInitHelper
 import com.echoledger.mobile.BuildConfig
 import com.echoledger.mobile.core.PairingPayload
 import com.echoledger.mobile.data.AppSettings
 import com.echoledger.mobile.data.LibraryItem
+import com.echoledger.mobile.net.SignOutWorker
 import com.echoledger.mobile.testsupport.AppTest
 import com.echoledger.mobile.testsupport.FakeServer
 import com.echoledger.mobile.testsupport.ServerFixtures
+import com.echoledger.mobile.testsupport.awaitJobOver
 import com.echoledger.mobile.testsupport.bodyText
 import com.echoledger.mobile.testsupport.delaySettingsEmission
 import com.echoledger.mobile.testsupport.pairLocally
 import com.echoledger.mobile.testsupport.pumpUntil
+import com.echoledger.mobile.testsupport.settle
 import com.echoledger.mobile.testsupport.storeRecording
 import com.echoledger.mobile.widget.WidgetStateStore
 import java.time.Duration
@@ -724,6 +728,84 @@ class MainViewModelTest : AppTest() {
         val after = runBlocking { app.graph.api() }
         assertNotNull(after)
         assertTrue(before !== after)
+    }
+
+    // ---- a sign-in that ends here ends on its server too ---------------------------------------------------------------
+
+    private fun tellings(): List<WorkInfo> =
+        WorkManager.getInstance(app).getWorkInfosForUniqueWork(SignOutWorker.NAME).get(10, TimeUnit.SECONDS)
+
+    private fun stillToTell(): List<String> = runBlocking { app.graph.settings.endedSignIns().map { it.key } }
+
+    /** The server's own yes or no to the key that is signed in: it has ended the sign-in itself. */
+    private fun assertNothingToTell() {
+        assertNull(storedToken())
+        assertEquals(emptyList<String>(), stillToTell())
+        assertEquals(emptyList<WorkInfo>(), tellings())
+    }
+
+    @Test
+    fun `signing out without internet is over at once, and the server is told once it can be reached`() {
+        pairLocally()
+        server.onAny(MockResponse.Builder().onRequestStart(SocketEffect.CloseSocket()).build())
+
+        val job = vm.unpair()
+        pumpUntil("unpair") { job.isCompleted }
+
+        assertNull(storedToken())
+        assertFalse(settings().paired)
+        assertTrue("nobody waited for the server", server.requests.isEmpty())
+        val telling = tellings().single()
+        assertEquals("with a connection", WorkInfo.State.ENQUEUED, telling.state)
+
+        server.on("POST", "/api/devices/sign-out", FakeServer.empty(204))
+        WorkManagerTestInitHelper.getTestDriver(app)!!.setAllConstraintsMet(telling.id)
+        pumpUntil("the server to know") { tellings().single().state == WorkInfo.State.SUCCEEDED }
+        awaitJobOver(telling.id)
+        val told = server.requestsTo("POST", "/api/devices/sign-out").single()
+        assertEquals("Bearer 7|eld_testtoken", told.headers["Authorization"])
+        assertEquals(emptyList<String>(), stillToTell())
+    }
+
+    @Test
+    fun `a sign-in over another one ends the one before, never itself`() {
+        serveLibrary()
+        server.on("POST", "/api/devices/sign-out", FakeServer.empty(204))
+        serveRegistration()
+        vm.pair(server.baseUrl, "ABCD-1234", "")
+        awaitMessage()
+        assertEquals("the first one takes nobody's place", emptyList<WorkInfo>(), tellings())
+
+        server.on("POST", "/api/devices/register", FakeServer.json(201, ServerFixtures.registerResponse("8|eld_next")))
+        vm.consumeMessage()
+        vm.pair(server.baseUrl, "ABCD-1234", "")
+        awaitMessage()
+        awaitNotBusy()
+        assertEquals("8|eld_next", storedToken())
+        assertEquals(listOf(token), stillToTell())
+
+        val telling = tellings().single()
+        WorkManagerTestInitHelper.getTestDriver(app)!!.setAllConstraintsMet(telling.id)
+        pumpUntil("the server to know") { tellings().single().state == WorkInfo.State.SUCCEEDED }
+        awaitJobOver(telling.id)
+        assertEquals(
+            listOf("Bearer $token"),
+            server.requestsTo("POST", "/api/devices/sign-out").map { it.headers["Authorization"] }
+        )
+        assertEquals("8|eld_next", storedToken())
+    }
+
+    @Test
+    fun `a sign-in the server has ended itself leaves nothing to tell`() {
+        pairLocally()
+        server.on("GET", "/api/library", FakeServer.json(401, """{"message":"Unauthenticated.","code":"unauthenticated"}"""))
+        syncNow()
+        assertNothingToTell()
+
+        pairLocally()
+        server.on("POST", "/api/account/sign-out-everywhere", FakeServer.empty(204))
+        assertTrue(settle { vm.signOutEverywhere() })
+        assertNothingToTell()
     }
 
     @Test

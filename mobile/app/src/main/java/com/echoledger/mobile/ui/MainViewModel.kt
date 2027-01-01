@@ -29,6 +29,7 @@ import com.echoledger.mobile.data.TranscriptViewsDto
 import com.echoledger.mobile.net.ApiClient
 import com.echoledger.mobile.net.ApiException
 import com.echoledger.mobile.net.NotPairedException
+import com.echoledger.mobile.net.SignOutWorker
 import com.echoledger.mobile.net.UploadWorker
 import com.echoledger.mobile.privilege.HelperConnection
 import com.echoledger.mobile.update.SelfUpdate
@@ -384,6 +385,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             )
         }
         graph.invalidateApi()
+        // A sign-in this one took the place of ends on its server as well.
+        SignOutWorker.start(getApplication())
         // The server starts every account in English. Told beside the read below, never before it: this account's waiting
         // recordings go after that read, and must not wait longer for it.
         if (language != null) setAccountLanguage(language)
@@ -802,10 +805,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         WidgetStateStore.refresh(getApplication())
     }
 
+    /** Sign out: here at once and always. The server hears of it in the background, as soon as it can be reached. */
     fun unpair() = viewModelScope.launch {
-        graph.settings.clearPairing()
+        graph.settings.clearPairing(tellServer = true)
         forgetAccount()
         graph.invalidateApi()
+        SignOutWorker.start(getApplication())
         WidgetStateStore.refresh(getApplication())
     }
 
