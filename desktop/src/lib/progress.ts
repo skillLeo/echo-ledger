@@ -5,7 +5,7 @@
 // The words are read when they are asked for, in the account's language, or in English when the caller says `lang` "en"
 // (a window still in English: classic's).
 import type { ExportView, LibraryItem, TranscriptProgress, TranscriptView, UploadItem, ViewsSummary } from "./ipc";
-import { wordsIn, type Lang } from "../i18n/locale.ts";
+import { isolate, lineDir, wordsIn, type Lang } from "../i18n/locale.ts";
 import { connectionFault } from "./connection";
 import { uploadFault } from "./uploadFaults";
 
@@ -140,6 +140,9 @@ export function pausedLine(why: string | null | undefined, lang?: Lang): string 
   }
 }
 
+/** A sentence of the server's: in the catalogue's words where it has them, else as it came, in its own direction inside an Urdu line. */
+const serversOwn = (said: string, lang?: Lang) => (lineDir(said, lang) === "ltr" ? isolate(said) : said);
+
 /**
  * Why an upload stopped, in a customer's words: what happened, and that it is still on this computer. The core keeps the
  * sound until the server has all of it; only where its file is gone from here is that not true, and then trying again
@@ -150,7 +153,7 @@ export function stoppedLine(why: string | null | undefined, lang?: Lang): { text
   const fault = uploadFault(why);
   if (fault === "gone") return { text: t("This recording isn't on this computer any more"), again: false };
   const what = fault === "incomplete" ? t("It didn't arrive complete.")
-    : fault === "deleted" ? t("This recording was deleted on the server, so its upload was stopped.") : why;
+    : fault === "deleted" ? t("This recording was deleted on the server, so its upload was stopped.") : why && serversOwn(t(why), lang);
   return { text: [what, t("It is still on this computer.")].filter(Boolean).join(" "), again: true };
 }
 
