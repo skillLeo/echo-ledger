@@ -29,6 +29,8 @@
     @else
         @if ($audio)
             <audio controls preload="metadata" src="{{ $audio }}" style="width: 100%;"></audio>
+        @elseif ($withoutAudio)
+            <p class="text-sm text-gray-500 dark:text-gray-400">{{ __('Only the transcript of this recording was sent to you, not its audio.') }}</p>
         @endif
         @forelse ($lines as $line)
             <p class="text-sm" dir="auto" style="margin: 0;">

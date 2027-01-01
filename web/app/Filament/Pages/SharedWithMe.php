@@ -142,13 +142,18 @@ class SharedWithMe extends Page implements HasTable
             ->requiresConfirmation()
             ->modalHeading(__('Save a copy?'))
             ->modalDescription(fn (SentItem $item): string => match (true) {
-                $item->kind === 'project' => __('The project and its recordings are copied into this workspace. Your copy stays when the sender deletes theirs.'),
+                $item->kind === 'project' => __('The project and its recordings are copied into this workspace. Your copy stays when the sender deletes theirs.')
+                    // Their own are copied whole.
+                    .($item->client?->user_id === $this->person()->id ? '' : ' '.__('Some recordings, like videos, are copied as their transcript only, and left out if they have none yet.')),
                 // A film somebody imported: its file stays with them.
-                Teammates::savesWithoutAudio($item, $this->person()) => __('The recording is copied with its transcript, without its audio. Your copy stays when the sender deletes theirs.'),
+                Teammates::nothingToSave($item, $this->person()) => __('Only the transcript of this recording was sent to you, not its audio.').' '.__('The transcript is not ready yet.'),
+                Teammates::withoutAudio($item, $this->person()) => __('The recording is copied with its transcript, without its audio. Your copy stays when the sender deletes theirs.'),
                 ConsoleV2::library() => __('The recording, its audio and transcript are copied into this workspace\'s recordings, with no project. Your copy stays when the sender deletes theirs.'),
                 default => __('The recording, its audio and transcript are copied into this workspace\'s Inbox. Your copy stays when the sender deletes theirs.'),
             })
             ->modalSubmitActionLabel(__('Save'))
+            ->modalSubmitAction(fn (Action $action, SentItem $item): Action|false => Teammates::nothingToSave($item, $this->person()) ? false : $action)
+            ->modalCancelActionLabel(fn (SentItem $item): ?string => Teammates::nothingToSave($item, $this->person()) ? __('Close') : null)
             ->action(fn (SentItem $item) => $this->save($item));
     }
 
@@ -178,8 +183,11 @@ class SharedWithMe extends Page implements HasTable
         $url = isset($copy['client_id'])
             ? ClientResource::getUrl('view', ['record' => $copy['client_id']])
             : CaptureSessionResource::getUrl('view', ['record' => $copy['session_id']]);
+        // Never fewer than were sent without saying so.
+        $left = $copy['left_out'] ?? 0;
+        $saved = __('Saved to your library').($left > 0 ? ' · '.__(':count without a transcript left out', ['count' => $left]) : '');
         // The whole notice opens the copy (since v1.6.1), so it needs no button of its own.
-        Notification::make()->title(__('Saved to your library'))->body(__('Your copy is yours to edit, share or delete. Click to open it.'))->success()
+        Notification::make()->title($saved)->body(__('Your copy is yours to edit, share or delete. Click to open it.'))->success()
             ->url($url)->send();
     }
 
@@ -190,24 +198,25 @@ class SharedWithMe extends Page implements HasTable
         if ($item->kind === 'project') {
             return ['item' => $item, 'sessions' => $teammates->sharedSessions($this->person())
                 ->whereIn('client_id', $item->client !== null ? app(ProjectTree::class)->withDescendants($item->client) : [])
-                ->latest('started_at')->limit(200)->get(), 'lines' => [], 'audio' => null];
+                ->latest('started_at')->limit(200)->get(), 'lines' => [], 'audio' => null, 'withoutAudio' => false];
         }
         $session = $item->captureSession;
         if (! $session instanceof CaptureSession) {
-            return ['item' => $item, 'sessions' => null, 'lines' => [], 'audio' => null];
+            return ['item' => $item, 'sessions' => null, 'lines' => [], 'audio' => null, 'withoutAudio' => false];
         }
         $session = Teammates::readOnly($session);
         $transcript = $session->transcripts()->where('kind', TranscriptKind::Final->value)->where('status', TranscriptStatus::Completed->value)->first();
         $primary = $session->recordings()->where('role', RecordingRole::Primary->value)->first();
+        $stored = $primary !== null && $primary->isReady();
+        // No player for a film, as on a shared page (Teammates::givesFile()); its transcript is below.
+        $plays = $stored && Teammates::givesFile($session, $primary, $this->person()->id);
 
         return [
             'item' => $item,
             'sessions' => null,
             'lines' => $transcript instanceof Transcript ? app(TranscriptExporter::class)->lines($transcript, $session) : [],
-            // No player for a film, as on a shared page (Teammates::givesFile()); its transcript is below.
-            'audio' => $primary !== null && $primary->isReady() && Teammates::givesFile($session, $primary, $this->person()->id)
-                ? URL::temporarySignedRoute('api.recordings.audio', now()->addMinutes(self::AUDIO_LINK_MINUTES), ['recording' => $primary->id])
-                : null,
+            'audio' => $plays ? URL::temporarySignedRoute('api.recordings.audio', now()->addMinutes(self::AUDIO_LINK_MINUTES), ['recording' => $primary->id]) : null,
+            'withoutAudio' => $stored && ! $plays,
         ];
     }
 

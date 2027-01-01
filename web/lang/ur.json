@@ -2240,6 +2240,8 @@
     "The project and its recordings are copied into this workspace. Your copy stays when the sender deletes theirs.": "پروجیکٹ اور اس کی ریکارڈنگز اس ورک اسپیس میں کاپی ہو جاتی ہیں۔ بھیجنے والا اپنی حذف کر دے تو بھی آپ کی کاپی رہتی ہے۔",
     "The recording, its audio and transcript are copied into this workspace's Inbox. Your copy stays when the sender deletes theirs.": "ریکارڈنگ، اس کی آڈیو اور ٹرانسکرپٹ اس ورک اسپیس کے ان باکس میں کاپی ہو جاتی ہیں۔ بھیجنے والا اپنی حذف کر دے تو بھی آپ کی کاپی رہتی ہے۔",
     "The recording is copied with its transcript, without its audio. Your copy stays when the sender deletes theirs.": "ریکارڈنگ اپنی ٹرانسکرپٹ کے ساتھ کاپی ہو جاتی ہے، آڈیو کے بغیر۔ بھیجنے والا اپنی حذف کر دے تو بھی آپ کی کاپی رہتی ہے۔",
+    "Some recordings, like videos, are copied as their transcript only, and left out if they have none yet.": "کچھ ریکارڈنگز (جیسے ویڈیوز) کی صرف ٹرانسکرپٹ کاپی ہوتی ہے، اور جن کی ابھی ٹرانسکرپٹ نہیں وہ چھوڑ دی جاتی ہیں۔",
+    "Only the transcript of this recording was sent to you, not its audio.": "آپ کو اس ریکارڈنگ کی صرف ٹرانسکرپٹ بھیجی گئی ہے، اس کی آڈیو نہیں۔",
     "It goes off your list. The sender keeps theirs.": "یہ آپ کی فہرست سے ہٹ جاتی ہے۔ بھیجنے والے کے پاس ان کی اپنی رہتی ہے۔",
     "Removed from Shared with me": "میرے ساتھ شیئر شدہ سے ہٹا دیا گیا",
     "Nothing shared with you yet": "ابھی آپ کے ساتھ کچھ شیئر نہیں ہوا",

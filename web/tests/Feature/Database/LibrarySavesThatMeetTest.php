@@ -47,6 +47,7 @@ use Illuminate\Support\Facades\Storage;
 use Symfony\Component\HttpKernel\Exception\ConflictHttpException;
 use Tests\Feature\Api\Support\Fixtures;
 use Tests\Feature\Api\Support\InteractsWithDeviceApi;
+use Tests\Feature\Api\Support\MediaBytes;
 use Tests\Feature\Security\Support\SecurityFixtures as Fx;
 use Tests\Feature\Storage\Support\StorageFixtures as St;
 
@@ -295,6 +296,24 @@ describe('sharing', function () {
 
         expect(($this->save)($again))->toBe($saved)->and(($this->copies)())->toBe(1)
             ->and(($this->save)(SentItem::query()->sole()))->not->toBe($saved)->and(($this->copies)())->toBe(2);
+    });
+
+    it('looks into what came into a project while the save waited for its turn', function () {
+        $project = ($this->project)('Acme');
+        $file = fn (string $title, string $bytes): Recording => Fx::readyRecording(Fx::session($this->owner, $this->device, ['status' => SessionStatus::Completed, 'title' => $title, 'client_id' => $project->id]), $bytes);
+        $send = fn (): int => app(Teammates::class)->send($this->owner, Client::acrossPeople()->findOrFail($project->id), ['ana@example.test'], null);
+        $file('First', Fixtures::audio(3000));
+        $send();
+        $happened = meanwhile('/^select \* from workspaces where workspaces\.id = /', function () use ($file, $send): void {
+            $file('Second', Fixtures::audio(4000));
+            $file('Film', MediaBytes::video());
+            $send();
+        });
+        $saved = ($this->save)(SentItem::query()->sole());
+
+        // The film has no transcript, so there is nothing of it to copy.
+        expect($happened())->toBe(1)->and($saved['left_out'])->toBe(1)
+            ->and(CaptureSession::acrossPeople()->where('user_id', $this->ana->id)->withCount('recordings')->orderBy('title')->pluck('recordings_count', 'title')->all())->toBe(['First' => 1, 'Second' => 1]);
     });
 
     it('copies nothing that is no longer shared', function (Closure $end) {

@@ -37,7 +37,6 @@ use App\Support\EmailAddress;
 use App\Support\UrduText;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
-use Illuminate\Support\Collection as SupportCollection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Storage;
@@ -310,13 +309,20 @@ final class Teammates
         return (int) $session->user_id === $userId || SoundOnly::of($recording);
     }
 
-    /** Whether a copy of [$item] comes without its audio: the recording's file is no sound that [$person] gets. */
-    public static function savesWithoutAudio(SentItem $item, User $person): bool
+    /** Whether [$item]'s recording comes to [$person] without its audio: the file is there, and no sound that they get. */
+    public static function withoutAudio(SentItem $item, User $person): bool
     {
         $session = $item->captureSession;
         $primary = $session?->recordings()->where('role', RecordingRole::Primary->value)->first();
 
         return $session instanceof CaptureSession && $primary instanceof Recording && $primary->isReady() && ! self::givesFile($session, $primary, $person->id);
+    }
+
+    /** Whether there is nothing of [$item]'s recording to copy yet: it comes without its audio, and its transcript is not finished. */
+    public static function nothingToSave(SentItem $item, User $person): bool
+    {
+        return self::withoutAudio($item, $person)
+            && $item->captureSession?->finalTranscript()->where('status', TranscriptStatus::Completed->value)->doesntExist() === true;
     }
 
     /** The sender's project and device are theirs: a received recording is shown in no project, from no device. */
@@ -331,26 +337,22 @@ final class Teammates
      * Saves a copy into the workspace: a recording with its audio (encrypted again under the copy's id), final
      * transcript, views, bookmarks and screen moments, in the Inbox; a project with its subfolders and their
      * recordings, at the top. `507 storage_full` (since STO-B) when the copy does not fit the person's storage. The copy is independent
-     * of the original. A film (givesFile()) is copied without its file: its transcript is what there is to keep, so
-     * `409 nothing_to_export` before that is finished, and a project's copy leaves such a film out.
+     * of the original. A film (givesFile()) is copied without its file: its transcript is what there is to keep. Before that
+     * is finished a project's copy leaves the film out and `left_out` says how many; `409 nothing_to_export` when nothing
+     * else is there.
      *
-     * @return array{session_id: string}|array{client_id: string}
+     * @return array{session_id: string}|array{client_id: string, left_out: int}
      */
     public function save(User $person, int $workspaceId, SentItem $item): array
     {
         // Since v1.5 a viewer opens what was sent to them but keeps no library: `403 not_allowed`.
         app(Workspaces::class)->assertCanRecord($person, $workspaceId);
         $this->written = [];
-        // The first look at a file decrypts it (SoundOnly keeps the answer), so they are looked at before anything is locked.
-        foreach ($this->sessionsOf($item)->load('recordings') as $session) {
-            foreach ($session->recordings as $recording) {
-                if ($recording->isReady()) {
-                    self::givesFile($session, $recording, $person->id);
-                }
-            }
-        }
+        // Looking into a file decrypts it, so all of them are looked into before anything is locked.
+        $sent = $this->sessionsOf($item);
+        $looked = $this->lookInto($this->storedFilesOf($sent), $sent, $person);
         try {
-            $result = DB::transaction(function () use ($person, $workspaceId, $item): array {
+            $result = DB::transaction(function () use ($person, $workspaceId, $item, $looked): array {
                 // One copy at a time in the workspace, with its projects' other changes waiting: two saves at once
                 // cannot both pass the plan's storage, and copied folders take names that are free (ProjectTree::place).
                 ProjectTree::lock($workspaceId);
@@ -362,15 +364,25 @@ final class Teammates
                 }
                 // The person's storage with every copy saved until now in it.
                 app(StorageMeter::class)->settleLocked($person->id);
-                $key = $now->kind === 'project' && $now->client !== null ? 'client_id' : 'session_id';
+                $project = $now->kind === 'project' && $now->client !== null;
+                $sessions = $this->sessionsOf($now);
+                $stored = $this->storedFilesOf($sessions);
+                // What came into it since then is looked into now.
+                $looked += $this->lookInto($stored->reject(fn (Recording $r): bool => isset($looked[$r->id])), $sessions, $person);
+                $files = $stored->filter(fn (Recording $r): bool => $looked[$r->id] === true);
+                $nothing = $this->withNothingToCopy($stored, $files);
+                $answer = fn (string $id): array => $project ? ['client_id' => $id, 'left_out' => count($nothing)] : ['session_id' => $id];
                 // Save sent twice (a second tap, an app that waited too long): the copy made meanwhile is the answer.
                 if ($now->saved_id !== null && $now->saved_id !== $item->saved_id) {
-                    return [$key => (string) $now->saved_id];
+                    return $answer((string) $now->saved_id);
                 }
-                $sessions = $this->sessionsOf($now);
-                [$files, $nothing] = $this->filesToCopy($sessions, $person);
-                if ($key === 'session_id' && $nothing !== []) {
-                    throw new ApiError(409, 'nothing_to_export', 'The transcript is not ready yet.');
+                foreach ($stored as $recording) {
+                    if ($looked[$recording->id] instanceof Throwable) {
+                        throw $looked[$recording->id];
+                    }
+                }
+                if ($nothing !== [] && count($nothing) === $sessions->count()) {
+                    throw new ApiError(409, 'nothing_to_export', $project ? 'None of these recordings has a finished transcript.' : 'The transcript is not ready yet.');
                 }
                 $sessions = $sessions->except($nothing);
                 // The audio and, since v1.5, the screen moments: the copy takes as much room as what it has of the original. A
@@ -379,7 +391,7 @@ final class Teammates
                 $bytes = (int) $files->sum(fn (Recording $r): int => (int) ($r->stored_size_bytes > 0 ? $r->stored_size_bytes : $r->declared_size_bytes))
                     + (int) Screen::query()->withoutGlobalScope(WorkspaceScope::class)->whereIn('capture_session_id', $sessions->modelKeys())->sum(DB::raw('COALESCE(stored_bytes, bytes)'));
                 app(PlanLimits::class)->assertStorage($workspaceId, $bytes, $person->id);
-                if ($key === 'client_id') {
+                if ($project) {
                     $folders = $this->copyTree($now->client, null, $workspaceId, $person);
                     foreach ($sessions as $session) {
                         $this->copySession($session, $files, $workspaceId, $person, $folders[$session->client_id] ?? null);
@@ -395,7 +407,7 @@ final class Teammates
                 // With the copy, so whoever waits at the lock finds it: the one id of the copy, a project's or a recording's.
                 $item->forceFill(['saved_at' => now(), 'saved_id' => $id])->save();
 
-                return [$key => $id];
+                return $answer($id);
             });
         } catch (Throwable $e) {
             // The rows were rolled back: the encrypted copies already written must not stay behind.
@@ -419,39 +431,58 @@ final class Teammates
     }
 
     /**
-     * The stored files of [$sessions] that a copy for [$person] has, and which recordings it would have nothing of: a film
-     * whose transcript is not finished could neither be heard nor read.
-     *
      * @param  Collection<int, CaptureSession>  $sessions
-     * @return array{0: SupportCollection<int, Recording>, 1: list<string>}
+     * @return Collection<int, Recording>
      */
-    private function filesToCopy(Collection $sessions, User $person): array
+    private function storedFilesOf(Collection $sessions): Collection
     {
-        [$files, $films] = Recording::query()->whereIn('capture_session_id', $sessions->modelKeys())->orderBy('id')->get()
-            ->filter(fn (Recording $r): bool => $r->isReady())
-            ->partition(fn (Recording $r): bool => $this->copiesFile($sessions->findOrFail($r->capture_session_id), $r, $person));
-        $read = Transcript::query()->whereIn('capture_session_id', $films->pluck('capture_session_id'))->where('kind', TranscriptKind::Final->value)
-            ->where('status', TranscriptStatus::Completed->value)->pluck('capture_session_id');
-
-        return [$files, array_values($films->pluck('capture_session_id')->diff($files->pluck('capture_session_id'))->diff($read)->unique()->all())];
+        return Recording::query()->whereIn('capture_session_id', $sessions->modelKeys())->orderBy('id')->get()->filter(fn (Recording $r): bool => $r->isReady());
     }
 
     /**
-     * Whether the copy for [$person] has this file: as givesFile(), but a "no" is looked at once more. SoundOnly::of() also
-     * says no of a file that could not be read just now, and a copy is for good: such a file ends the save, as ever, and
-     * never makes a copy without its sound.
+     * Whether a copy for [$person] has each of [$files], by its id: as givesFile(), but a "no" is looked at once more.
+     * SoundOnly::of() also says no of a file that could not be read just now, and a copy is for good: of such a file this has
+     * what went wrong, which ends the save, as ever, so no copy is made without its sound for that.
+     *
+     * @param  Collection<int, Recording>  $files
+     * @param  Collection<int, CaptureSession>  $sessions  theirs
+     * @return array<string, bool|Throwable>
      */
-    private function copiesFile(CaptureSession $session, Recording $recording, User $person): bool
+    private function lookInto(Collection $files, Collection $sessions, User $person): array
     {
-        if (self::givesFile($session, $recording, $person->id)) {
-            return true;
+        $looked = [];
+        foreach ($files as $file) {
+            $plain = null;
+            try {
+                $looked[$file->id] = self::givesFile($sessions->findOrFail($file->capture_session_id), $file, $person->id)
+                    || SoundOnly::in(new SplFileObject($plain = $this->uploads->decryptToTemp($file), 'rb'));
+            } catch (Throwable $e) {
+                $looked[$file->id] = $e;
+            } finally {
+                if ($plain !== null) {
+                    @unlink($plain);
+                }
+            }
         }
-        $plain = $this->uploads->decryptToTemp($recording);
-        try {
-            return SoundOnly::in(new SplFileObject($plain, 'rb'));
-        } finally {
-            @unlink($plain);
-        }
+
+        return $looked;
+    }
+
+    /**
+     * The recordings of [$stored] that a copy with [$files] of them would have nothing of: a film whose transcript is not
+     * finished can neither be heard nor read.
+     *
+     * @param  Collection<int, Recording>  $stored
+     * @param  Collection<int, Recording>  $files
+     * @return list<string>
+     */
+    private function withNothingToCopy(Collection $stored, Collection $files): array
+    {
+        $films = $stored->pluck('capture_session_id')->diff($files->pluck('capture_session_id'))->unique();
+        $read = Transcript::query()->whereIn('capture_session_id', $films)->where('kind', TranscriptKind::Final->value)
+            ->where('status', TranscriptStatus::Completed->value)->pluck('capture_session_id');
+
+        return array_values($films->diff($read)->all());
     }
 
     /** @return list<string> the encrypted files the save in progress has written */
@@ -487,8 +518,8 @@ final class Teammates
         return $map;
     }
 
-    /** @param  SupportCollection<int, Recording>  $files  every stored file the save copies (filesToCopy()), this recording's among them */
-    private function copySession(CaptureSession $original, SupportCollection $files, int $workspaceId, User $person, ?string $clientId): CaptureSession
+    /** @param  Collection<int, Recording>  $files  every stored file the save copies, this recording's among them */
+    private function copySession(CaptureSession $original, Collection $files, int $workspaceId, User $person, ?string $clientId): CaptureSession
     {
         $project = $original->client_id !== null ? Client::acrossPeople()->find($original->client_id) : null;
         $copy = new CaptureSession([
