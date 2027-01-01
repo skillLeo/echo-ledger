@@ -38,7 +38,7 @@ beforeEach(function () {
     $this->owner = Fx::user(['name' => 'Sample Owner', 'email' => 'owner@example.test']);
     $this->device = Fx::device($this->owner);
     $this->project = Fx::client($this->owner);
-    fakeClientAi();
+    $this->ai = fakeClientAi();
     $call = clientCall($this, $this->project)->id;
     $this->writes = fn () => app(ClientWorkspace::class)->makeNotes(CaptureSession::query()->withoutGlobalScopes()->findOrFail($call));
     $this->memory = fn (): array => ClientMemoryItem::query()->withoutGlobalScopes()->where('client_id', $this->project->id)->orderBy('kind')->orderBy('id')->pluck('text', 'id')->all();
@@ -56,7 +56,7 @@ afterEach(fn () => putBackWhatWasThere($this));
 
 /** Our run holds the workspace (shared) and has not read the lines; it holds the notes and has read them. */
 const BEFORE_THE_LINES = '/^select id from workspaces /';
-const AFTER_THE_LINES = '/^select line\.\* from call_notes /';
+const AFTER_THE_LINES = '/^select line\.\*, call_notes\.sections from call_notes /';
 
 it('keeps what a person changes while the notes are on their way into the memory', function () {
     $happened = meanwhile(BEFORE_THE_LINES, fn () => ($this->changes)()->assertOk());
@@ -149,6 +149,33 @@ it('lets a second run of the same notes wait when the first one has looked, also
 
     expect($happened())->toBe(1)->and($waits)->toBeTrue()->and(array_values(($this->memory)()))->toBe(['Added: Dark mode', 'Launch on November 15', 'Hosting plan (verify)']);
 })->skip(fn () => ! locksRows(), 'Only MariaDB and MySQL lock rows.');
+
+it('puts into the memory what stands in the notes, also when another run of them is done after ours has saved its own', function () {
+    $says = fn (string $words) => $this->ai->sections = ['decisions' => [['text' => $words, 'lines' => [3], 'verify' => false]]];
+    $happened = meanwhile('/^update call_notes /', function () use ($says): void {
+        $says('Launch without music');
+        ($this->writes)();
+    });
+    $says('Launch with music');
+    ($this->writes)();
+
+    $notes = CallNote::query()->withoutGlobalScopes()->sole()->sections['decisions'];
+    expect($happened())->toBe(1)->and(array_column($notes, 'text'))->toBe(['Launch without music'])->and(array_values(($this->memory)()))->toBe(['Launch without music']);
+});
+
+it('leaves the memory of a project alone when the call has notes of another project by now', function () {
+    $left = ($this->memory)();
+    $other = Fx::client($this->owner, 'Second');
+    $happened = meanwhile('/^update call_notes /', function () use ($other): void {
+        CaptureSession::query()->withoutGlobalScopes()->update(['client_id' => $other->id]);
+        ($this->writes)();
+    });
+    $this->ai->sections = ['decisions' => [['text' => 'Launch with music', 'lines' => [3], 'verify' => false]]];
+    ($this->writes)();
+
+    expect($happened())->toBe(1)->and(($this->memory)())->toBe($left)
+        ->and(ClientMemoryItem::query()->withoutGlobalScopes()->where('client_id', $other->id)->pluck('text')->all())->toBe(['Launch with music']);
+});
 
 it('writes nothing into a memory that was deleted with its project while the notes were written', function () {
     $happened = meanwhile('/^update usage_ledger /', fn () => app(ProjectTree::class)->delete(Client::query()->withoutGlobalScopes()->findOrFail($this->project->id)));

@@ -23,8 +23,8 @@ uses(InteractsWithDeviceApi::class);
 require_once __DIR__.'/Support/client_workspace_helpers.php';
 
 /*
- * The notes of a call written again: what a person pinned or changed in the project's memory stays as they left it, the
- * point it stands for is not added a second time, and every line that nobody touched is made new.
+ * The notes of a call written again: what a person pinned or changed in the project's memory stays as they left it, the same
+ * words are not added a second time, everything else the notes say is, and every line that nobody touched is made new.
  */
 beforeEach(function () {
     Queue::fake();
@@ -46,6 +46,31 @@ function callAbout(object $test, Client $project): CaptureSession
         fn (int $at, string $text): array => ['channel' => 2, 'speaker' => 'Client', 'start_ms' => $at, 'end_ms' => $at + 3_000, 'text' => $text], array_keys($said), $said)]);
 
     return $call;
+}
+
+/** What is said in the second line of the call, and in its last one. */
+function callSays(object $test, string $second, string $last = 'So we start in spring'): void
+{
+    $transcript = $test->call->finalTranscript()->firstOrFail();
+    $segments = $transcript->segments;
+    [$segments[1]['text'], $segments[4]['text']] = [$second, $last];
+    $transcript->update(['segments' => $segments]);
+}
+
+/**
+ * The memory after notes that say [$new] at the moment of [$kept]: a line the notes wrote and a person pinned, or wrote as
+ * [$before] and a person changed. The call says all of it.
+ *
+ * @return list<string>
+ */
+function besideKept(object $test, string $kept, ?string $before, string $new): array
+{
+    callSays($test, ($before ?? $kept).'. '.$new);
+    notesSay($test, ['decisions', $before ?? $kept, 1]);
+    changeMemoryLine($test, $before ?? $kept, $before === null ? ['pinned' => true] : ['text' => $kept]);
+    notesSay($test, ['decisions', $new, 1]);
+
+    return array_values(memoryWords($test->client));
 }
 
 /** The next notes of a call, each as [section, words, the line of the call it comes from], and the notes written with them. */
@@ -105,7 +130,7 @@ describe('writing the notes of a call again', function () {
         'nothing' => [[], 'Launch in spring', false],
     ]);
 
-    it('adds a point again only when the changed line does not stand for it', function (array $note, ?string $added) {
+    it('leaves out only a line that says the same, word for word, and adds every other one', function (array $note, ?string $added) {
         notesSay($this, ['decisions', 'Launch in spring', 1]);
         $changed = changeMemoryLine($this, 'Launch in spring', ['text' => 'Launch in autumn']);
 
@@ -114,96 +139,168 @@ describe('writing the notes of a call again', function () {
         $now = memoryWords($this->client);
         expect(array_values($now))->toBe($added !== null ? ['Launch in autumn', $added] : ['Launch in autumn'])->and(array_key_first($now))->toBe($changed);
     })->with([
-        'the same moment in other words' => [['decisions', 'They go live when it gets warm', 1], null],
-        'four seconds later' => [['decisions', 'They go live when it gets warm', 2], null],
-        'ten seconds later' => [['decisions', 'They go live when it gets warm', 3], 'They go live when it gets warm'],
-        'another moment, with the words it has' => [['decisions', 'Launch in autumn', 4], null],
-        'another moment, with the words it had' => [['decisions', 'Launch in spring', 4], null],
-        'another moment, with other spaces and capitals' => [['decisions', "launch \u{00A0} in  SPRING", 4], null],
-        'another moment, as a point to check' => [['to_confirm', 'Launch in spring', 4], null],
-        'another moment in other words' => [['decisions', 'They go live when it gets warm', 4], 'They go live when it gets warm'],
-        'the same moment, of another kind' => [['to_confirm', 'Who pays the launch', 1], 'Who pays the launch (verify)'],
+        'the words it has' => [['decisions', 'Launch in autumn', 1], null],
+        'the words it has, minutes later' => [['decisions', 'Launch in autumn', 4], null],
+        'the words it has, with other spaces and capitals' => [['decisions', "launch \u{00A0} in  AUTUMN", 4], null],
+        'the words it had' => [['decisions', 'Launch in spring', 1], null],
+        'the words it had, four seconds later' => [['decisions', 'Launch in spring', 2], null],
+        'the words it had, with other spaces and capitals' => [['decisions', 'launch in  SPRING', 1], null],
+        // At another moment they may be what was agreed in the end.
+        'the words it had, ten seconds later' => [['decisions', 'Launch in spring', 3], 'Launch in spring'],
+        'the words it had, minutes later' => [['decisions', 'Launch in spring', 4], 'Launch in spring'],
+        'the words it has, as a question' => [['to_confirm', 'Launch in autumn', 1], 'Launch in autumn (verify)'],
+        'the words it had, as a question' => [['to_confirm', 'Launch in spring', 1], 'Launch in spring (verify)'],
+        'other words, minutes later' => [['decisions', 'The launch is in spring', 4], 'The launch is in spring'],
+        'other words at its moment, of another kind' => [['changes', 'Dark mode', 1], 'Added: Dark mode'],
     ]);
 
-    it('leaves the person\'s price where the notes say another one, and merges nothing', function (string $price) {
-        notesSay($this, ['decisions', 'The price is 5,000 riyals', 1]);
-        changeMemoryLine($this, 'The price is 5,000 riyals', ['text' => 'The price is 4,500 riyals']);
+    it('never leaves out what a person would miss: another word, the same number for something else, a "not"', function (string $kept, ?string $before, string $new) {
+        $added = besideKept($this, $kept, $before, $new);
 
-        notesSay($this, ['decisions', $price, 1]);
-
-        expect(array_values(memoryWords($this->client)))->toBe(['The price is 4,500 riyals']);
-    })->with(['The price is 5,000 riyals', 'It costs 5,000 riyals']);
-
-    it('leaves out only what the changed line stands for when one sentence of the call has two points', function (array $notes, array $added) {
-        notesSay($this, ['decisions', 'Launch in spring', 1], ['decisions', 'The price is 5,000 riyals', 1]);
-        changeMemoryLine($this, 'Launch in spring', ['text' => 'Launch in autumn']);
-
-        notesSay($this, ...array_map(fn (string $text): array => ['decisions', $text, 1], $notes));
-
-        expect(array_values(memoryWords($this->client)))->toBe(['Launch in autumn', ...$added]);
+        // Beside a line that a person changed it has the mark, so they see which of the two to look at.
+        expect($added)->toBe([$kept, $before === null ? $new : "{$new} (verify)"]);
     })->with([
-        'both again' => [['Launch in spring', 'The price is 5,000 riyals'], ['The price is 5,000 riyals']],
-        'both in other words' => [['The launch is in spring', 'Price: 5,000 riyals'], ['Price: 5,000 riyals']],
-        'both in other words, the other way round' => [['Price: 5,000 riyals', 'The launch is in spring'], ['Price: 5,000 riyals']],
-        'only the untouched one' => [['The price is 5,000 riyals'], ['The price is 5,000 riyals']],
-        'only the untouched one, in other words' => [['Price: 5,000 riyals'], ['Price: 5,000 riyals']],
-        'only the changed one, in other words' => [['The launch is in spring'], []],
-        'a third point' => [['The launch is in spring', 'Price: 5,000 riyals', 'Blue is the colour'], ['Price: 5,000 riyals', 'Blue is the colour']],
-        'a third point, and the changed one as it was' => [['Launch in spring', 'Price: 5,000 riyals', 'Blue is the colour'], ['Price: 5,000 riyals', 'Blue is the colour']],
-        // Nobody can tell whose place it takes: it stands there rather than nowhere.
-        'one that is like neither' => [['Somebody pays for it'], ['Somebody pays for it']],
-        'none' => [[], []],
+        ['The price is 5,000 riyals', null, 'Ahmad pays 5,000 riyals in advance'],
+        ['The price is 5,000 riyals', null, 'The price is 5,000 riyals a month'],
+        ['The price is 5,000 riyals', null, 'The price is not 5,000 riyals'],
+        ['The price is 5,000 riyals', null, 'A deposit of 5,000 riyals is paid back'],
+        ['Ahmad pays Ali 5,000 riyals', null, 'Ali pays Ahmad 5,000 riyals'],
+        ['We launch on 5 March', null, 'We stop on 5 March'],
+        ['The price is 4,500 riyals', 'The price is 5,000 riyals', 'Delivery costs 5,000 riyals'],
+        ['Half now, 50% on delivery', null, '50% on delivery'],
+        ['Launch in autumn', 'Launch in spring', 'Launch in winter'],
+        ['Ahmad pays the hosting', 'Ahmd pays the hosting', 'Ali pays the hosting'],
+        ['Ahmad pays the hosting', 'Ahmd pays the hosting', 'Ahmad does not pay the hosting'],
+        ['Dark mode for the shop', 'Dark mode', 'No dark mode'],
+        ['The shop opens in the morning', 'The shop opens early', 'The shop closes in the morning'],
+        ['Qeemat mazboot hai', 'Qeemat theek hai', 'Qeemat kamzor hai'],
+        ['Payment before delivery', 'Payment on delivery', 'Payment after delivery'],
     ]);
 
-    it('tells two points seconds apart by what is nearer, and two that a person touched each stand for their own', function (array $second, array $notes, array $left) {
-        notesSay($this, ['decisions', 'Launch in spring', 1], ['decisions', 'Blue is the colour', 2]);
-        changeMemoryLine($this, 'Launch in spring', ['text' => 'Launch in autumn']);
-        $second === [] ?: changeMemoryLine($this, 'Blue is the colour', $second);
+    it('lets a point stand there in other words too: a line too many, never one too few', function (string $kept, ?string $before, string $new) {
+        expect(besideKept($this, $kept, $before, $new))->toBe([$kept, $before === null ? $new : "{$new} (verify)"]);
+    })->with([
+        ['The price is 5,000 riyals', null, 'It costs 5,000 riyals'],
+        ['The price is 5,000 riyals', null, 'Price agreed: five thousand riyals'],
+        ['Launch on December 1', 'Launch on November 15', 'Launch is planned for November 15'],
+        ['Launch in autumn', 'Launch in spring', 'They go live in spring'],
+        ['The price is 4,500 riyals', 'The price is 5,000 riyals', 'Qeemat 5,000 riyal hai'],
+    ]);
 
-        notesSay($this, ...array_map(fn (array $note): array => ['decisions', ...$note], $notes));
+    it('adds another number beside a pinned line and beside a changed one', function (array $change, string $heard, string $note, array $left) {
+        callSays($this, 'Ahmd pays 5,000 riyals');
+        notesSay($this, ['decisions', 'Ahmd pays 5,000 riyals', 1]);
+        changeMemoryLine($this, 'Ahmd pays 5,000 riyals', $change);
+
+        callSays($this, $heard); // a better transcript
+        notesSay($this, ['decisions', $note, 1]);
 
         expect(array_values(memoryWords($this->client)))->toBe($left);
     })->with([
-        'nearer to the changed one' => [[], [['They go live when it gets warm', 1]], ['Launch in autumn']],
-        'nearer to the untouched one' => [[], [['They like it dark', 2]], ['Launch in autumn', 'They like it dark']],
-        'the untouched one, now at the moment of the other' => [[], [['Blue is the colour', 1]], ['Launch in autumn', 'Blue is the colour']],
-        'the untouched one, now minutes later' => [[], [['They go live when it gets warm', 1], ['Blue is the colour', 4]], ['Launch in autumn', 'Blue is the colour']],
-        'both touched' => [['pinned' => true], [['They like it dark', 2], ['They go live when it gets warm', 1]], ['Launch in autumn', 'Blue is the colour']],
-        'both touched, and a new point' => [['pinned' => true], [['They like it dark', 2], ['They go live when it gets warm', 1], ['Somebody pays for it', 1]], ['Launch in autumn', 'Blue is the colour', 'Somebody pays for it']],
+        'pinned, and now 15,000' => [['pinned' => true], 'Ahmd pays 15,000 riyals', 'Ahmd pays 15,000 riyals', ['Ahmd pays 5,000 riyals', 'Ahmd pays 15,000 riyals']],
+        'a name corrected, and now 15,000' => [['text' => 'Ahmad pays 5,000 riyals'], 'Ahmad pays 15,000 riyals', 'Ahmad pays 15,000 riyals', ['Ahmad pays 5,000 riyals', 'Ahmad pays 15,000 riyals (verify)']],
+        'pinned, and only a date four seconds later' => [['pinned' => true], 'Delivery is on 5 March', 'Delivery is on 5 March', ['Ahmd pays 5,000 riyals', 'Delivery is on 5 March']],
+        'a price corrected, and only a date' => [['text' => 'Ahmad pays 4,500 riyals'], 'Delivery is on 5 March', 'Delivery is on 5 March', ['Ahmad pays 4,500 riyals', 'Delivery is on 5 March (verify)']],
     ]);
 
-    it('knows an untouched line by its words when the notes now name the moment of the changed one', function () {
-        notesSay($this, ['decisions', 'Launch in spring', 1], ['decisions', 'Blue is the colour', 4]);
-        changeMemoryLine($this, 'Launch in spring', ['text' => 'Launch in autumn']);
+    it('keeps a pinned question beside the decision it has become, and "added" beside "removed"', function () {
+        notesSay($this, ['to_confirm', 'The price is 5,000 riyals', 1], ['changes', 'Dark mode', 3]);
+        changeMemoryLine($this, 'The price is 5,000 riyals (verify)', ['pinned' => true]);
+        changeMemoryLine($this, 'Added: Dark mode', ['pinned' => true]);
 
-        notesSay($this, ['decisions', 'Blue is the colour', 1]);
+        $this->ai->sections['to_confirm'] = [];
+        $this->ai->sections['decisions'][] = ['text' => 'The price is 5,000 riyals', 'lines' => [1], 'verify' => false];
+        $this->ai->sections['changes'][0]['kind'] = 'remove';
+        app(ClientWorkspace::class)->makeNotes($this->call);
 
-        expect(array_values(memoryWords($this->client)))->toBe(['Launch in autumn', 'Blue is the colour']);
+        expect(array_values(memoryWords($this->client)))->toBe(['Added: Dark mode', 'The price is 5,000 riyals (verify)', 'The price is 5,000 riyals', 'Removed: Dark mode']);
     });
 
-    it('knows the words the notes gave a line after two changes, and a point that is now a question too', function () {
+    it('marks what now stands beside a changed line at the same moment, and not what stood there before, word for word', function (array $notes, array $added) {
+        notesSay($this, ['decisions', 'Launch in spring', 1], ['decisions', 'The price is 5,000 riyals', 1]);
+        changeMemoryLine($this, 'Launch in spring', ['text' => 'Launch in autumn']);
+
+        foreach (['again', 'and again'] as $ignored) { // the mark neither goes nor doubles
+            notesSay($this, ...array_map(fn (string $text): array => ['decisions', $text, 1], $notes));
+            expect(array_values(memoryWords($this->client)))->toBe(['Launch in autumn', ...$added]);
+        }
+    })->with([
+        'both as they were' => [['Launch in spring', 'The price is 5,000 riyals'], ['The price is 5,000 riyals']],
+        'the changed one in other words' => [['The launch is in spring', 'The price is 5,000 riyals'], ['The launch is in spring (verify)', 'The price is 5,000 riyals']],
+        'both in other words' => [['Price: 5,000 riyals', 'The launch is in spring'], ['Price: 5,000 riyals (verify)', 'The launch is in spring (verify)']],
+        'both in another language' => [['Hosting ka kharcha Ahmad dega', 'Bahar mein shuru karenge'], ['Hosting ka kharcha Ahmad dega (verify)', 'Bahar mein shuru karenge (verify)']],
+        'a number that nobody said, marked already' => [['The launch is on 7 May'], ['The launch is on 7 May (verify)']],
+        'only the untouched one' => [['The price is 5,000 riyals'], ['The price is 5,000 riyals']],
+        'none' => [[], []],
+    ]);
+
+    it('marks nothing beside a pinned line, of another kind, seconds further on, or beside an old line of which nobody knows whether it was changed', function () {
+        notesSay($this, ['decisions', 'Launch in spring', 1]);
+        $line = changeMemoryLine($this, 'Launch in spring', ['pinned' => true]);
+        notesSay($this, ['decisions', 'The launch is in spring', 1]);
+        expect(array_values(memoryWords($this->client)))->toBe(['Launch in spring', 'The launch is in spring']);
+
+        // As the update marks a line of before it.
+        ClientMemoryItem::query()->whereKey($line)->update(['pinned' => false, 'edited_at' => now()]);
+        notesSay($this, ['decisions', 'The launch is in spring', 1]);
+        expect(array_values(memoryWords($this->client)))->toBe(['Launch in spring', 'The launch is in spring']);
+
+        $this->patchJson("/api/clients/{$this->client->id}/memory/{$line}", ['text' => 'Launch in autumn'])->assertOk();
+        notesSay($this, ['decisions', 'The launch is in spring', 3], ['changes', 'Dark mode', 1]);
+        expect(array_values(memoryWords($this->client)))->toBe(['Launch in autumn', 'The launch is in spring', 'Added: Dark mode']);
+    });
+
+    it('gives the mark of a line that is left out to one that was only pinned, once, and never to a person\'s words', function (array $change, string $note, string $left) {
+        callSays($this, 'The price is 5,000 riyals');
+        notesSay($this, ['decisions', 'The price is 5,000 riyals', 1]);
+        $id = changeMemoryLine($this, 'The price is 5,000 riyals', $change);
+
+        callSays($this, 'The price is fine'); // now nobody has said a number: the notes mark it
+        foreach (['again', 'and again'] as $ignored) {
+            notesSay($this, ['decisions', $note, 1]);
+            expect(memoryWords($this->client))->toBe([$id => $left]);
+        }
+        // The notes' mark is no change by a person.
+        expect(ClientMemoryItem::query()->sole()->pinned)->toBe($change['pinned'] ?? false)->and(ClientMemoryItem::query()->sole()->edited_at !== null)->toBe(isset($change['text']));
+    })->with([
+        'pinned' => [['pinned' => true], 'The price is 5,000 riyals', 'The price is 5,000 riyals (verify)'],
+        'changed, and the notes say the same now' => [['text' => 'The price is 4,500 riyals'], 'The price is 4,500 riyals', 'The price is 4,500 riyals'],
+        'changed, and the notes say what it was' => [['text' => 'The price is 4,500 riyals'], 'The price is 5,000 riyals', 'The price is 4,500 riyals'],
+        'changed and pinned' => [['text' => 'The price is 4,500 riyals', 'pinned' => true], 'The price is 4,500 riyals', 'The price is 4,500 riyals'],
+    ]);
+
+    it('does not bring back a mark that a person took away', function () {
+        notesSay($this, ['to_confirm', 'Hosting plan', 4]);
+        $id = changeMemoryLine($this, 'Hosting plan (verify)', ['text' => 'Hosting plan']);
+
+        notesSay($this, ['to_confirm', 'Hosting plan', 4]);
+
+        expect(memoryWords($this->client))->toBe([$id => 'Hosting plan']);
+    });
+
+    it('knows the words the notes gave a line after two changes, and nothing in between', function () {
         notesSay($this, ['decisions', 'Launch in spring', 1]);
         changeMemoryLine($this, 'Launch in spring', ['text' => 'Launch in autumn']);
         changeMemoryLine($this, 'Launch in autumn', ['text' => 'Launch in winter']);
 
-        notesSay($this, ['decisions', 'Launch in spring', 4]);
+        notesSay($this, ['decisions', 'Launch in spring', 1]);
         expect(array_values(memoryWords($this->client)))->toBe(['Launch in winter']);
 
-        // The question has the line's old words, the decision its moment.
-        notesSay($this, ['to_confirm', 'Launch in spring', 1], ['decisions', 'They go live when it gets warm', 1]);
-        expect(array_values(memoryWords($this->client)))->toBe(['Launch in winter']);
+        notesSay($this, ['decisions', 'Launch in autumn', 1]);
+        expect(array_values(memoryWords($this->client)))->toBe(['Launch in winter', 'Launch in autumn (verify)']);
     });
 
-    it('takes a line without a moment for the same point only by its words', function () {
+    it('knows a line without a moment by the words it has', function () {
         notesSay($this, ['decisions', 'Hello was said', 0]);
-        changeMemoryLine($this, 'Hello was said', ['pinned' => true]);
+        changeMemoryLine($this, 'Hello was said', ['text' => 'Good morning was said']);
         ClientMemoryItem::query()->update(['at_ms' => null]);
 
-        notesSay($this, ['decisions', 'They greet each other', 0]);
-        expect(array_values(memoryWords($this->client)))->toBe(['Hello was said', 'They greet each other']);
+        notesSay($this, ['decisions', 'Good morning was said', 0], ['decisions', 'They greet each other', 0]);
+        expect(array_values(memoryWords($this->client)))->toBe(['Good morning was said', 'They greet each other']);
 
+        // Nobody can tell whether it is the moment of these words.
         notesSay($this, ['decisions', 'Hello was said', 0]);
-        expect(array_values(memoryWords($this->client)))->toBe(['Hello was said']);
+        expect(array_values(memoryWords($this->client)))->toBe(['Good morning was said', 'Hello was said']);
     });
 
     it('takes away the second one of a pinned line that stands there twice since before', function () {
@@ -212,9 +309,24 @@ describe('writing the notes of a call again', function () {
         $pinned = ClientMemoryItem::query()->sole();
         ClientMemoryItem::query()->create([...$pinned->only(['workspace_id', 'client_id', 'kind', 'text', 'happened_on', 'source_type', 'source_id', 'at_ms']), 'pinned' => false]);
 
-        notesSay($this, ['decisions', 'The launch is in spring', 1]);
+        notesSay($this, ['decisions', 'Launch in spring', 1]);
 
         expect(memoryWords($this->client))->toBe([$pinned->id => 'Launch in spring']);
+    });
+
+    it('goes on after notes without the point, and shows the old words when they come back elsewhere', function () {
+        notesSay($this, ['decisions', 'The price is 5,000 riyals', 1]);
+        changeMemoryLine($this, 'The price is 5,000 riyals', ['text' => 'قیمت ۴۵۰۰ ریال ہے']);
+        notesSay($this);
+        notesSay($this);
+        expect(array_values(memoryWords($this->client)))->toBe(['قیمت ۴۵۰۰ ریال ہے']);
+
+        notesSay($this, ['decisions', 'The price is 5,000 riyals', 1]);
+        expect(array_values(memoryWords($this->client)))->toBe(['قیمت ۴۵۰۰ ریال ہے']);
+
+        callSays($this, 'Hello', 'The price is 5,000 riyals');
+        notesSay($this, ['decisions', 'The price is 5,000 riyals', 4]);
+        expect(array_values(memoryWords($this->client)))->toBe(['قیمت ۴۵۰۰ ریال ہے', 'The price is 5,000 riyals']);
     });
 
     it('leaves what is not of these notes: a person\'s own line, another call\'s, and the line of a report about the same call', function () {

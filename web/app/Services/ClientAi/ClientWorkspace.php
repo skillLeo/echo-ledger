@@ -77,9 +77,6 @@ final class ClientWorkspace
     /** Behind a line of the notes, the memory and the brief that somebody has to check. */
     private const VERIFY = '(verify)';
 
-    /** So far apart two notes of a call may be and still name the same moment. */
-    private const SAME_MOMENT_MS = 5_000;
-
     public const XLSX = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 
     /** Files the brief and Ask can read; the pictures are photos of a paper. */
@@ -536,16 +533,38 @@ final class ClientWorkspace
     }
 
     /**
-     * The memory lines of one call: its decisions, changes and open points, dated and citing their moment. Notes written
-     * again replace what they added before; a line a person pinned or changed stays, and its point is not added again.
+     * Puts what the notes of one call say into the memory, in the place of what they added before. A line a person pinned or
+     * changed stays.
      */
     private function remember(CallNote $note, CaptureSession $session): void
+    {
+        DB::transaction(function () use ($note, $session): void {
+            // Only shared: the new lines point at the workspace, and so does a recording that starts, which must not wait.
+            Workspace::query()->whereKey($note->workspace_id)->sharedLock()->value('id');
+            // The notes as they stand in their row: another run may have put its own there since these were saved.
+            [$sections, $before] = ClientMemoryItem::heldOf($note);
+            [$kept, $old] = $before->partition(fn (ClientMemoryItem $line): bool => $line->isKept());
+            if ($old->isNotEmpty()) {
+                ClientMemoryItem::query()->withoutGlobalScopes()->whereKey($old->modelKeys())->delete();
+            }
+            $lines = $this->memoryLines($note, $session, $sections);
+            ClientMemoryItem::query()->withoutGlobalScopes()->fillAndInsert($kept->isEmpty() ? $lines : self::notKept($lines, $kept, $old));
+        }, attempts: 3);
+    }
+
+    /**
+     * The memory lines of one call: its decisions, changes and open points, dated and citing their moment.
+     *
+     * @param  array<string, list<array<string, mixed>>>  $sections
+     * @return list<array{workspace_id: int, client_id: string, kind: string, text: string, happened_on: string, source_type: string, source_id: string, at_ms: int|null}>
+     */
+    private function memoryLines(CallNote $note, CaptureSession $session, array $sections): array
     {
         $day = $session->started_at->copy()->setTimezone($this->settings->displayTimezone())->toDateString();
         $kinds = ['decisions' => 'decision', 'changes' => 'change', 'to_confirm' => 'question'];
         $lines = [];
         foreach ($kinds as $section => $kind) {
-            foreach ($note->sections[$section] ?? [] as $item) {
+            foreach ($sections[$section] ?? [] as $item) {
                 $prefix = $kind === 'change' ? ['add' => 'Added: ', 'remove' => 'Removed: ', 'modify' => 'Changed: '][$item['kind'] ?? 'modify'] : '';
                 $lines[] = [
                     'workspace_id' => $note->workspace_id,
@@ -559,66 +578,44 @@ final class ClientWorkspace
                 ];
             }
         }
-        DB::transaction(function () use ($note, $lines): void {
-            // Only shared: the new lines point at the workspace, and so does a recording that starts, which must not wait.
-            Workspace::query()->whereKey($note->workspace_id)->sharedLock()->value('id');
-            $before = ClientMemoryItem::heldOf($note);
-            if ($before === null) {
-                return; // deleted with its project while the notes were written
-            }
-            [$kept, $old] = $before->partition(fn (ClientMemoryItem $line): bool => $line->isKept());
-            if ($old->isNotEmpty()) {
-                ClientMemoryItem::query()->withoutGlobalScopes()->whereKey($old->modelKeys())->delete();
-            }
-            ClientMemoryItem::query()->withoutGlobalScopes()->fillAndInsert($kept->isEmpty() ? $lines : self::notKept($lines, $kept, $old));
-        }, attempts: 3);
+
+        return $lines;
     }
 
     /**
-     * [$lines], the memory lines of a call's new notes, without those whose point a line of [$kept] stands for: one of the
-     * same call that a person pinned or changed. The same point has the words that line has or had, or else its kind and
-     * its moment, which the notes name a little differently each time. A sentence of the call may have two points: so by
-     * its moment a kept line stands for one new line only, the one most like it, and never for one that is more like a line
-     * of [$old]. Those nobody touched; they are made new.
+     * [$lines], the memory lines of a call's notes, without those that say word for word what a line of their kind says that a
+     * person pinned or changed ([$kept]). Whatever differs is added, never left out without a sign: a line too many is a small
+     * fault, a lost price is not. What now stands at the same moment as a line a person changed gets the mark "(verify)", so
+     * they see which of the two to look at; not what stood there before without one ([$old]). The mark of a line that is left
+     * out goes to the one that was only pinned.
      *
-     * @param  list<array<string, mixed>>  $lines
+     * @param  list<array{workspace_id: int, client_id: string, kind: string, text: string, happened_on: string, source_type: string, source_id: string, at_ms: int|null}>  $lines
      * @param  Collection<int, ClientMemoryItem>  $kept
      * @param  Collection<int, ClientMemoryItem>  $old
-     * @return list<array<string, mixed>>
+     * @return list<array{workspace_id: int, client_id: string, kind: string, text: string, happened_on: string, source_type: string, source_id: string, at_ms: int|null}>
      */
     private static function notKept(array $lines, Collection $kept, Collection $old): array
     {
-        $alike = fn (string $text): Collection => $kept->filter(fn (ClientMemoryItem $line): bool => $line->hasWords($text));
-        $met = $pairs = $found = [];
-        foreach ($lines as $n => $new) {
-            $same = $alike($new['text']);
+        $out = [];
+        foreach ($lines as $new) {
+            $says = fn (ClientMemoryItem $line): bool => $line->kind === $new['kind'] && $line->says($new['text'], $new['at_ms']);
+            $isMarked = str_contains($new['text'], self::VERIFY);
+            $same = $kept->filter($says);
             if ($same->isNotEmpty()) {
-                $met += array_fill_keys($same->where('kind', $new['kind'])->modelKeys(), true);
-                unset($lines[$n]);
-            }
-        }
-        // Up to 2.4.0 a pinned line was added again beside itself: such a double is no point of its own.
-        $old = $old->reject(fn (ClientMemoryItem $line): bool => $alike($line->text)->isNotEmpty());
-        foreach ([...$kept, ...$old] as $line) {
-            foreach ($lines as $n => $new) {
-                $apart = isset($line->at_ms, $new['at_ms']) ? abs($line->at_ms - $new['at_ms']) : PHP_INT_MAX;
-                if ($line->kind === $new['kind'] && ($apart <= self::SAME_MOMENT_MS || $line->hasWords($new['text']))) {
-                    $pairs[] = [-self::nearest($new['text'], [self::wordsOf($line->text)]), $apart, $line->isKept() ? 1 : 0, $line->id, $n];
+                if ($isMarked) {
+                    $same->reject(fn (ClientMemoryItem $line): bool => $line->isReworded())->each(fn (ClientMemoryItem $line) => $line->mark());
                 }
-            }
-        }
-        sort($pairs);
-        foreach ($pairs as [, , $isKept, $id, $n]) {
-            if (isset($met[$id]) || isset($found[$n])) {
+
                 continue;
             }
-            $met[$id] = $found[$n] = true;
-            if ($isKept === 1) {
-                unset($lines[$n]);
+            $isBeside = $kept->contains(fn (ClientMemoryItem $line): bool => $line->kind === $new['kind'] && $line->isReworded() && $line->isAt($new['at_ms']));
+            if ($isBeside && ! $isMarked && ! $old->contains(fn (ClientMemoryItem $line): bool => $says($line) && ! $line->isMarked())) {
+                $new['text'] .= ' '.self::VERIFY;
             }
+            $out[] = $new;
         }
 
-        return array_values($lines);
+        return $out;
     }
 
     // ---- Suggested fixes (P5) ---------------------------------------------------------------------------------------

@@ -84,6 +84,6 @@ it('leaves a line that was changed before in the memory when the notes of its ca
 
     $now = ClientMemoryItem::query()->withoutGlobalScopes()->orderBy('id')->pluck('text', 'id')->all();
     expect($ai->calls)->not->toBe([])
-        ->and(array_values($now))->toBe(['Launch on December 1', 'Hosting plan (verify)', 'Added: Dark mode'])
+        ->and(array_values($now))->toBe(['Launch on December 1', 'Hosting plan (verify)', 'Launch on November 15', 'Added: Dark mode'])
         ->and(array_slice(array_keys($now), 0, 2))->toBe([$lines['Launch on December 1'], $lines['Hosting plan (verify)']]);
 });

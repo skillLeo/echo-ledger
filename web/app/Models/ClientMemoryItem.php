@@ -38,6 +38,9 @@ class ClientMemoryItem extends Model
 
     public const KINDS = ['scope', 'decision', 'question', 'change'];
 
+    /** So far apart two notes of a call may be and still name the same moment. */
+    private const SAME_MOMENT_MS = 5_000;
+
     protected $fillable = ['workspace_id', 'client_id', 'kind', 'text', 'happened_on', 'pinned', 'source_type', 'source_id', 'at_ms', 'assist_session_id'];
 
     /** @return array<string, string> */
@@ -75,23 +78,27 @@ class ClientMemoryItem extends Model
     }
 
     /**
-     * What the notes [$note] of a call have put into the memory, never a line of a report, locked until the transaction ends.
-     * The same question locks the row of the notes before them: a second run of these notes waits for the first, also while
-     * there is no line yet, and nobody else has to (docs/runbooks/DATABASE_LOCKS.md). Null when the notes are gone.
+     * The sections of [$note] as they stand in its row now, and the lines that its notes have put into the memory, never one of
+     * a report. Both are locked until the transaction ends, the row of the notes first and in the same question: a second run
+     * of these notes waits for the first, also while there is no line yet, and nobody else has to
+     * (docs/runbooks/DATABASE_LOCKS.md). Nothing when the notes are gone with their project, or are of another one by now.
      *
-     * @return Collection<int, self>|null
+     * @return array{0: array<string, list<array<string, mixed>>>, 1: Collection<int, self>}
      */
-    public static function heldOf(CallNote $note): ?Collection
+    public static function heldOf(CallNote $note): array
     {
-        $rows = $note->newQueryWithoutScopes()->whereKey($note->id)
+        $rows = $note->newQueryWithoutScopes()->whereKey($note->id)->where('call_notes.client_id', $note->client_id)
             ->leftJoin('client_memory_items as line', fn (JoinClause $join) => $join->on('line.source_id', '=', 'call_notes.capture_session_id')
-                ->where('line.client_id', $note->client_id)->where('line.source_type', 'call')->whereNull('line.assist_session_id'))
-            ->orderBy('line.id')->lockForUpdate()->toBase()->get(['line.*']);
+                ->on('line.client_id', '=', 'call_notes.client_id')->where('line.source_type', 'call')->whereNull('line.assist_session_id'))
+            ->orderBy('line.id')->lockForUpdate()->toBase()->get(['line.*', 'call_notes.sections']);
 
-        return $rows->isEmpty() ? null : self::hydrate($rows->whereNotNull('id')->values()->all());
+        return [
+            json_decode((string) $rows->value('sections'), true) ?? [],
+            self::hydrate($rows->whereNotNull('id')->map(fn (object $row): array => array_diff_key((array) $row, ['sections' => true]))->values()->all()),
+        ];
     }
 
-    /** A person gives it other words; not saved yet. Of the words it had, only a fingerprint is kept (hasWords). */
+    /** A person gives it other words; not saved yet. Of the words it had, only a fingerprint is kept (says). */
     public function reword(string $text): void
     {
         if ($text === $this->text) {
@@ -108,10 +115,41 @@ class ClientMemoryItem extends Model
         return $this->pinned || $this->edited_at !== null;
     }
 
-    /** Whether it has the words [$text], or had them before a person changed it. */
-    public function hasWords(string $text): bool
+    /** Whether a person is known to have given it other words. Of a line of before 2.4.1 that somebody touched, nobody knows. */
+    public function isReworded(): bool
     {
-        return in_array(self::fingerprint($text), [self::fingerprint($this->text), $this->first_words_hash], true);
+        return $this->first_words_hash !== null;
+    }
+
+    /** Whether it has the mark that somebody has to check it. */
+    public function isMarked(): bool
+    {
+        return str_contains($this->text, SaidNumbers::VERIFY);
+    }
+
+    /** Gives it that mark, once, and saves it. */
+    public function mark(): void
+    {
+        if (! $this->isMarked()) {
+            $this->update(['text' => mb_substr($this->text, 0, 500 - mb_strlen(SaidNumbers::VERIFY) - 1).' '.SaidNumbers::VERIFY]);
+        }
+    }
+
+    /**
+     * Whether [$text], said at [$atMs] of its call, says the same word for word: the words it has, or at its own moment the
+     * ones it had before a person changed it. At another moment those may be what was agreed in the end.
+     */
+    public function says(string $text, ?int $atMs): bool
+    {
+        $words = self::fingerprint($text);
+
+        return $words === self::fingerprint($this->text) || ($words === $this->first_words_hash && $this->isAt($atMs));
+    }
+
+    /** Whether [$atMs] is the moment of the call it comes from: notes that are written again name it a little differently. */
+    public function isAt(?int $atMs): bool
+    {
+        return $atMs !== null && $this->at_ms !== null && abs($this->at_ms - $atMs) <= self::SAME_MOMENT_MS;
     }
 
     /**
