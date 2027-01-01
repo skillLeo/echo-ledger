@@ -572,8 +572,8 @@ it('books what Get ready lost for the person, as a failed preparation that is no
 it('leaves every job more time than its question may take', function (string $job, float $seconds, int $besides) {
     expect((new ReflectionClass($job))->getDefaultProperties()['timeout'])->toBeGreaterThan($seconds + $besides);
 })->with(function (): array {
-    // Two connections that never come (10 s each) and the waits after them, or two waits of the longest kind (PaidCall).
-    $again = 2 * 10 + 2 + 4;
+    // What was turned away without work is asked again for so long, and then one question may take its whole time.
+    $again = PaidCall::AGAIN_SECONDS;
 
     // One question each. Behind the notes of a call come its fixes: two that both take all their time are longer than that job, as before.
     return [

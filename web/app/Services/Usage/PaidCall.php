@@ -20,7 +20,7 @@ use Throwable;
  * Since launch (2.3): one background model call (project AI, views, screen descriptions, titles) is sent once. The SDK
  * repeats nothing by itself, because a request that timed out or lost its connection may already be billed, and its
  * tokens never come back. Only what the provider turned away without working on it is sent again, at most RETRIES
- * times: 429 (too many requests), 529 (overloaded), or no connection made at all.
+ * times and only within AGAIN_SECONDS: 429 (too many requests), 529 (overloaded), or no connection made at all.
  *
  * A call that may have been billed and gave no answer is written to the usage ledger at its worst case (the input as
  * sent, the whole output cap) for the person the running job pays for (forPayer()), so the limits and the spend alerts
@@ -32,6 +32,13 @@ final class PaidCall
 
     /** The longest wait before sending again, in seconds, whatever the provider's Retry-After says. */
     public const MAX_WAIT = 10;
+
+    /**
+     * Nothing is sent again later than this many seconds after the first try. Each question may take its whole time, and a company
+     * that takes long to turn one away would make three of them: longer than the job has. This is what the shortest job leaves
+     * beside one question (MakeNameFormsJob), enough for two connections that never come and the waits after them.
+     */
+    public const AGAIN_SECONDS = 27;
 
     /** A request never counts above this many input tokens: the context window of the models the server calls (1M). */
     public const MAX_INPUT_TOKENS = 1_000_000;
@@ -132,12 +139,15 @@ final class PaidCall
     public static function send(Closure $call, string $useCase, string $provider, string $model, array $price, int $inputTokens, int $maxOutputTokens): mixed
     {
         for ($try = 0; ; $try++) {
+            $began ??= now();
             try {
                 return AiRest::ask($call);
             } catch (Throwable $e) {
+                $wait = self::wait($e, $try);
                 // Waiting is no use when nothing would be left of the time for the answer (Deadline).
-                if ($try < self::RETRIES && self::unworked($e) && ! $e instanceof AiResting && Deadline::allows(self::wait($e, $try) + 1)) {
-                    Sleep::for(self::wait($e, $try))->seconds();
+                $isInTime = Deadline::allows($wait + 1) && $began->diffInSeconds(now()) + $wait <= self::AGAIN_SECONDS;
+                if ($try < self::RETRIES && self::unworked($e) && ! $e instanceof AiResting && $isInTime) {
+                    Sleep::for($wait)->seconds();
 
                     continue;
                 }
