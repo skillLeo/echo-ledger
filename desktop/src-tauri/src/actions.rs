@@ -1809,13 +1809,13 @@ fn skip_finished(app: &AppHandle, mut decision: PendingDecision, late: Option<St
 pub fn skipped_items(app: &AppHandle) -> Vec<SkippedItem> {
     purge_skipped(app);
     let state = app.state::<crate::AppState>();
-    SkippedFiles::in_dir(&state.data_dir).load().ui_items(Utc::now())
+    SkippedFiles::in_dir(&state.data_dir).load().seen_by(state.owner().as_ref()).ui_items(Utc::now())
 }
 
 /// `skipped:changed` with the whole list.
 pub fn emit_skipped(app: &AppHandle) {
     let state = app.state::<crate::AppState>();
-    let items = SkippedFiles::in_dir(&state.data_dir).load().ui_items(Utc::now());
+    let items = SkippedFiles::in_dir(&state.data_dir).load().seen_by(state.owner().as_ref()).ui_items(Utc::now());
     let _ = app.emit("skipped:changed", items);
 }
 
@@ -2356,7 +2356,8 @@ fn after_decision(app: &AppHandle, id: &str) {
 
 pub fn pending_items(app: &AppHandle) -> Vec<pending::PendingItem> {
     let state = app.state::<crate::AppState>();
-    let mut items = DecisionFiles::in_dir(&state.data_dir).load().ui_items_with_screens(&crate::screens::store::ScreenStore::in_dir(&state.data_dir));
+    let seen = DecisionFiles::in_dir(&state.data_dir).load().seen_by(state.owner().as_ref());
+    let mut items = seen.ui_items_with_screens(&crate::screens::store::ScreenStore::in_dir(&state.data_dir));
     items.sort_by(|a, b| b.ended_at.cmp(&a.ended_at));
     items
 }
@@ -2375,7 +2376,7 @@ pub fn after_call_state(app: &AppHandle) -> AfterCallState {
         (surfaces.card().map(str::to_string), surfaces.hint(), surfaces.held().to_vec(), surfaces.done(now).cloned(), surfaces.group_calls(now).map(|(calls, left)| (calls.to_vec(), left)), surfaces.refused(now).cloned())
     };
     let screens = crate::screens::store::ScreenStore::in_dir(&state.data_dir);
-    let ask = card.and_then(|id| DecisionFiles::in_dir(&state.data_dir).load().find(&id).filter(|d| d.counting() && d.chosen().is_none()).map(|d| d.item_with_screens(&screens)));
+    let ask = card.and_then(|id| DecisionFiles::in_dir(&state.data_dir).load().seen_by(state.owner().as_ref()).find(&id).filter(|d| d.counting() && d.chosen().is_none()).map(|d| d.item_with_screens(&screens)));
     let group = group.map(|(calls, left)| CallGroup { count: calls.len(), until: (Utc::now() + chrono::Duration::from_std(left).unwrap_or_default()).to_rfc3339(), calls });
     let held = if ask.is_some() { held } else { Vec::new() };
     AfterCallState { hint: hint && ask.is_some(), ask, held, done, group, compact: false, refused }

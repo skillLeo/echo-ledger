@@ -277,6 +277,21 @@ impl PendingDecision {
         self.caller.as_ref().and_then(|c| c.name.as_deref()).map(str::trim).filter(|n| !n.is_empty())
     }
 
+    /// Whether it is shown while `current` is signed in. One that waits for another account keeps its caller and its title to
+    /// itself, also that it is there. Of one made in a sign-in whose account was never read nobody can tell whose it is: it can
+    /// still be kept (the claim step adds it then), and shows no words.
+    pub(crate) fn seen_by(&mut self, current: Option<&crate::owner::Owner>) -> bool {
+        let owner = self.owner.as_ref();
+        if crate::owner::may_upload(owner, current) {
+            return true;
+        }
+        let nobody_s = crate::owner::claimable(owner, current);
+        if nobody_s {
+            (self.title, self.client_id, self.client_name, self.first_line, self.caller) = (None, None, None, None, None);
+        }
+        nobody_s
+    }
+
     /// Takes the open server session captions created (a skipped recording deletes it at once).
     pub fn take_server_session(&mut self) -> Option<String> {
         self.server_session_id.take()
@@ -460,6 +475,13 @@ impl PendingStore {
 
     pub fn find(&self, id: &str) -> Option<&PendingDecision> {
         self.items.iter().find(|d| d.id == id)
+    }
+
+    /// What is shown of it while `current` is signed in ([`PendingDecision::seen_by`]). All wait on in the file, which this is
+    /// never written back to.
+    pub fn seen_by(mut self, current: Option<&crate::owner::Owner>) -> Self {
+        self.items.retain_mut(|d| d.seen_by(current));
+        self
     }
 
     /// The UI list, newest first (a recording on its way out is not on it).

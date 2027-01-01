@@ -1750,6 +1750,52 @@ mod tests {
     }
 
     #[test]
+    fn a_recording_that_waits_for_another_account_shows_nothing_here() {
+        use crate::pending::PendingDecision;
+        use crate::skipped::{SkipReason, SkippedCall};
+        let data = tempfile::tempdir().unwrap();
+        let dir = data.path();
+        let now = chrono::Utc::now();
+        let (a, b, unread) = (Owner::new(SERVER, Some("ayesha@example.test")), Owner::new(SERVER, Some("sara@example.test")), Owner::new(SERVER, None));
+        let decision = |name: &str, owner: Option<&Owner>| {
+            let folder = dir.join(name);
+            let mut found = PendingDecision::recovered(folder.clone(), folder.join("recording.flac"), folder.join("mic.wav"), folder.join("system.wav"), 3_000, now, now, now);
+            (found.title, found.client_name, found.owner) = (Some(format!("Call of {name}")), Some("Acme".into()), owner.cloned());
+            found
+        };
+        // One made in this sign-in, one of each account, one of a sign-in whose account was never read.
+        let all = || ["here", "a", "b", "unread"].into_iter().zip([None, Some(&a), Some(&b), Some(&unread)]).map(|(name, owner)| decision(name, owner));
+        PendingStore { items: all().collect() }.save(&paths::pending(dir)).unwrap();
+        SkippedStore { items: all().map(|decision| SkippedCall { decision, reason: SkipReason::TooShort, skipped_at: now }).collect() }.save(&paths::skipped(dir)).unwrap();
+        // Of the last one nobody can tell whose it is: it can still be kept, and says nothing of itself.
+        for (by, sees) in [
+            (Some(&b), vec![("b", "Call of b"), ("here", "Call of here"), ("unread", "")]),
+            (Some(&a), vec![("a", "Call of a"), ("here", "Call of here"), ("unread", "")]),
+            (Some(&unread), vec![("here", "Call of here")]),
+            (None, vec![("here", "Call of here")]),
+        ] {
+            let sorted = |items: Vec<(String, Option<String>, Option<String>)>| {
+                let mut items: Vec<(String, String)> = items.into_iter().map(|(id, title, caller)| (id, title.or(caller).unwrap_or_default())).collect();
+                items.sort();
+                items
+            };
+            let sees: Vec<(String, String)> = sees.into_iter().map(|(id, title)| (id.into(), title.into())).collect();
+            let waiting = PendingStore::load(&paths::pending(dir)).seen_by(by);
+            assert_eq!(sorted(waiting.ui_items().into_iter().map(|i| (i.id, i.title, i.caller_name.or(i.first_line).or(i.client_name))).collect()), sees);
+            assert_eq!((waiting.waiting(), waiting.waiting_here()), (sees.len(), sees.len()), "nor in a number");
+            let skipped = SkippedStore::load(&paths::skipped(dir)).seen_by(by).ui_items(now);
+            assert_eq!(sorted(skipped.into_iter().map(|i| (i.id, i.title, i.caller_name)).collect()), sees);
+        }
+        assert_eq!((PendingStore::load(&paths::pending(dir)).items.len(), SkippedStore::load(&paths::skipped(dir)).items.len()), (4, 4), "and all of them wait on");
+        // Whatever shows them asks: the list and the card after a call, the skipped ones twice, the numbers, the Dock.
+        let (actions, commands, dock) = (include_str!("actions.rs"), include_str!("commands.rs"), include_str!("dock.rs"));
+        assert_eq!(actions.matches("DecisionFiles::in_dir(&state.data_dir).load().seen_by(state.owner().as_ref())").count(), 2);
+        assert_eq!(actions.matches("SkippedFiles::in_dir(&state.data_dir).load().seen_by(state.owner().as_ref()).ui_items(").count(), 2);
+        assert_eq!(commands.matches("let decisions = DecisionFiles::in_dir(&state.data_dir).load().seen_by(state.owner().as_ref());").count(), 1);
+        assert_eq!(dock.matches("load().seen_by(state.owner().as_ref()).waiting_here()").count(), 1);
+    }
+
+    #[test]
     fn a_refused_claim_says_why_in_the_window_s_language() {
         // The Library shows the core's sentence through its catalogue (the claim row's Add): it has its Urdu.
         let catalogue: std::collections::HashMap<String, String> = serde_json::from_str(include_str!("../../src/i18n/ur.json")).unwrap();

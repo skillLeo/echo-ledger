@@ -116,6 +116,12 @@ impl SkippedStore {
         Ok(())
     }
 
+    /// What is shown of it while `current` is signed in, as of the recordings that wait ([`PendingDecision::seen_by`]).
+    pub fn seen_by(mut self, current: Option<&crate::owner::Owner>) -> Self {
+        self.items.retain_mut(|c| c.decision.seen_by(current));
+        self
+    }
+
     /// The calls that can still be restored at `now`, newest first.
     pub fn ui_items(&self, now: DateTime<Utc>) -> Vec<SkippedItem> {
         let mut calls: Vec<&SkippedCall> = self.items.iter().filter(|c| c.expires_at() > now).collect();

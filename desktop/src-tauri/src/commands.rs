@@ -136,7 +136,7 @@ pub fn status(app: &AppHandle) -> AppStatus {
     let paused = state.capture.is_paused();
     let pill_hidden = state.pill_hidden.load(std::sync::atomic::Ordering::SeqCst);
     // Only recordings that wait for the person: one whose after-call chip counts down needs nothing (v1.5).
-    let decisions = DecisionFiles::in_dir(&state.data_dir).load();
+    let decisions = DecisionFiles::in_dir(&state.data_dir).load().seen_by(state.owner().as_ref());
     let (pending_decisions, pending_decisions_here) = (decisions.waiting(), decisions.waiting_here());
     let tray_state = crate::tray::tray_state(recording.is_some(), paused, pending_decisions, queue.failed(), budget == BudgetState::Reached, active > 0);
     let mic_note = recording.as_ref().is_some_and(|r| crate::call_guard::is_mic_note(r.mode, &r.source_app));
