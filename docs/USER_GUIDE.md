@@ -832,6 +832,18 @@ the title field to have the automatic one again. Since v1.6 a title nobody chose
 and older recordings got theirs from the first words of their transcript. The player always shows the recording's real length, in every view
 (Original, Roman Urdu, English and Urdu), also for a voice note whose length is not known yet.
 
+### Who said it
+
+When several people speak into one microphone, EchoLedger tells the voices apart and calls them Speaker 1, Speaker 2. Choose
+**Speakers** at the transcript (on the website **Rename speakers**) and type who they are. The names stand in the
+transcript, and in what you copy, send or export. In a call your own side is **Me**, and the other side has the caller's name
+when the call says who it is, else **Client**.
+
+For a recording in a project you can choose **Remember these names for this project**. Your own name then stands in its next
+recordings by itself. The other names wait as answers, because the next recording can count the voices in another order and
+somebody else can call: on the website its page asks **Who is who?**, with something each voice says and the names, one press
+each. **Not sure** ends the question for that recording.
+
 ### Export and share
 
 **Export** saves a transcript as a file: Word, PDF (use **Print or save as PDF**), plain text, Markdown, SRT or
