@@ -34,7 +34,7 @@
 .mds-tile-about, .mds-tile-state { color: var(--el-role-text-secondary); font-size: var(--el-text-caption-size); }
 .mds-tile-value { align-self: flex-start; max-inline-size: 100%; font-weight: 600; font-variant-numeric: tabular-nums; }
 /* "Separate price" takes a second line where one is too short; where it comes from stays at the bottom, in one row with the others. */
-.mdf:not([data-strip="stack"]) .mds-tile-value { white-space: normal; }
+.mdf:not([data-strip="stack"]) .mds-tile-value { white-space: var(--mds-line, normal); }
 .mdf:not([data-strip="stack"]) .mds-tile-state { margin-block-start: auto; }
 /* A very full tile never makes the row higher than the strip: what stands at the bottom of the others would go out of sight with it. */
 .mdf:not([data-strip="stack"]) :is(.mds-tiles, .mds-tile) { min-block-size: 0; }
@@ -45,12 +45,13 @@
 .mdf:is([data-moment="before"], [data-moment="after"]):not([data-strip="stack"]) .mds-tile-value { white-space: nowrap; }
 .mds-tile-state { display: flex; align-items: center; gap: var(--el-space-4); }
 /* "Agreed 1 Dec 2026" takes a second line where one is too short, its day in one piece: half a day would be read as another one. */
-.mds-tile > .mds-tile-state, .mds-tile > .mds-tile-state > bdi { overflow: visible; white-space: normal; }
+.mds-tile > .mds-tile-state, .mds-tile > .mds-tile-state > bdi { overflow-x: var(--mds-clip, visible); white-space: var(--mds-line, normal); }
 .mds-tile-day { display: inline-block; max-inline-size: 100%; }
 /* What somebody asks for is whole: beside their name, or on the lines under it. Only a name that is longer than its line ends in "…". */
-.mds-tile-state > .mds-asks { display: flex; flex-wrap: wrap; column-gap: var(--el-space-4); }
-.mds-asks > span { min-inline-size: 0; max-inline-size: 100%; }
-.mds-asks > span:first-child { overflow-x: clip; overflow-y: visible; text-overflow: ellipsis; white-space: nowrap; }
+.mds-tile-state > .mds-asks { display: flex; flex-wrap: var(--mds-line, wrap); column-gap: var(--el-space-4); }
+.mds-asks > span { min-inline-size: 0; max-inline-size: 100%; overflow-x: var(--mds-clip, visible); overflow-y: visible; text-overflow: ellipsis; }
+.mds-asks > span:first-child { flex-shrink: 1000; overflow-x: clip; white-space: nowrap; }
+.mds-tile wbr { display: var(--mds-break, inline); }
 .mds-tile-state > .mdf-icon { flex: none; inline-size: var(--el-icon-sm); block-size: var(--el-icon-sm); }
 .mds-tile[data-tone="good"] > .mds-tile-state { color: var(--el-role-success-default); }
 .mds-tile[data-tone="care"] > .mds-tile-state { color: var(--el-role-warning-default); }
@@ -127,9 +128,10 @@
 .mdf[data-strip="stack"] .mds-in .mdc:not(.mdc--say) .mdc-proof { min-block-size: calc(var(--el-space-40) + var(--el-space-4)); }
 .mdf[data-strip="stack"] :is(.mds-good, .mds-ask) { padding-block: var(--el-space-8); gap: var(--el-space-4); }
 /* The deal as a short list, and only its heading while there is something to say. Beside the open panel the card is as narrow as here,
-   and four tiles would cut their own words: the same list. */
+   and four tiles would cut their own words: the same list. Each point has one line of it, or the last ones are out of sight: the name
+   of who asks gives way first, and whatever is cut ends in "…". */
 .mdf[data-strip="stack"] .mds-good > .mds-tiles,
-.mdf:is([data-moment="live"], [data-moment="paused"]):not([data-stacked], [data-side]) .mdf-page:has(> .mdf-panel--over) .mds-good > .mds-tiles { grid-template-columns: minmax(0, 1fr) auto auto; gap: 0 var(--el-space-12); }
+.mdf:is([data-moment="live"], [data-moment="paused"]):not([data-stacked], [data-side]) .mdf-page:has(> .mdf-panel--over) .mds-good > .mds-tiles { --mds-line: nowrap; --mds-clip: clip; --mds-break: none; grid-template-columns: minmax(var(--el-space-40), 1fr) auto auto; gap: 0 var(--el-space-12); }
 .mdf[data-strip="stack"] .mds-good .mds-tile,
 .mdf:is([data-moment="live"], [data-moment="paused"]):not([data-stacked], [data-side]) .mdf-page:has(> .mdf-panel--over) .mds-good .mds-tile { display: contents; }
 .mdf[data-strip="stack"] .mds-good .mds-tile > *,
