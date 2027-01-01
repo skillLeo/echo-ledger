@@ -35,7 +35,7 @@ import { playbackExpired } from "../shared/SharedReader";
 import { isFilmOf } from "../../lib/films";
 import { useOpenPage } from "../../lib/uploadsNow";
 import { needsPlayableCopy, playbackUrlNow, retryPlayback } from "../../lib/playable";
-import { bookmarksOf, namesOf, type Bookmark } from "../../lib/library";
+import { bookmarksOf, namedVersion, namesIn, namesOf, type Bookmark } from "../../lib/library";
 import { ShareDialog } from "../../views/main/ShareDialog";
 import { pdfHint, WAVE_BARS } from "../../views/main/TranscriptTools";
 import { LockedChip, needsKeyText } from "../../views/main/PlanBadge";
@@ -155,7 +155,7 @@ export function RecordingPage({ item, startAt = null, onBack, onMessage, menu, o
   const [renaming, setRenaming] = useState(false);
   const titleButton = useRef<HTMLButtonElement>(null);
   const [tab, setTab] = useState<Tab>("transcript");
-  const [detail, setDetail] = useState<Load<{ url: string | null; preparing: boolean; names: Record<string, string>; bookmarks: Bookmark[]; sizeBytes: number | null }>>({ state: "loading" });
+  const [detail, setDetail] = useState<Load<{ url: string | null; preparing: boolean; names: Record<string, string>; named: string | null; bookmarks: Bookmark[]; sizeBytes: number | null }>>({ state: "loading" });
   // An expired playback link is asked for again once (classic's); a second failure says so.
   const [playbackError, setPlaybackError] = useState<string | null>(null);
   const refreshedLink = useRef(false);
@@ -245,11 +245,11 @@ export function RecordingPage({ item, startAt = null, onBack, onMessage, menu, o
   useEffect(() => setVersion("final"), [item.id]);
   const alternateId = item.transcript?.alternate_status === "completed" ? item.transcript?.alternate_transcript_id ?? null : null;
   /** The line that has the keyboard: no other version of the text comes under the person's hands, it waits until they leave it
-   * (or Find and replace, whose fields would be empty again). */
+   * (or Find and replace, or Speakers, whose fields would be empty again). */
   const [typing, setTyping] = useState<number | null>(null);
   const typingNow = useRef(typing);
   typingNow.current = typing;
-  const transcriptId = useHeld((version === "alternate" && alternateId) || (item.transcript?.final_transcript_id ?? item.transcript?.live_transcript_id ?? null), typing !== null || tool === "replace", item.id);
+  const transcriptId = useHeld((version === "alternate" && alternateId) || (item.transcript?.final_transcript_id ?? item.transcript?.live_transcript_id ?? null), typing !== null || tool === "replace" || tool === "speakers", item.id);
   // After an edit: "Always write X as Y for Acme?" (one at a time), else the new words to add to the vocabulary.
   const [learn, setLearn] = useState<LearnOffer[]>([]);
   const [vocabTerms, setVocabTerms] = useState<string[]>([]);
@@ -272,6 +272,7 @@ export function RecordingPage({ item, startAt = null, onBack, onMessage, menu, o
           url: playbackUrlNow(d, (url) => live && setDetail((s) => (s.state === "ready" ? { state: "ready", value: { ...s.value, url, preparing: false } } : s))),
           preparing: needsPlayableCopy(d),
           names: namesOf(d),
+          named: namedVersion(d),
           bookmarks: bookmarksOf(d),
           sizeBytes: primarySize(d),
         },
@@ -430,7 +431,7 @@ export function RecordingPage({ item, startAt = null, onBack, onMessage, menu, o
   /** What to check in the view's line (GT-02): a number, date or time that differs from what was said. */
   const checks = (i: number) => (viewText(i) !== null ? checksOf(views, showAs, i) : []);
 
-  const names = detail.state === "ready" ? detail.value.names : NO_NAMES;
+  const names = useMemo(() => (detail.state === "ready" ? namesIn(tDetail, detail.value.names, detail.value.named) : NO_NAMES), [tDetail?.id, tDetail?.kind, detail]); // eslint-disable-line react-hooks/exhaustive-deps
   const segments: Segment[] = useMemo(() => (transcript.state === "ready" && transcript.value
     ? transcript.value.segments.map((s, i) => ({ speaker: speakerName(names, s.speaker), start: s.start_ms / 1000, text: viewText(i) ?? s.text }))
     : []),
@@ -463,15 +464,19 @@ export function RecordingPage({ item, startAt = null, onBack, onMessage, menu, o
   const showTranscript = (t: TranscriptDetail) => {
     if (stillShown(t.id)) setTranscript({ state: "ready", value: t });
   };
+  const takeNames = (names: Record<string, string>, named: string | null) => { if (mounted.current) setDetail((d) => (d.state === "ready" ? { state: "ready", value: { ...d.value, names, named } } : d)); };
+  /** Another version takes the page before the Library names it. Its voices have names of their own, which are asked for. */
+  const bring = (now: TranscriptDetail) => {
+    brought.current = now.id;
+    setTranscript({ state: "ready", value: now });
+    api.session(item.id).then((d) => takeNames(namesOf(d), namedVersion(d))).catch(() => undefined);
+  };
   /**
    * Nothing was changed in version `id`, because the recording has another one by now, which came with the refusal: it takes that
    * one's place, with its own suggested fixes. Not while a line has the keyboard; it comes from the Library then, as always.
    */
   const showNewer = (id: string, now: TranscriptDetail) => {
-    if (stillShown(id) && typingNow.current === null) {
-      brought.current = now.id;
-      setTranscript({ state: "ready", value: now });
-    }
+    if (stillShown(id) && typingNow.current === null) bring(now);
     // The Library still opens the version before.
     void api.refreshLibrary().catch(() => undefined);
   };
@@ -546,8 +551,8 @@ export function RecordingPage({ item, startAt = null, onBack, onMessage, menu, o
       if (now && lineOutdated(id, index, line, now)) {
         const another = now.id !== id;
         if (stillShown(id) && !(another && typingNow.current !== null)) {
-          if (another) brought.current = now.id;
-          setTranscript({ state: "ready", value: now });
+          if (another) bring(now);
+          else setTranscript({ state: "ready", value: now });
           closeLine(index);
         } else sayTheyWait(null);
         // The Library still opens the version before, where nobody can edit and no words wait.
@@ -1084,10 +1089,16 @@ export function RecordingPage({ item, startAt = null, onBack, onMessage, menu, o
       const [from, to] = (c.value ?? "").split("\u0000");
       // Not before the names are read: the other speaker's name would be its label.
       if (!from || !to || detail.state !== "ready") return;
-      void api.renameSpeakers(item.id, { [from]: speakerName(names, to) }, false).then((r) => {
-        if (mounted.current) setDetail((d) => (d.state === "ready" ? { state: "ready", value: { ...d.value, names: r.speaker_names } } : d));
+      const id = tDetail?.id;
+      if (!id) return;
+      void api.renameSpeakers(item.id, id, { [from]: speakerName(names, to) }, false).then((r) => {
+        takeNames(r.speaker_names, id);
         onMessage(t("Merged into :name", { name: speakerName(names, to) }));
-      }).catch((e) => sayProblem(onMessage, errorMessage(e)));
+      }).catch((e) => {
+        const now = newerTranscript(e);
+        if (now) showNewer(id, now);
+        sayProblem(onMessage, errorMessage(e));
+      });
     },
     "edit.copy": (c) => { if (c.value) copyWords(c.value); },
     "text.copyWithTime": (c) => {
@@ -1114,7 +1125,8 @@ export function RecordingPage({ item, startAt = null, onBack, onMessage, menu, o
       return;
     }
     e.preventDefault();
-    if (e.onSpeaker) {
+    // In a version that the recording doesn't show a voice gets no name: it would be one of the version of now.
+    if (e.onSpeaker && (tDetail?.kind === "final" || tDetail?.kind === "live")) {
       const label = rawSegments?.[e.index]?.speaker;
       const others = speakerLabels(rawSegments ?? []).filter((l) => l !== label);
       showPageMenu(line.speaker, e.at, contextItems(["speaker.rename", "speaker.mergeWith"], ctx, {
@@ -1545,10 +1557,10 @@ export function RecordingPage({ item, startAt = null, onBack, onMessage, menu, o
       )}
       {pageMenu && <ContextMenu label={pageMenu.label} items={pageMenu.items} at={pageMenu.at} onClose={() => setPageMenu(null)} />}
       {tool === "speakers" && transcript.state === "ready" && transcript.value && (
-        <SpeakersDialog sessionId={item.id} labels={speakerLabels(transcript.value.segments)} names={detail.state === "ready" ? names : null}
+        <SpeakersDialog sessionId={item.id} transcriptId={transcript.value.id} segments={transcript.value.segments} heard={heardLang} names={detail.state === "ready" ? names : null}
           failed={detail.state === "error"} onReload={() => setDetailAttempt((n) => n + 1)} hasProject={!!item.client}
           onClose={() => setTool(null)} say={onMessage}
-          onSaved={(n) => { if (mounted.current) setDetail((d) => (d.state === "ready" ? { state: "ready", value: { ...d.value, names: n } } : d)); }} />
+          onSaved={(id, n) => takeNames(n, id)} onNewer={showNewer} />
       )}
       {tool === "history" && transcript.state === "ready" && transcript.value && (
         <HistoryDialog transcriptId={transcript.value.id} edited={!!transcript.value.edited_at} onClose={() => setTool(null)} say={onMessage}

@@ -175,6 +175,16 @@ describe("the v2 Shared page", () => {
     expect(screen.getByRole("list", { name: "Shared with me" })).toBeInTheDocument();
   });
 
+  it("the sender has another version by now and has named its voices: no name of that one stands in the text that is shown here", async () => {
+    const said = (speaker: string, text: string, channel = 1) => ({ channel, speaker, start_ms: 0, end_ms: 900, text });
+    respond("transcript_detail", makeTranscript({ id: "tr-s-a", kind: "previous", segments: [said("Speaker 1", "The price is 4,000."), said("Speaker 2", "Too much."), said("Client", "Good.", 2)] }));
+    respond("session_detail", { playback_url: null, speaker_names: { "Speaker 1": "Sara", "Speaker 2": "Ahmed", Client: "Jane" }, transcript: { final_transcript_id: "tr-new" } });
+    await show();
+    fireEvent.click(rowButton("Call a"));
+    await act(flushAsync);
+    expect([...document.querySelectorAll(".el-segment__speaker")].map((p) => p.textContent)).toEqual(["Speaker 1", "Speaker 2", "Jane"]);
+  });
+
   it("Save to my library makes a copy, marks the row Saved and says where it went", async () => {
     const { notify, onSaved } = await show();
     await pick("Call a", "Save to my library");

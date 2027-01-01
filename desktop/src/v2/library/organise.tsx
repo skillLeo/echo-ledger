@@ -12,6 +12,7 @@ export { shownExportView } from "../../lib/progress";
 import { transcriptText, copiedTranscript, DEFAULT_UNSURE, formatDuration, formatTime, recordingSourceLabel, sourceAppLabel } from "../../lib/format";
 import { speakerName } from "../../lib/player";
 import { projectLabel } from "../../lib/projects";
+import { namedVersion, namesIn, namesOf } from "../../lib/library";
 import { MAX_LABEL_CHARS } from "../../lib/organise";
 import { MAX_TITLE_CHARS } from "../../lib/importFiles";
 import { moveRecordings } from "../../views/main/ProjectDialogs";
@@ -146,8 +147,7 @@ export async function recordingCopy(item: LibraryItem): Promise<{ lines: CopyLin
   const id = item.transcript?.final_transcript_id ?? item.transcript?.live_transcript_id ?? null;
   if (!id) return null;
   const [detail, transcript] = await Promise.all([api.session(item.id).catch(() => ({} as Record<string, unknown>)), api.transcript(id)]);
-  const raw = detail.speaker_names;
-  const names = raw && typeof raw === "object" && !Array.isArray(raw) ? (raw as Record<string, string>) : {};
+  const names = namesIn(transcript, namesOf(detail), namedVersion(detail));
   const lines = transcript.segments.map((s) => ({ ...s, speaker: speakerName(names, s.speaker) }));
   const shown = lines.length ? await defaultViewLines(transcript) : null;
   return { lines, view: shown?.view ?? null, inView: (i) => shown?.lines[i] ?? null, checks: (i) => (shown?.lines[i] != null ? checksOf(shown.state, shown.view, i) : []) };

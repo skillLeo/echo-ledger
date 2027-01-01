@@ -1651,6 +1651,26 @@ describe("transcript tools in the library (B6-B12)", () => {
       expect(callsOf("library_refresh").length).toBe(read + 1);
     });
 
+    it("the version that a refused line brings has none of the names of the one before at its voices", async () => {
+      const t = TRANSCRIPTS["tr-a"];
+      const counted = (of: TranscriptDetail, voice: string) => ({ ...of, segments: of.segments.map((s) => (s.channel === 1 ? { ...s, speaker: voice } : s)) });
+      TRANSCRIPTS["tr-a"] = counted(t, "Speaker 1");
+      await renderLibrary();
+      respond("session_detail", { playback_url: null, speaker_names: { "Speaker 1": "Ahmed", "Speaker 2": "Sara", Client: "Jane" }, transcript: { final_transcript_id: "tr-a" } });
+      await selectItem("Zoom with Acme", t.segments[0].text);
+      await flushAsync();
+      const who = () => [...new Set([...detail().querySelectorAll(".seg-spk")].map((s) => s.textContent))];
+      expect(who()).toEqual(["Ahmed", "Jane"]);
+      const better = counted(betterVersion(), "Speaker 2");
+      serve(() => better);
+      // The Library doesn't name it yet.
+      respond("library_refresh", ITEMS);
+      fireEvent.click(within(detail()).getByRole("button", { name: "Edit text" }));
+      await type(0, "Hello, this is Farah.");
+      expect(row(1)).toHaveTextContent("Hello, this is Samuel.");
+      expect(who()).toEqual(["Speaker 2", "Jane"]);
+    });
+
     it("a better version comes while a line has the keyboard: it waits until the line is left, and the words wait under the same moment", async () => {
       await renderLibrary();
       await selectItem("Zoom with Acme", TRANSCRIPTS["tr-a"].segments[0].text);
@@ -1811,6 +1831,135 @@ describe("transcript tools in the library (B6-B12)", () => {
       await flushAsync();
       expect(callsOf("transcript_suggestion").at(-1)).toEqual({ id: "tr-b", suggestion: 0, accept: true });
       expect(shown()).toHaveTextContent("The price is 14,000 in all, Ali.");
+    });
+
+    // An engine counts the voices of a recording with one track, and another one can count them the other way round: the server
+    // has no name for them in the next version until somebody says who is who.
+    it("no name of the version before stands at a voice of the one of now, neither at once nor later; the two tracks keep theirs", async () => {
+      const voices = (first: string, second: string) => [{ ...line("The price is 4,000, Ahmd.")[0], speaker: first }, { ...line("That is too much.")[0], speaker: second }, { ...line("Good.")[0], channel: 2, speaker: "Client" }];
+      const who = () => [...detail().querySelectorAll(".seg-spk")].map((s) => s.textContent);
+      let [final, names]: [string, Record<string, string>] = ["tr-a", { "Speaker 1": "Ahmed", "Speaker 2": "Sara", Client: "Jane" }];
+      let answers: () => void = () => undefined;
+      await openOld();
+      TRANSCRIPTS["tr-a"] = { ...TRANSCRIPTS["tr-a"], segments: voices("Speaker 1", "Speaker 2") };
+      const counted = { ...better, segments: voices("Speaker 2", "Speaker 1"), suggestions: [] };
+      respondWith("session_detail", () => ({ playback_url: null, speaker_names: names, transcript: { final_transcript_id: final } }));
+      await selectItem("WhatsApp call");
+      await selectItem("Zoom with Acme");
+      expect(who()).toEqual(["Ahmed", "Sara", "Jane"]);
+      respondWith("transcript_suggestion", () => {
+        [final, names] = ["tr-b", { "Speaker 2": "Ahmed", Client: "Jane" }];
+        // The names take their time, and the Library doesn't name that version yet.
+        respondWith("session_detail", () => new Promise((yes) => { answers = () => yes({ playback_url: null, speaker_names: names, transcript: { final_transcript_id: final } }); }));
+        return Promise.reject({ code: "transcript_replaced", message: CLOSED, text: CLOSED, transcript: counted });
+      });
+      respond("library_refresh", ITEMS);
+      fireEvent.click(within(detail()).getByText("Ahmd"));
+      fireEvent.click(within(detail()).getByRole("button", { name: "Accept" }));
+      await flushAsync();
+      expect(who(), "before its names are read").toEqual(["Speaker 2", "Speaker 1", "Jane"]);
+      answers();
+      await flushAsync();
+      expect(who(), "what was named in it meanwhile").toEqual(["Ahmed", "Speaker 1", "Jane"]);
+      // And once the Library names it, they are still there.
+      respond("library_list", moved);
+      respond("library_refresh", moved);
+      await emitEvent("library:updated", 1);
+      answers();
+      await flushAsync();
+      expect(who()).toEqual(["Ahmed", "Speaker 1", "Jane"]);
+    });
+
+    describe("the names of the voices", () => {
+      const counted = (first: string, second: string) => [{ ...line("The price is 4,000.")[0], speaker: first }, { ...line("That is too much.")[0], speaker: second }, { ...line("Good.")[0], channel: 2, speaker: "Client" }];
+      const who = () => [...detail().querySelectorAll(".seg-spk")].map((s) => s.textContent);
+      const now = { ...better, segments: counted("Speaker 2", "Speaker 1"), suggestions: [] };
+      /** The server: the version it shows and the names there; each answer with the names says which version that is. */
+      let server: { final: string; names: Record<string, string> };
+      /** What somebody has named in the version of now already. */
+      let inNow: Record<string, string> = { Client: "Jane" };
+      beforeEach(() => { inNow = { Client: "Jane" }; });
+      const openWith = async (shown: { final: string; names: Record<string, string> }) => {
+        server = shown;
+        TRANSCRIPTS["tr-a"] = makeTranscript({ id: "tr-a", kind: shown.final === "tr-a" ? "final" : "previous", segments: counted("Speaker 1", "Speaker 2") });
+        TRANSCRIPTS["tr-b"] = now;
+        const { notify } = await renderLibrary();
+        respondWith("session_detail", () => ({ playback_url: null, speaker_names: server.names, transcript: { final_transcript_id: server.final } }));
+        respondWith("speakers_rename", (a) => {
+          const { transcriptId, names } = a as { transcriptId: string; names: Record<string, string> };
+          if (transcriptId !== "tr-b") {
+            server = { final: "tr-b", names: inNow };
+            return Promise.reject({ code: "transcript_replaced", message: NEWER, text: NEWER, transcript: now });
+          }
+          server.names = Object.fromEntries(Object.entries({ ...server.names, ...names }).filter(([, name]) => name));
+          return { speaker_names: server.names };
+        });
+        await selectItem("Zoom with Acme");
+        await flushAsync();
+        return notify;
+      };
+
+      it("of the version of now are not put on the one that this Library still names, when somebody has named them elsewhere", async () => {
+        await openWith({ final: "tr-b", names: { "Speaker 1": "Sara", "Speaker 2": "Ahmed", Client: "Jane" } });
+        expect(who()).toEqual(["Speaker 1", "Speaker 2", "Jane"]);
+        respond("library_list", moved);
+        respond("library_refresh", moved);
+        await emitEvent("library:updated", 1);
+        await flushAsync();
+        expect(who()).toEqual(["Ahmed", "Sara", "Jane"]);
+      });
+
+      it("given there are not saved: the one of now takes its place, what was typed stays beside what its voice says, and Enter saves nothing unread", async () => {
+        const notify = await openWith({ final: "tr-a", names: { "Speaker 1": "Ahmed", "Speaker 2": "Sara", Client: "Jane" } });
+        respond("library_refresh", ITEMS);
+        fireEvent.click(within(detail()).getByRole("button", { name: "Speakers" }));
+        const panel = () => within(detail()).getByRole("form", { name: "Rename speakers" });
+        const field = (voice: string) => within(panel()).getByLabelText(`Name for ${voice}`);
+        const sent = () => callsOf("speakers_rename").map((c) => [c.transcriptId, c.names]);
+        /** Enter in a field, as a browser takes it: it presses the form's button, unless the page says no. */
+        const enter = async (voice: string) => {
+          if (fireEvent.keyDown(field(voice), { key: "Enter" })) fireEvent.submit(panel());
+          await flushAsync();
+          await flushAsync();
+        };
+        expect(panel()).not.toHaveTextContent("That is too much.");
+        fireEvent.change(field("Speaker 1"), { target: { value: "Ahmed Khan" } });
+        await enter("Speaker 1");
+
+        expect(sent()).toEqual([["tr-a", { "Speaker 1": "Ahmed Khan" }]]);
+        expect(notify.mock.calls.map((c) => c.slice(0, 2))).toEqual([[NEWER, true]]);
+        expect(who()).toEqual(["Speaker 2", "Speaker 1", "Jane"]);
+        expect(field("Speaker 1")).toHaveValue("Ahmed Khan");
+        expect(field("Speaker 1")).toHaveAccessibleDescription("“That is too much.”");
+        expect(field("Speaker 2")).toHaveAccessibleDescription("“The price is 4,000.”");
+        expect(field("Speaker 2")).toHaveFocus();
+        await enter("Speaker 2");
+        await enter("Speaker 1");
+        expect(sent()).toHaveLength(1);
+
+        fireEvent.change(field("Speaker 1"), { target: { value: "" } });
+        fireEvent.change(field("Speaker 2"), { target: { value: "Ahmed Khan" } });
+        await enter("Speaker 2");
+        expect(sent().at(-1)).toEqual(["tr-b", { "Speaker 2": "Ahmed Khan" }]);
+        expect(who()).toEqual(["Ahmed Khan", "Speaker 1", "Jane"]);
+        expect(within(detail()).queryByRole("form", { name: "Rename speakers" })).toBeNull();
+      });
+
+      it("typed for the one before stay open, also once the Library names the one of now, with its names in the other fields", async () => {
+        await openWith({ final: "tr-a", names: { "Speaker 1": "Ahmed", "Speaker 2": "Sara", Client: "Jane" } });
+        inNow = { "Speaker 2": "Ahmed", Client: "Jane" };
+        respond("library_refresh", moved);
+        fireEvent.click(within(detail()).getByRole("button", { name: "Speakers" }));
+        const field = (voice: string) => within(detail()).getByLabelText(`Name for ${voice}`);
+        fireEvent.change(field("Speaker 1"), { target: { value: "Ahmed Khan" } });
+        fireEvent.click(within(detail()).getByRole("button", { name: "Save names" }));
+        await flushAsync();
+        respond("library_list", moved);
+        await emitEvent("library:updated", 1);
+        await flushAsync();
+        await flushAsync();
+        expect([field("Speaker 2"), field("Speaker 1"), field("Client")].map((f) => (f as HTMLInputElement).value)).toEqual(["Ahmed", "Ahmed Khan", "Jane"]);
+      });
     });
 
     it("Replace all: what was typed stays in its fields, also once the Library names the one of now, and the next press is for that one", async () => {
@@ -2168,6 +2317,21 @@ describe("LibraryView Re-transcribe as", () => {
     fireEvent.click(within(detail()).getByRole("button", { name: "Current" }));
     await flushAsync();
     expect(await within(detail()).findByText("میں invoice بھیج دوں گا")).toBeInTheDocument();
+  });
+
+  it("puts no name of the version of now on a voice of the previous one: each counts its own", async () => {
+    const said = (speaker: string, text: string) => ({ ...line(text)[0], speaker });
+    TRANSCRIPTS["tr-new"] = makeTranscript({ id: "tr-new", segments: [said("Speaker 2", "I will send the invoice"), said("Client", "Thank you")] });
+    TRANSCRIPTS["tr-old"] = makeTranscript({ id: "tr-old", kind: "previous", segments: [said("Speaker 1", "I will send the invoice"), said("Client", "Thank you")] });
+    await renderLibrary(versions("completed"));
+    respond("session_detail", { playback_url: null, speaker_names: { "Speaker 1": "Sara", "Speaker 2": "Ahmed", Client: "Jane" }, transcript: { final_transcript_id: "tr-new" } });
+    await selectItem("Urdu call", "I will send the invoice");
+    await flushAsync();
+    const who = () => [...detail().querySelectorAll(".seg-spk")].map((s) => s.textContent);
+    expect(who()).toEqual(["Ahmed", "Jane"]);
+    fireEvent.click(within(detail()).getByRole("button", { name: "Previous (English)" }));
+    await flushAsync();
+    expect(who()).toEqual(["Speaker 1", "Jane"]);
   });
 
   it("shows no version switch while the other version is still being made", async () => {

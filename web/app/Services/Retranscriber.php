@@ -145,6 +145,7 @@ final class Retranscriber
             }
             // Locked too: a switch of versions (TranscriptImprover::useVersion) takes the same rows, one after the other.
             $final = $session->transcripts()->where('kind', TranscriptKind::Final->value)->lockForUpdate()->first();
+            VoiceNames::follow($session, $final, $still);
             // (session, kind) is unique: park the final under a temporary kind while the two change places.
             if ($final instanceof Transcript) {
                 DB::table('transcripts')->where('id', $final->id)->update(['kind' => 'swap']);

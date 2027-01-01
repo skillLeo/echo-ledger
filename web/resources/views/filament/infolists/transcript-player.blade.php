@@ -15,6 +15,20 @@
         ."                try { const result = await \$wire.addToVocabulary(term); if (result && result.error) this.error = result.error; }\n"
         ."                catch (e) { this.error = ".\Illuminate\Support\Js::from(__('The word could not be added. Try again.'))."; }\n"
         ."            },";
+    $nameVoice = "\n            // Who is who? One press names a voice of the version on the page; without a voice they cannot say who the others are.\n"
+        ."            async nameVoice(label, name) {\n"
+        ."                if (this.naming) return;\n"
+        ."                const player = this.\$root, pressed = this.\$el; // Taken now: once the voice has its name, the button is gone, and \$root with it.\n"
+        ."                this.naming = true; this.error = null;\n"
+        ."                try {\n"
+        ."                    const next = await \$wire.nameVoice(label, name, this.d.id);\n"
+        ."                    if (next && next.segments) this.load(next);\n"
+        ."                    if (next && next.error) this.error = next.error;\n"
+        ."                } catch (e) { this.error = ".\Illuminate\Support\Js::from(__('The change could not be saved. Try again.'))."; }\n"
+        ."                this.naming = false;\n"
+        ."                // The keyboard goes on with the next voice, and after the last one with the transcript.\n"
+        ."                this.\$nextTick(() => (pressed.isConnected ? pressed : player.querySelector('.el-voice .el-btn') || player).focus({ preventScroll: true }));\n"
+        ."            },";
     // Madad: a translated line whose number may not be what was said says "Check amount" beside it, with the original's
     // words, and in every copy (App\Services\Views\CheckMarks has the words). The number itself is underlined.
     $checkCopies = "\n                // A line to check says so in every copy too; for a machine without the marks that keep a direction.\n"
@@ -55,7 +69,7 @@
         x-data="{
             d: @js($data), active: -1, word: -1, raf: null, playing: false, now: 0, rate: 1, slowEnd: null, skipSilence: false, follow: true,
             editing: false, saving: null, error: null, copied: null, view: 'original', find: '', hitAt: 0, peaks: null,
-            learn: [],{!! $offers ? ' vocab: [], vocabProject: null, forAi: false,' : '' !!} deciding: null, panel: 'transcript', shot: null, picked: false,
+            learn: [],{!! $offers ? ' vocab: [], vocabProject: null, forAi: false, naming: false,' : '' !!} deciding: null, panel: 'transcript', shot: null, picked: false,
             typed: [], typedCount: 0, field: null, held: null,
             init() {{!! $offers ? $checkCopies : '' !!}
                 // Show as: open in the default view (Settings) when it is made for this recording.
@@ -257,7 +271,7 @@
                 if (!yes || !rule) return;
                 try { const result = await $wire.learnRule(rule.from, rule.to); if (result && result.error) this.error = result.error; }
                 catch (e) { this.error = @js(__('The rule could not be saved. Try again.')); }
-            },{!! $offers ? $addTerm : '' !!}
+            },{!! $offers ? $addTerm.$nameVoice : '' !!}
             // Suggested fixes: Accept changes the words in that line (an edit), Dismiss only hides the mark.
             suggFor(i) { return this.view === 'original' && !this.editing ? (this.d.suggestions || []).filter(s => s.line === i) : []; },
             async decide(id, accept) {
@@ -622,7 +636,7 @@
                 <button type="button" class="el-btn" x-on:click="teach(ri, true)">{{ __('Yes') }}</button>
                 <button type="button" class="el-btn el-btn-text" x-on:click="teach(ri, false)">{{ __('No') }}</button>
             </div>
-        </template>{!! $offers ? view($remembers ? 'filament.v2.remember-offer' : 'filament.v2.vocabulary-offer')->render() : '' !!}
+        </template>{!! $offers ? view($remembers ? 'filament.v2.remember-offer' : 'filament.v2.vocabulary-offer')->render().view('filament.v2.who-is-who')->render() : '' !!}
 
         <p class="el-error" role="alert" x-show="error" x-text="error"></p>
 

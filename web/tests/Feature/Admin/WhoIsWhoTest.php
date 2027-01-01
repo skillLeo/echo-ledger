@@ -1,0 +1,194 @@
+<?php
+
+declare(strict_types=1);
+
+use App\Enums\TranscriptKind;
+use App\Enums\TranscriptStatus;
+use App\Enums\WorkspaceRole;
+use App\Filament\Infolists\TranscriptPlayerEntry;
+use App\Filament\Resources\CaptureSessions\Pages\ViewCaptureSession;
+use App\Filament\Support\ConsoleV2;
+use App\Filament\Support\SettingsContext;
+use App\Models\CaptureSession;
+use App\Models\Transcript;
+use App\Models\Workspace;
+use App\Services\InterfaceFlags;
+use App\Services\Retranscriber;
+use App\Services\TranscriptImprover;
+use App\Services\Workspaces\Workspaces;
+use Filament\Facades\Filament;
+use Illuminate\Support\Facades\Process;
+use Illuminate\Support\Facades\Queue;
+use Livewire\Features\SupportTesting\Testable;
+use Tests\Feature\Admin\Support\AdminTestHelpers;
+
+uses(AdminTestHelpers::class);
+
+/*
+ * After an Improve of a recording with one track the voices can be counted the other way round, so no name stands on them by
+ * itself (tests/Feature/Api/NamesStayWithTheirVersionTest.php). The recording's page asks "Who is who?": each voice with
+ * something it says, and the names of the version before, one press each. Nobody is asked twice about the same version.
+ */
+beforeEach(function () {
+    Queue::fake();
+    Filament::setCurrentPanel('app');
+    $this->design = function (bool $isNew): void {
+        foreach (InterfaceFlags::UI_V2 as $flag) {
+            app(InterfaceFlags::class)->set($flag, $isNew, 0, [], []);
+        }
+    };
+    ($this->design)(true);
+    $this->owner = $this->signInAsAdmin(['name' => 'Sam Admin']);
+    $line = fn (string $voice, int $second, string $text): array => ['channel' => 1, 'speaker' => $voice, 'start_ms' => $second * 1000, 'end_ms' => $second * 1000 + 900, 'text' => $text];
+    $this->session = $this->sessionWithTranscript($this->owner, [$line('Speaker 1', 0, 'Good.'), $line('Speaker 1', 1, 'The price for the roof is 4,000.'), $line('Speaker 2', 2, 'That is too much for us.')],
+        ['title' => 'Site meeting', 'speaker_names' => ['Speaker 1' => 'Ahmed', 'Speaker 2' => 'Sara']]);
+    $this->first = $this->session->finalTranscript;
+    /** An Improve whose engine counts the voices the other way round. */
+    $this->improve = function () use ($line): Transcript {
+        $better = Transcript::query()->create(['capture_session_id' => $this->session->id, 'kind' => TranscriptKind::Alternate, 'provider' => 'soniox', 'status' => TranscriptStatus::Completed, 'completed_at' => now(),
+            'segments' => [$line('Speaker 2', 0, 'Good.'), $line('Speaker 2', 1, 'The price for the roof is 4,000.'), $line('Speaker 1', 2, 'That is too much for us.')]]);
+        app(Retranscriber::class)->choose($better);
+        app(TranscriptImprover::class)->keepReplaced($this->session->fresh());
+
+        return $better->fresh();
+    };
+    $this->useVersion = fn (Transcript $version) => app(TranscriptImprover::class)->useVersion($this->session->fresh(), $version->id);
+    $this->open = fn (): Testable => $this->panelComponent(ViewCaptureSession::class, ['record' => $this->session->id]);
+    $this->shown = fn (): array => TranscriptPlayerEntry::payload($this->session->fresh());
+    /** A press in the question; what the page gets back. */
+    $this->says = fn (Testable $page, ?string $voice, ?string $name, Transcript $shown): array => $page->call('nameVoice', $voice, $name, $shown->id)->effects['returns'][0];
+    $this->reason = 'This recording has a newer version of its text now. Nothing was changed.';
+});
+
+it('asks who is who once another version has taken the place of the one with the names, and only then', function () {
+    expect(($this->shown)())->not->toHaveKey('who')->speaker_names->toBe(['Speaker 1' => 'Ahmed', 'Speaker 2' => 'Sara']);
+    $better = ($this->improve)();
+
+    expect(($this->shown)())->id->toBe($better->id)->speaker_names->toBe([])
+        // The first line that says something: "Good." is no help.
+        ->who->toBe(['voices' => [
+            ['label' => 'Speaker 2', 'text' => 'The price for the roof is 4,000.', 'at_ms' => 1000],
+            ['label' => 'Speaker 1', 'text' => 'That is too much for us.', 'at_ms' => 2000],
+        ], 'names' => ['Ahmed', 'Sara']]);
+
+    ($this->useVersion)($this->first);
+    expect(($this->shown)())->not->toHaveKey('who')->speaker_names->toBe(['Speaker 1' => 'Ahmed', 'Speaker 2' => 'Sara']);
+});
+
+it('takes one press for a voice, and stops asking when each has its name', function () {
+    $better = ($this->improve)();
+    $page = ($this->open)();
+
+    $state = ($this->says)($page, 'Speaker 2', 'Ahmed', $better);
+    expect($state)->not->toHaveKey('error')->speaker_names->toBe(['Speaker 2' => 'Ahmed'])->and(array_column($state['who']['voices'], 'label'))->toBe(['Speaker 1'])->and($state['who']['names'])->toBe(['Ahmed', 'Sara']);
+
+    $state = ($this->says)($page, 'Speaker 1', 'Sara', $better);
+    expect($state)->not->toHaveKeys(['error', 'who'])->speaker_names->toEqual(['Speaker 1' => 'Sara', 'Speaker 2' => 'Ahmed']);
+
+    // Not again for this version, whatever is looked at in between.
+    ($this->useVersion)($this->first);
+    ($this->useVersion)($better);
+    expect(($this->shown)())->not->toHaveKey('who')->speaker_names->toEqual(['Speaker 1' => 'Sara', 'Speaker 2' => 'Ahmed']);
+});
+
+it('leaves the voices without a name for somebody who cannot say, and does not ask again about this version', function () {
+    $better = ($this->improve)();
+    $page = ($this->open)();
+    ($this->says)($page, 'Speaker 2', 'Ahmed', $better);
+
+    $state = ($this->says)($page, null, null, $better);
+    expect($state)->not->toHaveKeys(['error', 'who'])->speaker_names->toBe(['Speaker 2' => 'Ahmed']);
+    ($this->useVersion)($this->first);
+    ($this->useVersion)($better);
+    expect(($this->shown)())->not->toHaveKey('who')->speaker_names->toBe(['Speaker 2' => 'Ahmed']);
+
+    // Another version is another question, with every name that was ever given.
+    ($this->improve)();
+    expect(($this->shown)()['who']['names'])->toBe(['Ahmed', 'Sara']);
+});
+
+it('takes no answer for a version that the page does not show any more: it says why and shows the one of now', function (?string $voice, ?string $name) {
+    $better = ($this->improve)();
+    $page = ($this->open)();
+    ($this->useVersion)($this->first);
+
+    $state = ($this->says)($page, $voice, $name, $better);
+
+    expect($state)->not->toHaveKey('who')->error->toBe($this->reason)->id->toBe($this->first->id)->speaker_names->toBe(['Speaker 1' => 'Ahmed', 'Speaker 2' => 'Sara']);
+    ($this->useVersion)($better);
+    expect(array_column(($this->shown)()['who']['voices'], 'label'))->toBe(['Speaker 2', 'Speaker 1']);
+})->with(['a name' => ['Speaker 1', 'Sara'], 'Not sure' => [null, null]]);
+
+describe('Rename speakers and Merge speakers', function () {
+    it('answer the question too: a field that is left empty is an answer', function () {
+        $better = ($this->improve)();
+        ($this->open)()->mountAction('speakers')->setActionData(['names' => [0 => 'Ahmed Khan', 1 => '']])->callMountedAction()->assertHasNoActionErrors()->assertNotified('Speaker names saved');
+
+        expect(($this->shown)())->not->toHaveKey('who')->id->toBe($better->id)->speaker_names->toBe(['Speaker 2' => 'Ahmed Khan']);
+    });
+
+    it('change nothing when the page still shows the version before', function (string $dialog, array $data) {
+        $page = ($this->open)()->mountAction($dialog)->setActionData($data);
+        $better = ($this->improve)();
+
+        $page->callMountedAction()->assertNotified($this->reason)->assertDispatched('el-transcript-updated', fn (string $event, array $state): bool => $state['id'] === $better->id && count($state['who']['voices']) === 2);
+        expect(($this->shown)()['speaker_names'])->toBe([]);
+        ($this->useVersion)($this->first);
+        expect(($this->shown)()['speaker_names'])->toBe(['Speaker 1' => 'Ahmed', 'Speaker 2' => 'Sara']);
+    })->with([
+        'Rename speakers' => ['speakers', ['names' => [0 => 'Ahmed Khan', 1 => 'Sara Khan']]],
+        'Merge speakers' => ['mergeSpeakers', ['from' => 'Speaker 2', 'into' => 'Speaker 1']],
+    ]);
+});
+
+it('asks nobody who may only read', function () {
+    $better = ($this->improve)();
+    $viewer = $this->makeAdmin(['name' => 'Reader'], false);
+    $viewer->forceFill(['is_super_admin' => false])->save();
+    app(Workspaces::class)->addMember(Workspace::query()->findOrFail($this->session->workspace_id), $viewer, WorkspaceRole::Member);
+    CaptureSession::query()->whereKey($this->session->id)->update(['user_id' => $viewer->id]);
+    $viewer->forceFill(['current_workspace_id' => $this->session->workspace_id])->save();
+    $this->actingAs($viewer->fresh(), 'web');
+
+    expect(ConsoleV2::library())->toBeTrue()->and(($this->shown)())->not->toHaveKey('who')->id->toBe($better->id);
+    ($this->open)()->call('nameVoice', 'Speaker 1', 'Sara', $better->id)->assertForbidden();
+});
+
+it('leaves the classic page as it was, without the question', function () {
+    ($this->improve)();
+    ($this->design)(false);
+
+    expect(($this->shown)())->not->toHaveKey('who')->speaker_names->toBe([])
+        ->and($this->get('/app/sessions/'.$this->session->id)->assertOk()->getContent())->toContain('el-player')->not->toContain('Who is who?')->not->toContain('nameVoice');
+});
+
+it('has the question on the page, in the console\'s language', function (string $language, array $words) {
+    ($this->improve)();
+    $this->owner->forceFill(['console_preferences' => ['shell' => ['app_language' => $language]]])->save();
+    app('auth')->forgetGuards();
+    SettingsContext::forget();
+
+    expect($this->actingAs($this->owner->fresh(), 'web')->get('/app/sessions/'.$this->session->id)->assertOk()->getContent())->toContain(...$words);
+})->with([
+    'English' => ['en', ['Who is who?', 'This is another version of the text, and it may count the voices in another order. Choose the name for each voice.']],
+    'Urdu' => ['ur', ['کون سی آواز کس کی ہے؟', 'یہ متن کا دوسرا ورژن ہے، اور اس میں آوازوں کی ترتیب بدل سکتی ہے۔ ہر آواز کے لیے نام چنیں۔']],
+]);
+
+it('keeps the lines of the question apart in Urdu, whose letters reach into the line below', function () {
+    expect((string) file_get_contents(resource_path('css/v2/console.css')))->toMatch('/^html\[lang=\'ur\'\] \.fi-body :is\([^{]*\.el-voices[,)][^{]*\{\s*line-height: var\(--el-text-urdu-caption-line\);/m');
+});
+
+it('tells the server which version is on the screen, and goes on with the next voice', function () {
+    $probe = @shell_exec('node --version 2>&1');
+    if (! is_string($probe) || preg_match('/^v\d+/', trim($probe)) !== 1) {
+        $this->markTestSkipped('Node.js is not available to evaluate the player script.');
+    }
+    ($this->improve)();
+    $page = storage_path('framework/testing/who-is-who-'.bin2hex(random_bytes(6)).'.html');
+    @mkdir(dirname($page), 0755, true);
+    file_put_contents($page, $this->get('/app/sessions/'.$this->session->id)->assertOk()->getContent());
+    $result = Process::path(base_path())->env(['PLAYER_PAGE' => $page])->timeout(60)->run(['node', '--test', 'tests/js/who-is-who.test.mjs']);
+    unlink($page);
+
+    expect($result->successful())->toBeTrue($result->output().$result->errorOutput())->and($result->output())->not->toMatch('/# SKIP/');
+});

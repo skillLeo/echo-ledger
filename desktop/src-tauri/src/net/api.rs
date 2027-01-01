@@ -1530,11 +1530,12 @@ impl ApiClient {
         Self::parse(resp).await
     }
 
-    /// `PUT /api/sessions/{id}/speakers`: `{speaker_names}`.
-    pub async fn rename_speakers(&self, session_id: &str, names: &serde_json::Map<String, serde_json::Value>, remember_for_client: bool) -> AppResult<serde_json::Value> {
-        let body = json!({ "names": names, "remember_for_client": remember_for_client });
+    /// `PUT /api/sessions/{id}/speakers`: `{speaker_names}`. The names are for the voices of `transcript_id`, the version in front of
+    /// the person: nothing is saved when the recording shows another one by now, which can count them the other way round.
+    pub async fn rename_speakers(&self, session_id: &str, transcript_id: &str, names: &serde_json::Map<String, serde_json::Value>, remember_for_client: bool) -> AppResult<serde_json::Value> {
+        let body = json!({ "transcript_id": transcript_id, "names": names, "remember_for_client": remember_for_client });
         let resp = self.authed(self.http.put(self.url(&format!("sessions/{session_id}/speakers"))))?.json(&body).send().await?;
-        Self::parse(resp).await
+        Self::parse_change(resp, Some(NEWER_VERSION_TEXT)).await
     }
 
     /// `GET /api/transcripts/{id}/export`: the file and the name the server gives it; `view` (since v1.2) exports a

@@ -115,10 +115,31 @@ async fn speakers_are_renamed_by_label() {
     names.insert("Client".into(), Value::from("Jane"));
     names.insert("Me".into(), Value::Null);
 
-    let answer = client(&server).rename_speakers(ID, &names, true).await.unwrap();
+    let answer = client(&server).rename_speakers(ID, "tr-1", &names, true).await.unwrap();
 
     assert_eq!(answer["speaker_names"]["Client"], "Jane");
-    assert_eq!(server.requests()[0].json(), json!({"names": {"Client": "Jane", "Me": null}, "remember_for_client": true}));
+    assert_eq!(server.requests()[0].json(), json!({"transcript_id": "tr-1", "names": {"Client": "Jane", "Me": null}, "remember_for_client": true}));
+}
+
+#[tokio::test]
+async fn names_for_a_version_that_was_replaced_are_refused_with_the_one_of_now() {
+    let now = json!({"id": "tr-2", "kind": "final", "segments": [{"speaker": "Speaker 1", "text": "That is too much."}]});
+    let server = MockServer::start(Router::new().fixed(
+        "PUT",
+        &format!("/api/sessions/{ID}/speakers"),
+        Reply::json(409, json!({"message": "Nothing was changed.", "code": "transcript_replaced", "transcript": now})),
+    ));
+    let mut names = serde_json::Map::new();
+    names.insert("Speaker 1".into(), Value::from("Ahmed Khan"));
+
+    match client(&server).rename_speakers(ID, "tr-1", &names, false).await {
+        Err(AppError::Coded { code, detail }) => {
+            assert_eq!(code, "transcript_replaced");
+            assert_eq!(detail["transcript"], now);
+            assert_eq!(detail["text"], "This recording has a newer version of its text now. Nothing was changed.");
+        }
+        other => panic!("expected the version of now, got {other:?}"),
+    }
 }
 
 #[tokio::test]

@@ -67,6 +67,7 @@ use App\Services\TranscribeLater;
 use App\Services\TranscriptDiff;
 use App\Services\TranscriptEditor;
 use App\Services\Views\TranscriptViews;
+use App\Services\VoiceNames;
 use App\Services\Workspaces\ChangeSwitch;
 use App\Services\Workspaces\ConsoleAccess;
 use App\Services\Workspaces\CurrentWorkspace;
@@ -451,6 +452,26 @@ class ViewCaptureSession extends ViewRecord
         } catch (ApiError $e) {
             // One that is no longer open goes from the page too, and a version that was replaced meanwhile with all of its own.
             return (in_array($e->apiCode(), ['suggestion_not_found', 'transcript_replaced'], true) ? $this->playerState() : []) + ['error' => $e->said()];
+        }
+
+        return $this->playerState();
+    }
+
+    /**
+     * "Who is who?" (VoiceNames): the voice [$label] of the version [$shown] on the person's screen is [$name]. Without a label they
+     * cannot say who the others are, and are not asked about this version again. Returns the player's new state, with the reason when
+     * the recording has another version by now.
+     *
+     * @return array<string, mixed>
+     */
+    public function nameVoice(?string $label, ?string $name, string $shown): array
+    {
+        $this->assertCanChange();
+        $open = $label === null ? VoiceNames::question($this->session()->refresh(), $this->editableTranscript())['voices'] ?? [] : [['label' => $label]];
+        try {
+            app(TranscriptEditor::class)->renameSpeakers($this->session(), array_fill_keys(array_column($open, 'label'), $name), version: $shown, isAnswer: true);
+        } catch (ApiError $e) {
+            return $this->playerState() + ['error' => $e->said()];
         }
 
         return $this->playerState();
@@ -1063,12 +1084,18 @@ class ViewCaptureSession extends ViewRecord
                     ->visible(fn (): bool => $this->session()->client !== null),
             ])
             ->action(function (array $data): void {
-                $labels = $this->speakerLabels();
-                $names = [];
-                foreach ($labels as $i => $label) {
-                    $names[$label] = $data['names'][$i] ?? null;
+                try {
+                    $shown = $this->transcriptOnScreen();
+                    $names = [];
+                    foreach ($this->speakerLabels() as $i => $label) {
+                        $names[$label] = $data['names'][$i] ?? null;
+                    }
+                    app(TranscriptEditor::class)->renameSpeakers($this->session(), $names, (bool) ($data['remember'] ?? false), $shown?->id, isAnswer: true);
+                } catch (ApiError $e) {
+                    $this->sayUnchanged($e);
+
+                    return;
                 }
-                app(TranscriptEditor::class)->renameSpeakers($this->session(), $names, (bool) ($data['remember'] ?? false));
                 $this->pushPlayer();
                 Notification::make()->title(__('Speaker names saved'))->success()->send();
             });
@@ -1099,13 +1126,20 @@ class ViewCaptureSession extends ViewRecord
             ->modalSubmitActionLabel(__('Merge'))
             ->action(function (array $data) use ($named): void {
                 $this->assertCanChange();
-                $names = $named();
-                $from = (string) ($data['from'] ?? '');
-                $into = (string) ($data['into'] ?? '');
-                if ($from === $into || ! isset($names[$from], $names[$into])) {
+                try {
+                    $shown = $this->transcriptOnScreen();
+                    $names = $named();
+                    $from = (string) ($data['from'] ?? '');
+                    $into = (string) ($data['into'] ?? '');
+                    if ($from === $into || ! isset($names[$from], $names[$into])) {
+                        return;
+                    }
+                    app(TranscriptEditor::class)->renameSpeakers($this->session(), [$from => $names[$into]], version: $shown?->id);
+                } catch (ApiError $e) {
+                    $this->sayUnchanged($e);
+
                     return;
                 }
-                app(TranscriptEditor::class)->renameSpeakers($this->session(), [$from => $names[$into]]);
                 $this->pushPlayer();
                 Notification::make()->title(__('Merged into :name', ['name' => $names[$into]]))->success()->send();
             });

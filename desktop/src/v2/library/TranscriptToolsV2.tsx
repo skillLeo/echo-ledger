@@ -7,7 +7,7 @@ import {
 } from "../../lib/ipc";
 import { convertFailedText, convertingText } from "../../lib/progress";
 import { formatWhen, timestamp } from "../../lib/format";
-import { changedSpeakerNames } from "../../lib/player";
+import { changedSpeakerNames, saidBy, speakerLabels } from "../../lib/player";
 import { confirmAction } from "../../lib/confirm";
 import { usePoll } from "../../lib/usePoll";
 import { notesWorking } from "../../views/main/CallNotes";
@@ -292,14 +292,19 @@ export function ReplaceDialog({ transcriptId, segments, onReplaced, onNewer, onC
  * Save come once the names are read ([names] is null until then, [failed] when they could not be), so a save never takes
  * away a name that was not shown; it sends only what was changed here.
  */
-export function SpeakersDialog({ sessionId, labels, names, failed, onReload, hasProject, onSaved, onClose, say }: {
+export function SpeakersDialog({ sessionId, transcriptId, segments, heard, names, failed, onReload, hasProject, onSaved, onNewer, onClose, say }: {
   sessionId: string;
-  labels: readonly string[];
+  /** The version whose voices get the names. */
+  transcriptId: string;
+  segments: readonly Segment[];
+  /** The language its lines are in. */
+  heard: string | undefined;
   names: Record<string, string> | null;
   failed: boolean;
   onReload: () => void;
   hasProject: boolean;
-  onSaved: (names: Record<string, string>) => void;
+  onSaved: (transcriptId: string, names: Record<string, string>) => void;
+  onNewer: OnNewer;
   onClose: () => void;
   say: Say;
 }) {
@@ -308,6 +313,13 @@ export function SpeakersDialog({ sessionId, labels, names, failed, onReload, has
   const [remember, setRemember] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const labels = useMemo(() => speakerLabels([...segments]), [segments]);
+  // How often the names were for a version that the recording doesn't show any more. "Speaker 1" can be the other person since:
+  // what each voice says stands under its field, and the keyboard is there, so that no second Enter saves what nobody has read.
+  const [refused, setRefused] = useState(0);
+  const first = useRef<HTMLInputElement>(null);
+  useEffect(() => { if (refused) first.current?.focus(); }, [refused]);
+  const says = (label: string) => <span dir="auto" lang={heard}>{`“${saidBy(segments, label)}”`}</span>;
   const save = async () => {
     if (!names) return;
     const changed = changedSpeakerNames(labels, names, typed, remember);
@@ -315,23 +327,30 @@ export function SpeakersDialog({ sessionId, labels, names, failed, onReload, has
     setBusy(true);
     setError(null);
     try {
-      const r = await api.renameSpeakers(sessionId, changed, remember);
-      onSaved(r.speaker_names);
+      const r = await api.renameSpeakers(sessionId, transcriptId, changed, remember);
+      onSaved(transcriptId, r.speaker_names);
       say(t("Speakers renamed"));
       onClose();
     } catch (e) {
-      setError(t("The names weren't saved: :error", { error: errorMessage(e) }));
+      // What was typed stays here, for the version that the page shows then.
+      const now = newerTranscript(e);
+      if (now) {
+        onNewer(transcriptId, now);
+        setRefused((n) => n + 1);
+      }
+      setError(now ? t(errorMessage(e)) : t("The names weren't saved: :error", { error: errorMessage(e) }));
       setBusy(false);
     }
   };
   return (
-    <Dialog open title={t("Speakers")} description={error ?? t("Names shown instead of the speaker labels, here and in what you copy or export.")} onClose={onClose}
+    <Dialog open title={t("Speakers")} description={error ? <span className="el-row__error" role="alert">{error}</span> : t("Names shown instead of the speaker labels, here and in what you copy or export.")} onClose={onClose}
       actions={<><Button onClick={onClose}>{t("Cancel")}</Button><Button variant="primary" disabled={!names} loading={busy} loadingLabel={t("Saving…")} onClick={() => void save()}>{t("Save")}</Button></>}>
       {!names && (failed
         ? <Banner tone="warning" icon={Icons.WarningIcon} action={<Button size="sm" onClick={onReload}>{t("Try again")}</Button>}>{t("Couldn't load the names.")}</Banner>
         : <Loading label={t("Loading the names")}>{labels.map((l) => <Skeleton key={l} shape="block" />)}</Loading>)}
-      {names && labels.map((l) => (
-        <TextField key={l} label={l} placeholder={l} value={typed[l] ?? names[l] ?? ""} maxLength={60} onChange={(e) => setTyped((d) => ({ ...d, [l]: e.target.value }))} />
+      {names && labels.map((l, i) => (
+        <TextField key={l} ref={i === 0 ? first : undefined} label={l} placeholder={l} value={typed[l] ?? names[l] ?? ""} maxLength={60} onChange={(e) => setTyped((d) => ({ ...d, [l]: e.target.value }))}
+          hint={refused ? says(l) : undefined} />
       ))}
       {names && hasProject && <Checkbox label={t("Use these names for this project's next recordings")} checked={remember} onChange={(e) => setRemember(e.target.checked)} />}
     </Dialog>

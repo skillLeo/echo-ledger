@@ -31,6 +31,7 @@ use App\Services\Projects\ProjectTree;
 use App\Services\Screens\ScreenStore;
 use App\Services\Storage\RecordingFiles;
 use App\Services\Storage\StorageMeter;
+use App\Services\VoiceNames;
 use App\Services\Workspaces\PlanLimits;
 use App\Services\Workspaces\Workspaces;
 use App\Support\EmailAddress;
@@ -591,7 +592,8 @@ final class Teammates
 
         $final = $original->transcripts()->where('kind', TranscriptKind::Final->value)->where('status', TranscriptStatus::Completed->value)->first();
         if ($final instanceof Transcript) {
-            $meta = $final->meta ?? [];
+            // The names that wait for an answer are the sender's.
+            $meta = VoiceNames::without($final->meta ?? []);
             // Suggested fixes came from the sender's project vocabulary; the views are the copy's to keep.
             unset($meta['suggestions']);
             $transcript = new Transcript([
