@@ -825,7 +825,8 @@ class ViewCaptureSession extends ViewRecord
                 // Since the parity plan (4): Copy ▾ beside Share.
                 $this->copyMenu(),
                 $this->fileUnderAction()->label(__('Move'))->color('gray')->outlined(),
-                $this->deleteAction()->label(__('Delete'))->icon(null)->color('danger')->outlined(),
+                // As quiet as the others: what it does is asked before it is done, in red.
+                $this->deleteAction()->label(__('Delete'))->icon(null)->color('gray')->outlined(),
                 ActionGroup::make([
                     ActionGroup::make([
                         $this->editTextAction(),

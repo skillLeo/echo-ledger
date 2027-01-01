@@ -1,8 +1,9 @@
 {{--
     The recording page while it is on its way (docs/USER_GUIDE.md "Where a recording is"), in the computer app's language:
     Upload · Transcribe · Improve in one line, each with the list's sign (a circle not begun, the ring of the running one as
-    far as the server knows, a tick), the running one saying all there is to say of it; under them when it will be ready
-    (filament.v2.on-the-way-script) and Notify me when ready. An upload that stopped says so in their place, and how it goes
+    far as the server knows, a tick), the running one saying all there is to say of it, and beside them when it will be ready
+    (filament.v2.on-the-way-script); under them which tab has to stay open and Notify me when ready. A page that sends a
+    file can't show this one (leaving it stops the upload): while it goes up, it is another tab that must stay open. An upload that stopped says so in their place, and how it goes
     on. The steps keep their place once the last one is done, so nothing under them moves.
 --}}
 @php
@@ -21,6 +22,7 @@
             <a class="v2-way-act is-main" href="{{ \App\Filament\Pages\Upload::getUrl() }}" data-way-again>{{ __('Choose file') }}</a>
         </p>
     @endif
+    <div class="v2-steps-row">
     <ol class="v2-steps-list" aria-label="{{ __('Progress') }}">
         @foreach ($steps as $step)
             <li class="v2-step" data-step="{{ $step['key'] }}" data-state="{{ $step['state'] }}" @if ($step['state'] === 'active') aria-current="step" @endif>
@@ -39,12 +41,18 @@
             <li><button type="button" class="v2-way-act is-main" wire:click="retryViews" wire:loading.attr="disabled" data-retry-views>{{ __('Try again') }}</button></li>
         @endif
     </ol>
+    @if ($way !== null && $waits === null)
+        <span class="v2-steps-when" data-ready-in></span>
+    @endif
+    </div>
     @if ($way !== null || $waits !== null)
         <div class="v2-steps-next">
             @if ($waits !== null)
                 <span>{{ $waits }}</span>
-            @else
-                <span data-ready-in></span>
+            @elseif ($upload !== null)
+                <span data-steps-tab>{{ __('It is uploaded in another tab. Keep that tab open.') }}</span>
+            @elseif ($way !== null && $way['step'] !== 'upload')
+                <span data-steps-tab>{{ __('You can close this tab. The rest goes on by itself.') }}</span>
             @endif
             @if ($notify !== null)
                 @if ($notify['asked'])

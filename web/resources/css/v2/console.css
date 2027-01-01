@@ -62,7 +62,7 @@ html[dir='rtl'] .fi-body :is(kbd, .fi-input-wrp-suffix, .el-kbd) {
 html[lang='ur'] .v2-sb-label,
 html[lang='ur'] .v2-row-title,
 html[lang='ur'] .v2-row-meta,
-html[lang='ur'] :is(.v2-way-title, .v2-way-note, .v2-way-says, .v2-way-when, .v2-way-act, .v2-way-field, .v2-row-soon, .v2-step, .v2-steps-next, .v2-steps-stopped),
+html[lang='ur'] :is(.v2-way-title, .v2-way-note, .v2-way-says, .v2-way-when, .v2-way-act, .v2-way-field, .v2-row-soon, .v2-step, .v2-steps-when, .v2-steps-next, .v2-steps-stopped),
 html[lang='ur'] .v2-chip,
 html[lang='ur'] .v2-list-chip,
 html[lang='ur'] .v2-btn,
@@ -4952,7 +4952,22 @@ html[lang='ur'] .v2-library .v2-row-length {
     font-variant-numeric: tabular-nums;
 }
 
-.v2-steps-next > [data-ready-in]:empty {
+/* When it will be ready stands at the end of the steps. */
+.v2-steps-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--el-space-4) var(--el-space-24);
+}
+
+.v2-steps-when {
+    color: var(--el-role-text-secondary);
+    font-size: var(--el-text-body-size);
+    line-height: var(--el-text-body-line);
+    font-variant-numeric: tabular-nums;
+}
+
+.v2-steps-when:empty {
     display: none;
 }
 
@@ -4996,7 +5011,7 @@ html[lang='ur'] .v2-library .v2-row-length {
     display: flex;
 }
 
-.v2-steps[data-stopped] > :is(.v2-steps-list, .v2-steps-next) {
+.v2-steps[data-stopped] > :is(.v2-steps-row, .v2-steps-next) {
     display: none;
 }
 

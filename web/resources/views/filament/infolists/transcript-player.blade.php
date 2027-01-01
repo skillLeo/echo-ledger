@@ -502,7 +502,7 @@
         </style>
 
         <div class="el-head">
-            <p class="el-meta-line">
+            <p class="el-meta-line"{!! $coming ? ' x-show="d.segments.length"' : '' !!}>
                 <span x-text="d.kind === 'live' ? {{ Js::from(__('Live captions (final transcript pending)')) }} : {{ Js::from(__('Final transcript')) }}"></span>
                 <span x-show="d.status && d.status !== 'completed'" x-text="'· ' + (d.status_label || '')"></span>
                 <span x-text="'· ' + d.language"></span>

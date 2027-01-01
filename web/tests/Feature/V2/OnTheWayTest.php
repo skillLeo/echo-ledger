@@ -423,6 +423,22 @@ it('says on the recording\'s page that an upload stopped, and where it goes on',
     expect($says[1])->toContain("\u{2068}40%\u{2069}");
 });
 
+it('says on its page which tab has to stay open, and shows nothing that is not there yet', function () {
+    $session = wayUpload($this->owner, 'Site visit.mp4', 4);
+    $html = fn (): string => html_entity_decode(Livewire::test(ViewCaptureSession::class, ['record' => $session->id])->html(), ENT_QUOTES);
+    // Leaving the page that sends a file stops it, so this page is always another tab than that one.
+    expect($html())->toContain('It is uploaded in another tab. Keep that tab open.')->not->toContain('You can close this tab')
+        ->not->toContain('Share links')->toContain('<p class="el-meta-line" x-show="d.segments.length">')->toMatch('~v2-steps-row.*?</ol>\s*(?:<!--.*?-->\s*)*<span class="v2-steps-when" data-ready-in>~s');
+
+    wayTranscript($session, TranscriptStatus::Processing);
+    $session->update(['status' => SessionStatus::Processing]);
+    expect($html())->toContain('You can close this tab. The rest goes on by itself.')->not->toContain('another tab')->not->toContain('Share links');
+
+    $session->finalTranscript()->first()->forceFill(['status' => TranscriptStatus::Completed, 'text' => 'Words', 'completed_at' => now()])->save();
+    $session->update(['status' => SessionStatus::Completed]);
+    expect($html())->not->toContain('You can close this tab')->toContain('Share links')->toContain('<p class="el-meta-line">');
+});
+
 it('keeps the steps\' place once the view is there, and asks for nothing more', function () {
     app(CredentialVault::class)->put('anthropic', 'api_key', 'sk-ant-test-1234567890');
     $segments = array_map(fn (int $i): array => ['channel' => 1, 'speaker' => 'Me', 'start_ms' => $i * 1000, 'end_ms' => $i * 1000 + 900, 'text' => 'آپ کیسے ہیں'], range(0, 9));
