@@ -861,7 +861,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             getApplication(),
             sessions = items.mapTo(HashSet()) { it.id },
             localIds = local + items.mapNotNull { it.clientRef },
-            current = settings.value.account
+            reader = settings.value.reader
         )
     }
 
@@ -2693,7 +2693,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     /** Restarts every upload that is waiting out a retry back-off, so opening the app never leaves one stuck. */
     fun retryPending() = viewModelScope.launch(Dispatchers.IO) {
         graph.recordings.all().filter { it.state == "queued" }.forEach { UploadWorker.retryNow(getApplication(), it.id) }
-        com.echoledger.mobile.calls.AddScreenshotsWorker.again(getApplication(), graph.settings.current().account)
+        com.echoledger.mobile.calls.AddScreenshotsWorker.again(getApplication(), graph.settings.current().reader)
         reloadLocal()
     }
 

@@ -332,6 +332,26 @@ class LastPersonTest : AppTest() {
         assertEquals("each once", emptyMap<String, Int>(), left())
     }
 
+    /** Nobody ever read whose account was here, and somebody types theirs on the same server: it can be the same person, or not. */
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun `pictures of somebody the phone never knew go with nobody's key, but with their recording when it goes up`() {
+        server.on("POST", screens, FakeServer.json(201, """{"data":{"id":"01JSCREEN","index":1,"at_ms":1000,"trigger":"manual"}}"""))
+        runBlocking { app.graph.settings.update { it.copy(account = null) } }
+        for (id in listOf("L1", "gone-up")) CallShotsStore.want(app, id, 1, 60_000, listOf(picture("$id.png")))
+        AddScreenshotsWorker.uploaded(app, "gone-up", recording)
+        isBack("other@example.test", "2|eld_second")
+        runs("gone-up")
+        assertEquals("nothing went", 0, server.requestsTo("POST", screens).size)
+        assertEquals("nothing is lost", setOf("L1", "gone-up"), CallShotsStore.picks(app).keys)
+
+        // A recording that still waited here goes up as ever, with the key of whoever is here, and its picture with it.
+        AddScreenshotsWorker.uploaded(app, "L1", recording)
+        runs("L1")
+        assertEquals(listOf("Bearer 2|eld_second"), server.requestsTo("POST", screens).map { it.headers["Authorization"] })
+        assertEquals(setOf("gone-up"), CallShotsStore.picks(app).keys)
+    }
+
     /** One picture had gone when the connection broke and the person left: only the other one is left to send. */
     @Test
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -385,6 +405,7 @@ class LastPersonTest : AppTest() {
         val start = File("src/main/java/com/echoledger/mobile/EchoLedgerApp.kt").readText()
             .substringAfter("val warm = Runnable {").substringBefore("main.postDelayed(warm, SETTINGS_WARM_MS)")
         assertTrue(start, "graph.scope.launch(Dispatchers.IO)" in start && "LastPerson.finish(this@EchoLedgerApp)" in start)
+        assertTrue(start, "AddScreenshotsWorker.again(this@EchoLedgerApp, graph.settings.current().reader)" in start)
     }
 
     /** Calls are recorded while nobody is signed in, too: what one of them asks is still there once Android has started the app again. */

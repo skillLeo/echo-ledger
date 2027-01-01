@@ -93,6 +93,8 @@ class EchoLedgerApp : Application() {
                 }
                 // A sign-out that was cut off when the app closed in the middle of it.
                 runCatching { com.echoledger.mobile.account.LastPerson.finish(this@EchoLedgerApp) }
+                // Pictures picked for a call that wait for whoever is here, and those that nobody came back for.
+                runCatching { com.echoledger.mobile.calls.AddScreenshotsWorker.again(this@EchoLedgerApp, graph.settings.current().reader) }
                 // A sign-in that is over here and that its server could not be told of yet.
                 runCatching { com.echoledger.mobile.net.SignOutWorker.ifNeeded(this@EchoLedgerApp) }
             }
