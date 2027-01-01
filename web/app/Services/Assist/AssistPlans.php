@@ -486,20 +486,33 @@ final class AssistPlans
 
     /**
      * Seconds [$userId]'s live sessions, or Practice's, ran this month, less what each lost to our own failures
-     * (AssistUncharged; since V23-15, at most AssistUncharged::PER_SESSION_SECONDS a session).
+     * (AssistUncharged; since V23-15, at most AssistUncharged::PER_SESSION_SECONDS a session). Each second counts in the
+     * month it falls in: of a call that was on when the month began, what it ran and what it lost since then.
      */
     private function secondsUsed(int $userId, bool $practice): int
     {
-        $sessions = $this->sessionsOf($userId, $practice)->where('started_at', '>=', $this->monthStart())->get();
+        $month = $this->monthStart();
+        // One call at a time, live or Practice: of those that began before the month, only the last can have been on then.
+        $last = AssistSession::query()->withoutGlobalScopes()->where('user_id', $userId)->where('started_at', '<', $month)
+            ->selectRaw('COALESCE(MAX(started_at), ?)', [$month]);
+        $sessions = $this->sessionsOf($userId, $practice)->where('started_at', '>=', $last)
+            ->where(fn (Builder $q) => $q->whereNull('ended_at')->orWhere('ended_at', '>', $month))->get();
         if ($sessions->isEmpty()) {
             return 0;
         }
-        $uncharged = AssistUncharged::query()->where('user_id', $userId)->whereIn('assist_session_id', $sessions->modelKeys())
-            ->selectRaw('assist_session_id, SUM(seconds) AS seconds')->groupBy('assist_session_id')->toBase()->pluck('seconds', 'assist_session_id');
+        $uncharged = AssistUncharged::query()->where('user_id', $userId)->whereIn('assist_session_id', $sessions->modelKeys())->get()->groupBy('assist_session_id');
+        $since = fn (Carbon $at): int => max(0, (int) $month->diffInSeconds($at));
         $seconds = 0;
         foreach ($sessions as $session) {
-            $back = min(AssistUncharged::PER_SESSION_SECONDS, (int) ($uncharged[$session->id] ?? 0));
-            $seconds += max(0, $session->seconds() - $back);
+            $before = $session->started_at->lt($month);
+            // One still marked on after its app went away ends where its last token ran out, as it will be ended.
+            $ran = $before ? $since($session->ended_at ?? AssistRecords::goneAt($session) ?? now()) : $session->seconds();
+            $back = 0;
+            foreach ($uncharged->get($session->id, []) as $lost) {
+                // Lost until `occurred_at`: when the relay didn't say it, the moment its report came.
+                $back += $before ? min($lost->seconds, $since($lost->occurred_at)) : $lost->seconds;
+            }
+            $seconds += max(0, $ran - min(AssistUncharged::PER_SESSION_SECONDS, $back));
         }
 
         return $seconds;
