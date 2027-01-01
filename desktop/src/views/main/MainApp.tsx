@@ -1149,7 +1149,7 @@ export default function MainApp() {
   if (lock?.locked) {
     return (
       <>
-        <LockScreen status={lock} onUnlocked={setLock} />
+        <LockScreen status={lock} onUnlocked={setLock} onForgotten={(next) => { setStatus(next); void api.lockStatus().then(setLock); }} />
         <WindowStrip />
         {menuBarView}
         {toastView}

@@ -2,6 +2,7 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { api, errorMessage, type AppStatus, type LockStatus } from "../../lib/ipc";
 import { BrandMark } from "../../components/BrandMark";
+import { t } from "../../i18n";
 
 export const SYSTEM_LABEL = { windows_hello: "Use Windows Hello", touch_id: "Use Touch ID" } as const;
 /** Each system unlock's name in a sentence ("Touch ID or your PIN unlocks it"): its own, never cut from a button's words. */
@@ -12,6 +13,15 @@ export const SYSTEM_NAME = { windows_hello: "Windows Hello", touch_id: "Touch ID
 export function systemUnlockName(osMethod: LockStatus["osMethod"] | undefined, platform: AppStatus["platform"]): string | null {
   const method = osMethod ?? (platform === "macos" ? "touch_id" : platform === "windows" ? "windows_hello" : null);
   return method ? SYSTEM_NAME[method] : null;
+}
+
+/** What a check of the person that failed says: the PIN's own reason, or that the computer's check wasn't passed. Null: proven. */
+export async function lockProblem(pin: string | null): Promise<string | null> {
+  try {
+    return (await api.proveLock(pin)) ? null : t("Not verified. Try again or use your PIN.");
+  } catch (e) {
+    return t(errorMessage(e));
+  }
 }
 
 /** Called when a user action happened; tells the core at most every 30 seconds. */
@@ -26,8 +36,9 @@ export function activityReporter(send: () => void, everyMs = 30_000, now: () => 
   };
 }
 
-export function LockScreen({ status, onUnlocked }: { status: LockStatus; onUnlocked: (s: LockStatus) => void }) {
+export function LockScreen({ status, onUnlocked, onForgotten }: { status: LockStatus; onUnlocked: (s: LockStatus) => void; onForgotten: (s: AppStatus) => void }) {
   const [pin, setPin] = useState("");
+  const [forgot, setForgot] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const pinId = useId();
@@ -63,6 +74,18 @@ export function LockScreen({ status, onUnlocked }: { status: LockStatus; onUnloc
     }
   };
 
+  const signOut = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      onForgotten(await api.forgetLock());
+    } catch (e) {
+      setError(errorMessage(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
   // Offer the system check straight away, once, as other apps do.
   useEffect(() => {
     if (status.osMethod && !asked.current) {
@@ -90,6 +113,15 @@ export function LockScreen({ status, onUnlocked }: { status: LockStatus; onUnloc
           </form>
         )}
         {error && <p className="small error-text" role="alert">{error}</p>}
+        {forgot ? (
+          <div className="lock-forgot">
+            <p className="small">{t("You will be signed out. Sign in again, then set a new PIN. Recordings that wait for their upload stay on this computer.")}</p>
+            <div className="row">
+              <button type="button" className="btn ghost" onClick={() => setForgot(false)}>{t("Cancel")}</button>
+              <button type="button" className="btn" disabled={busy} onClick={() => void signOut()}>{t("Sign out")}</button>
+            </div>
+          </div>
+        ) : <button type="button" className="btn text small" onClick={() => setForgot(true)}>{t("Forgot your PIN?")}</button>}
       </div>
     </main>
   );

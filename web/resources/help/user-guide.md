@@ -1051,8 +1051,9 @@ which task and on what terms is in the Privacy Policy.
 
 ## 13. App lock
 
-- **Windows:** **Account → This computer → App lock**. Set a PIN. Windows Hello can unlock it too. The
-  window locks after the time you choose. Recording carries on while it is locked.
+- **Windows and Mac:** **Account → This computer → App lock**. Set a PIN. Windows Hello, Touch ID or your Mac's password
+  can unlock it too. The window locks after the time you choose. Recording carries on while it is locked. Turning the
+  lock off or changing the PIN asks for your PIN first.
 - **Phone:** **Settings → Privacy & security → App lock**. It uses your fingerprint, face or phone PIN, so your
   phone needs a screen lock first. **Hide content in Recents and screenshots** keeps your recordings private.
 - **Web console:** open **Security** to add a passkey, turn on two-step sign-in and see who signed in. Adding a
@@ -1373,8 +1374,8 @@ nothing is recorded or kept unless you switch saving on.
   Sign in again (section 3). Recordings waiting to upload stay on the device.
 
 **I forgot my app lock PIN**
-- On Windows, use **Windows Hello** if it is set up. Otherwise close EchoLedger, delete the file `app_lock.json` in
-  `%APPDATA%\com.echoledger.desktop`, and start it again. The lock is then off and you can set a new PIN.
-  Your recordings are not touched. On the phone, use your phone's own screen lock.
+- On a computer, use **Windows Hello**, or **Touch ID** or your Mac's password. Otherwise press **Forgot your PIN?** on
+  the lock screen: EchoLedger signs you out. Sign in again, then set a new PIN. Recordings that wait for their upload
+  stay on the computer and go up after you sign in. On the phone, use your phone's own screen lock.
 
 Still stuck? Open **Help → Contact support** in the console, or write to us from the **Contact** page on our website.

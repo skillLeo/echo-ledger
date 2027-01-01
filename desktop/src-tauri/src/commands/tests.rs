@@ -1080,6 +1080,12 @@ fn a_rollback_whose_settings_could_not_be_written_back_never_gives_the_keychain_
         fn sign_outs(&self, _: &mut dyn FnMut(&mut Vec<crate::sign_outs::Ending>)) -> Result<Vec<crate::sign_outs::Ending>, String> {
             Err("refused".into())
         }
+        fn app_lock(&self) -> Result<Option<crate::lock::AppLock>, String> {
+            Err("refused".into())
+        }
+        fn set_app_lock(&self, _: Option<crate::lock::AppLock>) -> Result<(), String> {
+            Err("refused".into())
+        }
     }
     state.token_store = Box::new(Refusing);
     let before = TokenBefore::now(&state);
@@ -1172,4 +1178,189 @@ fn archive_and_record_here_check_the_project_id_before_anything_else() {
     assert!(body("pub async fn client_archive(").contains("archive_client(project_id(&id)?, archived)"));
     let into = body("pub async fn record_into(");
     assert!(into.find("project_id(&client_id)?;").expect("checked") < into.find("start_log::by(").expect("started"), "{into}");
+}
+
+// ---- App lock ------------------------------------------------------------------------------------------------------
+
+/// The next start of EchoLedger on the same computer: the same folder, the same key store.
+fn next_start(mut before: crate::AppState) -> crate::AppState {
+    let store = std::mem::replace(&mut before.token_store, Box::new(crate::net::keychain::MemoryStore::default()));
+    let mut state = crate::AppState::load(before.data_dir.clone(), None);
+    state.token_store = store;
+    state.load_token();
+    state.settle_app_lock();
+    state
+}
+
+/// EchoLedger with the PIN 2468 and its lock on, unlocked by its owner.
+fn with_a_lock(dir: &std::path::Path) -> crate::AppState {
+    let state = crate::AppState::load(dir.to_path_buf(), None);
+    set_pin(&state, "2468").unwrap();
+    switch_app_lock(&state, true).unwrap();
+    state.update_settings(|s| s.app_lock = true).unwrap();
+    state
+}
+
+#[test]
+fn a_file_that_is_deleted_or_changed_never_opens_a_locked_app() {
+    use crate::lock::LockFile;
+    type Change = fn(&std::path::Path);
+    let changes: [(&str, Change); 5] = [
+        ("nothing", |_| ()),
+        ("the lock's old file deleted", |dir| drop(std::fs::remove_file(paths::app_lock(dir)))),
+        ("\"off\" written into the settings", |dir| {
+            let path = dir.join("settings.json");
+            let mut settings: serde_json::Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+            assert_eq!(settings["appLock"], true);
+            settings["appLock"] = false.into();
+            std::fs::write(path, settings.to_string()).unwrap();
+        }),
+        ("the settings deleted", |dir| std::fs::remove_file(dir.join("settings.json")).unwrap()),
+        ("a file with a PIN of their own", |dir| LockFile { pin_hash: Some(crate::lock::hash_pin("0000")) }.save(&paths::app_lock(dir)).unwrap()),
+    ];
+    for (what, change) in changes {
+        let dir = tempfile::tempdir().unwrap();
+        let state = with_a_lock(dir.path());
+        assert!(!paths::app_lock(dir.path()).exists(), "the PIN is in no file");
+        change(dir.path());
+        let state = next_start(state);
+        assert!(state.lock.is_locked(), "{what}");
+        assert!(state.settings().app_lock, "{what}: the settings say it again");
+        assert!(check_pin(&state, "0000").is_err(), "{what}");
+        check_pin(&state, "2468").unwrap();
+        assert!(!paths::app_lock(dir.path()).exists(), "{what}: no file is left that seems to count");
+        assert!(next_start(state).lock.is_locked(), "{what}: and after the start after that");
+    }
+}
+
+#[test]
+fn a_lock_from_before_is_taken_into_the_key_store_at_the_first_start() {
+    use crate::lock::{AppLock, LockFile};
+    for on in [true, false] {
+        let dir = tempfile::tempdir().unwrap();
+        let hash = crate::lock::hash_pin("1357");
+        LockFile { pin_hash: Some(hash.clone()) }.save(&paths::app_lock(dir.path())).unwrap();
+        let state = crate::AppState::load(dir.path().to_path_buf(), None);
+        state.update_settings(|s| s.app_lock = on).unwrap();
+        let state = next_start(state);
+        assert_eq!((state.lock.is_locked(), state.settings().app_lock), (on, on));
+        assert_eq!(state.token_store.app_lock(), Ok(Some(AppLock { pin_hash: hash, on })));
+        assert!(!paths::app_lock(dir.path()).exists());
+        check_pin(&state, "1357").unwrap();
+    }
+    // Nobody who never had a PIN is locked out, also not one whose settings say "on" (the file was deleted to get in).
+    for says_on in [true, false] {
+        let dir = tempfile::tempdir().unwrap();
+        let state = crate::AppState::load(dir.path().to_path_buf(), None);
+        state.update_settings(|s| s.app_lock = says_on).unwrap();
+        let state = next_start(state);
+        assert!(!state.lock.is_locked() && !state.settings().app_lock);
+        assert_eq!(state.app_lock(), Ok(None));
+    }
+}
+
+#[test]
+fn a_key_store_that_can_not_be_read_leaves_the_lock_as_it_was() {
+    use crate::lock::LockFile;
+    use crate::net::keychain::TokenStore;
+    struct Closed;
+    impl TokenStore for Closed {
+        fn load(&self) -> Result<Option<String>, String> {
+            Err("closed".into())
+        }
+        fn save(&self, _: &str) -> Result<(), String> {
+            Err("closed".into())
+        }
+        fn forget(&self) -> Result<(), String> {
+            Err("closed".into())
+        }
+        fn sign_out(&self, _: Option<crate::sign_outs::Ending>) -> Result<(), String> {
+            Err("closed".into())
+        }
+        fn sign_outs(&self, _: &mut dyn FnMut(&mut Vec<crate::sign_outs::Ending>)) -> Result<Vec<crate::sign_outs::Ending>, String> {
+            Err("closed".into())
+        }
+        fn app_lock(&self) -> Result<Option<crate::lock::AppLock>, String> {
+            Err("closed".into())
+        }
+        fn set_app_lock(&self, _: Option<crate::lock::AppLock>) -> Result<(), String> {
+            Err("closed".into())
+        }
+    }
+    for (on, file) in [(true, true), (true, false), (false, true), (false, false)] {
+        let dir = tempfile::tempdir().unwrap();
+        if file {
+            LockFile { pin_hash: Some(crate::lock::hash_pin("1357")) }.save(&paths::app_lock(dir.path())).unwrap();
+        }
+        let mut state = crate::AppState::load(dir.path().to_path_buf(), None);
+        state.update_settings(|s| s.app_lock = on).unwrap();
+        state.token_store = Box::new(Closed);
+        let state = next_start(state);
+        assert_eq!((state.lock.is_locked(), state.settings().app_lock), (on, on), "on {on}, file {file}");
+        // The PIN of before still counts while it is only in its file, and the file stays for the next start.
+        assert_eq!((check_pin(&state, "1357").is_ok(), paths::app_lock(dir.path()).exists()), (file, file), "on {on}, file {file}");
+        // Nothing of the lock changes that the key store did not take.
+        state.lock.prove(std::time::Instant::now());
+        assert!(set_pin(&state, "2468").is_err());
+    }
+}
+
+#[test]
+fn the_lock_goes_off_and_gets_a_new_pin_only_after_the_old_one() {
+    use std::time::{Duration, Instant};
+    let dir = tempfile::tempdir().unwrap();
+    let state = with_a_lock(dir.path());
+    let now = Instant::now();
+    // Somebody at the open app: refused, and nothing has changed.
+    assert_eq!(switch_app_lock(&state, false).unwrap_err().to_string(), PROVE_FIRST);
+    assert_eq!(set_pin(&state, "0000").unwrap_err().to_string(), PROVE_FIRST);
+    assert!(state.app_lock().unwrap().is_some_and(|lock| lock.on && crate::lock::verify_pin(&lock.pin_hash, "2468")));
+    // Its owner: one proof is one change.
+    state.lock.prove(now);
+    set_pin(&state, "1357").unwrap();
+    assert!(switch_app_lock(&state, false).is_err(), "asked again for the next change");
+    state.lock.prove(now);
+    switch_app_lock(&state, false).unwrap();
+    assert!(state.app_lock().unwrap().is_some_and(|lock| !lock.on && crate::lock::verify_pin(&lock.pin_hash, "1357")), "the PIN stays for the next time");
+    // Not for an app that was left open since.
+    state.lock.prove(now);
+    assert!(!state.lock.take_proof(now + Duration::from_secs(120)));
+    state.lock.prove(now);
+    assert!(state.lock.take_proof(now + Duration::from_secs(119)));
+    assert!(!state.lock.take_proof(now));
+    // While the lock is off a PIN is set without the old one, and the lock goes on without a question.
+    state.update_settings(|s| s.app_lock = false).unwrap();
+    set_pin(&state, "8642").unwrap();
+    switch_app_lock(&state, true).unwrap();
+    // A wrong PIN proves nothing, and tries that come too fast wait.
+    for _ in 0..5 {
+        assert_eq!(check_pin(&state, "1357").unwrap_err().to_string(), "That PIN is not right.");
+    }
+    assert!(check_pin(&state, "8642").unwrap_err().to_string().starts_with("Too many tries."));
+}
+
+#[test]
+fn a_settings_file_turns_the_lock_on_where_there_is_a_pin_and_never_off() {
+    assert_eq!([Some(true), Some(false), None].map(|wanted| lock_from_file(wanted, true)), [Some(true), None, None]);
+    assert_eq!([Some(true), Some(false), None].map(|wanted| lock_from_file(wanted, false)), [None, None, None]);
+}
+
+#[test]
+fn a_forgotten_pin_costs_the_sign_in_never_a_recording() {
+    let dir = tempfile::tempdir().unwrap();
+    let state = next_start(with_a_lock(dir.path()));
+    assert!(state.lock.is_locked());
+    forget_app_lock(&state).unwrap();
+    assert!(!state.lock.is_locked() && !state.settings().app_lock);
+    assert_eq!(state.app_lock(), Ok(None));
+    assert!(!next_start(state).lock.is_locked());
+    // Signed out first: with the sign-in still there the lock would only be off.
+    let code = include_str!("../commands.rs");
+    let body = &code[code.find("pub async fn lock_forgotten(").unwrap()..];
+    let body = &body[..body.find("\n}\n").unwrap()];
+    assert!(body.find("unpair(app.clone()).await?;").unwrap() < body.find("forget_app_lock(&state)?;").unwrap(), "{body}");
+    // The settings ask the key store before they say "off", whoever changes them.
+    let update = &code[code.find("pub fn update_settings(app: AppHandle, patch: SettingsPatch)").unwrap()..];
+    let update = &update[..update.find("\n}\n").unwrap()];
+    assert!(update.find("switch_app_lock(&state, on)?;").unwrap() < update.find("state.update_settings(|s| patch.apply(s))?").unwrap());
 }

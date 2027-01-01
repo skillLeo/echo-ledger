@@ -1417,7 +1417,7 @@ pub fn update_settings(app: AppHandle, patch: SettingsPatch) -> AppResult<Settin
     {
         return Err(AppError::msg("Choose never, 5, 10, 20 or 30 seconds."));
     }
-    if patch.app_lock == Some(true) && !crate::lock::LockFile::load(&paths::app_lock(&app.state::<AppState>().data_dir)).pin_hash.is_some_and(|h| !h.is_empty()) {
+    if patch.app_lock == Some(true) && app.state::<AppState>().app_lock().map_err(AppError::Keychain)?.is_none() {
         return Err(AppError::msg("Set a PIN first. It unlocks the app when Windows Hello or Touch ID is not available."));
     }
     if let Some(Some(language)) = &patch.transcription_language
@@ -1451,6 +1451,9 @@ pub fn update_settings(app: AppHandle, patch: SettingsPatch) -> AppResult<Settin
     let before = state.settings();
     let hiding_before = before.hide_from_sharing;
     let lock_before = state.settings().app_lock;
+    if let Some(on) = patch.app_lock.filter(|on| *on != lock_before) {
+        switch_app_lock(&state, on)?;
+    }
     let mut updated = state.update_settings(|s| patch.apply(s))?;
     // FIX-12 S4: the app lock on, no recording's title stays in the Jump List; off, they come back (Windows).
     if updated.app_lock != lock_before {
@@ -2569,13 +2572,17 @@ pub fn settings_export(app: AppHandle) -> AppResult<String> {
     Ok(path.to_string_lossy().into_owned())
 }
 
+/// What an exported settings file may change of the app lock (pure): on, where this computer has a PIN (it is not part of an
+/// export). A file never turns it off.
+fn lock_from_file(wanted: Option<bool>, has_pin: bool) -> Option<bool> {
+    wanted.filter(|on| *on && has_pin)
+}
+
 /// Applies an exported settings file; the pairing stays as it is.
 #[tauri::command]
 pub fn settings_import(app: AppHandle, text: String) -> AppResult<Settings> {
     let (mut patch, shortcuts) = read_portable(&text)?;
-    if patch.app_lock == Some(true) && !crate::lock::LockFile::load(&paths::app_lock(&app.state::<AppState>().data_dir)).pin_hash.is_some_and(|h| !h.is_empty()) {
-        patch.app_lock = None; // the PIN is not part of an export: set one here first
-    }
+    patch.app_lock = lock_from_file(patch.app_lock, app.state::<AppState>().app_lock().is_ok_and(|lock| lock.is_some()));
     let mut settings = update_settings(app.clone(), patch)?;
     if let Some(shortcuts) = shortcuts {
         let state = app.state::<AppState>();
@@ -2615,7 +2622,7 @@ pub fn lock_status_of(state: &AppState) -> LockStatus {
     LockStatus {
         enabled: state.settings().app_lock,
         locked: state.lock.is_locked(),
-        has_pin: crate::lock::LockFile::load(&paths::app_lock(&state.data_dir)).pin_hash.is_some(),
+        has_pin: state.app_lock().is_ok_and(|lock| lock.is_some()),
         os_method: crate::lock::os::method().map(str::to_string),
         retry_after_seconds: wait.as_secs() + u64::from(wait.subsec_nanos() > 0),
     }
@@ -2681,14 +2688,16 @@ pub fn lock_touch(state: State<'_, AppState>) {
     }
 }
 
+/// Asks Windows Hello, Touch ID or the Mac's password; `reason` stands in the system's own window.
+async fn verified_by_the_computer(app: &AppHandle, reason: &'static str) -> AppResult<bool> {
+    let window = main_window_handle(app);
+    tauri::async_runtime::spawn_blocking(move || crate::lock::os::verify(window, reason)).await.map_err(|e| AppError::msg(e.to_string()))?.map_err(AppError::msg)
+}
+
 /// Unlocks with Windows Hello or Touch ID.
 #[tauri::command]
 pub async fn lock_unlock_os(app: AppHandle) -> AppResult<LockStatus> {
-    let window = main_window_handle(&app);
-    let verified = tauri::async_runtime::spawn_blocking(move || crate::lock::os::verify(window, "Unlock EchoLedger"))
-        .await
-        .map_err(|e| AppError::msg(e.to_string()))?
-        .map_err(AppError::msg)?;
+    let verified = verified_by_the_computer(&app, "Unlock EchoLedger").await?;
     let state = app.state::<AppState>();
     if verified {
         state.lock.attempts.lock().unwrap_or_else(|p| p.into_inner()).succeed();
@@ -2698,37 +2707,103 @@ pub async fn lock_unlock_os(app: AppHandle) -> AppResult<LockStatus> {
     Ok(lock_status_of(&state))
 }
 
-/// Unlocks with the PIN; wrong PINs make the next try wait.
-#[tauri::command]
-pub fn lock_unlock_pin(app: AppHandle, pin: String) -> AppResult<LockStatus> {
-    let state = app.state::<AppState>();
+/// The PIN is right. Wrong ones make the next try wait.
+fn check_pin(state: &AppState, pin: &str) -> AppResult<()> {
     let now = std::time::Instant::now();
     let wait = state.lock.attempts.lock().unwrap_or_else(|p| p.into_inner()).wait(now);
     if !wait.is_zero() {
         return Err(AppError::msg(format!("Too many tries. Try again in {} seconds.", wait.as_secs().max(1))));
     }
-    let stored = crate::lock::LockFile::load(&paths::app_lock(&state.data_dir)).pin_hash.unwrap_or_default();
-    if crate::lock::verify_pin(&stored, &pin) {
-        state.lock.attempts.lock().unwrap_or_else(|p| p.into_inner()).succeed();
-        state.lock.set_locked(false);
-        emit_lock(&app);
-        return Ok(lock_status_of(&state));
+    let lock = state.app_lock().map_err(AppError::Keychain)?;
+    let mut attempts = state.lock.attempts.lock().unwrap_or_else(|p| p.into_inner());
+    if lock.is_some_and(|lock| crate::lock::verify_pin(&lock.pin_hash, pin)) {
+        attempts.succeed();
+        return Ok(());
     }
-    state.lock.attempts.lock().unwrap_or_else(|p| p.into_inner()).fail(now);
+    attempts.fail(now);
     Err(AppError::msg("That PIN is not right."))
 }
 
-/// Sets or changes the PIN (only while unlocked).
+/// Unlocks with the PIN; wrong PINs make the next try wait.
+#[tauri::command]
+pub fn lock_unlock_pin(app: AppHandle, pin: String) -> AppResult<LockStatus> {
+    let state = app.state::<AppState>();
+    check_pin(&state, &pin)?;
+    state.lock.set_locked(false);
+    emit_lock(&app);
+    Ok(lock_status_of(&state))
+}
+
+/// Before the lock is turned off or its PIN changed: the PIN, or without one the computer's own check. True when it was
+/// right; it counts for one change, for two minutes.
+#[tauri::command]
+pub async fn lock_prove(app: AppHandle, pin: Option<String>) -> AppResult<bool> {
+    let proven = match &pin {
+        Some(pin) => check_pin(&app.state::<AppState>(), pin).map(|()| true)?,
+        None => verified_by_the_computer(&app, "Change App lock").await?,
+    };
+    if proven {
+        app.state::<AppState>().lock.prove(std::time::Instant::now());
+    }
+    Ok(proven)
+}
+
+/// The window asks before it changes the lock; this is what a change without the answer gets.
+const PROVE_FIRST: &str = "Type your PIN first.";
+
+/// The lock on or off, in the key store first, where it counts (`AppState::settle_app_lock`). Off only after `lock_prove`:
+/// an open app is not proof that its owner sits there.
+fn switch_app_lock(state: &AppState, on: bool) -> AppResult<()> {
+    if !on && !state.lock.take_proof(std::time::Instant::now()) {
+        return Err(AppError::msg(PROVE_FIRST));
+    }
+    let Some(lock) = state.app_lock().map_err(AppError::Keychain)? else { return Ok(()) };
+    state.token_store.set_app_lock(Some(crate::lock::AppLock { on, ..lock })).map_err(AppError::Keychain)
+}
+
+/// Sets or changes the PIN (only while unlocked; with the lock on only after `lock_prove`).
 #[tauri::command]
 pub fn lock_set_pin(app: AppHandle, pin: String) -> AppResult<LockStatus> {
     let state = app.state::<AppState>();
     ensure_unlocked(&state)?;
-    if !crate::lock::pin_is_valid(&pin) {
-        return Err(AppError::msg("Use 4 to 12 digits."));
-    }
-    crate::lock::LockFile { pin_hash: Some(crate::lock::hash_pin(&pin)) }.save(&paths::app_lock(&state.data_dir))?;
+    set_pin(&state, &pin)?;
     emit_lock(&app);
     Ok(lock_status_of(&state))
+}
+
+fn set_pin(state: &AppState, pin: &str) -> AppResult<()> {
+    if !crate::lock::pin_is_valid(pin) {
+        return Err(AppError::msg("Use 4 to 12 digits."));
+    }
+    let on = state.settings().app_lock;
+    if on && !state.lock.take_proof(std::time::Instant::now()) {
+        return Err(AppError::msg(PROVE_FIRST));
+    }
+    state.token_store.set_app_lock(Some(crate::lock::AppLock { pin_hash: crate::lock::hash_pin(pin), on })).map_err(AppError::Keychain)?;
+    // One of a version before 2.4.1, which the key store could not take in until now.
+    let _ = std::fs::remove_file(paths::app_lock(&state.data_dir));
+    Ok(())
+}
+
+/// The PIN is forgotten: this computer is signed out, and the lock goes with the sign-in. What opens the app is a new
+/// sign-in; a recording that runs goes on, and what waits for its upload waits for its account (`unpair`).
+#[tauri::command]
+pub async fn lock_forgotten(app: AppHandle) -> AppResult<AppStatus> {
+    unpair(app.clone()).await?;
+    let state = app.state::<AppState>();
+    forget_app_lock(&state)?;
+    let _ = app.emit("settings:changed", state.settings());
+    emit_lock(&app);
+    Ok(status(&app))
+}
+
+fn forget_app_lock(state: &AppState) -> AppResult<()> {
+    state.token_store.set_app_lock(None).map_err(AppError::Keychain)?;
+    let _ = std::fs::remove_file(paths::app_lock(&state.data_dir));
+    state.update_settings(|s| s.app_lock = false)?;
+    state.lock.attempts.lock().unwrap_or_else(|p| p.into_inner()).succeed();
+    state.lock.set_locked(false);
+    Ok(())
 }
 
 /// Locks an idle app after the chosen minutes. Checks twice a minute; costs nothing while the lock is off.

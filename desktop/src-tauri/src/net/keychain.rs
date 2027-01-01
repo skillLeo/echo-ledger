@@ -5,6 +5,7 @@
 use std::sync::Mutex;
 
 use super::secrets::{self, Item, SystemItems};
+use crate::lock::AppLock;
 use crate::sign_outs::Ending;
 
 pub trait TokenStore: Send + Sync {
@@ -15,6 +16,9 @@ pub trait TokenStore: Send + Sync {
     fn sign_out(&self, ending: Option<Ending>) -> Result<(), String>;
     /// Changes the sign-ins whose server is still to be told, and says which they are then.
     fn sign_outs(&self, change: &mut dyn FnMut(&mut Vec<Ending>)) -> Result<Vec<Ending>, String>;
+    /// The app lock, kept beside the token; none while there is no PIN.
+    fn app_lock(&self) -> Result<Option<AppLock>, String>;
+    fn set_app_lock(&self, lock: Option<AppLock>) -> Result<(), String>;
 }
 
 /// The installed app's service (its identifier): another identifier's items are named by it (`secrets::Names::of`).
@@ -30,23 +34,15 @@ pub struct KeyringStore {
 
 impl TokenStore for KeyringStore {
     fn load(&self) -> Result<Option<String>, String> {
-        let entry = keyring::Entry::new(self.service, USER).map_err(|e| e.to_string())?;
-        match entry.get_password() {
-            Ok(token) => Ok(Some(token)),
-            Err(keyring::Error::NoEntry) => Ok(None),
-            Err(e) => Err(e.to_string()),
-        }
+        Ok(secrets::token_item(&SystemItems, self.item(USER))?.token)
     }
 
     fn save(&self, token: &str) -> Result<(), String> {
-        keyring::Entry::new(self.service, USER).and_then(|e| e.set_password(token)).map_err(|e| e.to_string())
+        secrets::change_token_item(&SystemItems, self.item(USER), |kept| kept.token = Some(token.to_string()))
     }
 
     fn forget(&self) -> Result<(), String> {
-        match keyring::Entry::new(self.service, USER).and_then(|e| e.delete_credential()) {
-            Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
-            Err(e) => Err(e.to_string()),
-        }
+        secrets::change_token_item(&SystemItems, self.item(USER), |kept| kept.token = None)
     }
 
     fn sign_out(&self, ending: Option<Ending>) -> Result<(), String> {
@@ -56,6 +52,14 @@ impl TokenStore for KeyringStore {
 
     fn sign_outs(&self, change: &mut dyn FnMut(&mut Vec<Ending>)) -> Result<Vec<Ending>, String> {
         secrets::change_endings(&SystemItems, self.item(SIGN_OUTS), change)
+    }
+
+    fn app_lock(&self) -> Result<Option<AppLock>, String> {
+        Ok(secrets::token_item(&SystemItems, self.item(USER))?.app_lock)
+    }
+
+    fn set_app_lock(&self, lock: Option<AppLock>) -> Result<(), String> {
+        secrets::change_token_item(&SystemItems, self.item(USER), |kept| kept.app_lock = lock)
     }
 }
 
@@ -67,7 +71,7 @@ impl KeyringStore {
 
 /// In-memory store for tests.
 #[derive(Default)]
-pub struct MemoryStore(pub Mutex<Option<String>>, Mutex<Vec<Ending>>);
+pub struct MemoryStore(pub Mutex<Option<String>>, Mutex<Vec<Ending>>, Mutex<Option<AppLock>>);
 
 impl TokenStore for MemoryStore {
     fn load(&self) -> Result<Option<String>, String> {
@@ -95,5 +99,14 @@ impl TokenStore for MemoryStore {
         let mut waiting = self.1.lock().unwrap();
         change(&mut waiting);
         Ok(waiting.clone())
+    }
+
+    fn app_lock(&self) -> Result<Option<AppLock>, String> {
+        Ok(self.2.lock().unwrap().clone())
+    }
+
+    fn set_app_lock(&self, lock: Option<AppLock>) -> Result<(), String> {
+        *self.2.lock().unwrap() = lock;
+        Ok(())
     }
 }

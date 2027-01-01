@@ -3573,7 +3573,11 @@ export const api = {
   lockTouch: () => invoke<void>("lock_touch"),
   unlockWithSystem: () => invoke<LockStatus>("lock_unlock_os"),
   unlockWithPin: (pin: string) => invoke<LockStatus>("lock_unlock_pin", { pin }),
+  /** Before the lock goes off or its PIN changes: the PIN, or null for the computer's own check. True: one change may follow. */
+  proveLock: (pin: string | null) => invoke<boolean>("lock_prove", { pin }),
   setLockPin: (pin: string) => invoke<LockStatus>("lock_set_pin", { pin }),
+  /** The PIN is forgotten: signs this computer out, and the lock goes with the sign-in. */
+  forgetLock: () => invoke<AppStatus>("lock_forgotten"),
   securityOverview: () => invoke<{ devices: SecurityDevice[]; events: SecurityEvent[] }>("security_overview"),
   revokeDevice: (id: string) => invoke<void>("device_revoke", { id }),
   bin: () => invoke<{ data: BinItem[] }>("bin_list"),
