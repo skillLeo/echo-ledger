@@ -83,7 +83,7 @@
                 this.off.push(window.Livewire.hook('morph', ({ component }) => { if (component.id === id && this.items.length) this.before = this.places(); }));
                 this.off.push(window.Livewire.hook('morphed', ({ component }) => { if (component.id === id) this.read(); }));
                 this.timer = setInterval(() => this.tick(), 1000);
-                this.ask().then(() => { this.read(); this.look(); this.loaded = true; });
+                this.ask().then(() => { this.read(); this.look(); this.loaded = true; this.$watch('onTheWay', () => this.shout()); this.shout(); });
             },
             destroy() {
                 clearInterval(this.timer);
@@ -196,6 +196,10 @@
              */
             halted(f) { return f.state === 'paused' && this.online && ! f.running; },
             going(f) { return GOING.includes(f.state) && ! this.halted(f); },
+
+            /** What a page above the list makes room for (Get started, filament.widgets.first-day): how many stand here, and whether one has begun. */
+            get onTheWay() { const ats = this.rows.map((row) => this.at(row)); return ats.length + (ats.some((at) => at !== 'chosen') ? '+' : ''); },
+            shout() { window.dispatchEvent(new CustomEvent('el-way', { detail: { rows: parseInt(this.onTheWay, 10), begun: this.onTheWay.endsWith('+') } })); },
 
             // ---- The rows ----------------------------------------------------------------------------------------------
 

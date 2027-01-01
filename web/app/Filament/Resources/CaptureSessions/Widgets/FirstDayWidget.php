@@ -6,6 +6,7 @@ namespace App\Filament\Resources\CaptureSessions\Widgets;
 
 use App\Filament\Support\ConsoleV2;
 use App\Filament\Support\FirstDay;
+use App\Filament\Support\OnTheWay;
 use App\Models\User;
 use App\Services\Workspaces\ConsoleAccess;
 use Filament\Widgets\Widget;
@@ -63,14 +64,21 @@ class FirstDayWidget extends Widget
         }
     }
 
-    /** @return array{steps: list<array{id: string, title: string, done: bool, action: string, url: string|null}>|null, ask: bool, uses: list<array{id: string, icon: string, title: string, line: string}>} */
+    /** @return array{way: bool, counts: array{now: string, begun: string}, steps: list<array{id: string, title: string, done: bool, action: string, url: string|null}>|null, ask: bool, uses: list<array{id: string, icon: string, title: string, line: string}>} */
     protected function getViewData(): array
     {
         $user = $this->person();
         $state = FirstDay::state($user);
         $steps = $user !== null && $state['eligible'] === true && ! $state['hidden'] ? FirstDay::steps($user, $state) : null;
 
+        $done = count(array_filter($steps ?? [], fn (array $step): bool => $step['done']));
+        $uploaded = collect($steps ?? [])->firstWhere('id', 'first')['done'] ?? true;
+        $count = fn (int $n): string => __(':done of :total done', ['done' => $n, 'total' => count($steps ?? [])]);
+
         return [
+            // Folded to one line while a file is on its way under it: what the page then needs the room for (filament.v2.importing).
+            'way' => $steps !== null && OnTheWay::any(),
+            'counts' => ['now' => $count($done), 'begun' => $count($done + ($uploaded ? 0 : 1))],
             'steps' => $steps,
             'ask' => $steps !== null && $state['use'] === null,
             'uses' => [

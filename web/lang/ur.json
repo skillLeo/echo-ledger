@@ -4396,6 +4396,7 @@
     "No internet. It tries again by itself.": "انٹرنیٹ نہیں ہے۔ دوبارہ کوشش خود بخود ہو گی۔",
     "The server doesn't answer, so the upload stopped. What is uploaded is kept.": "سرور جواب نہیں دے رہا، اس لیے اپ لوڈ رک گیا۔ جو اپ لوڈ ہو چکا ہے وہ محفوظ ہے۔",
     "Choose file": "فائل چنیں",
+    ":done of :total done": ":total میں سے :done مکمل",
     "It is uploaded in another tab. Keep that tab open.": "یہ ایک اور ٹیب میں اپ لوڈ ہو رہی ہے۔ وہ ٹیب کھلا رکھیں۔",
     "Upload interrupted": "اپ لوڈ بیچ میں رک گیا",
     "Upload interrupted.": "اپ لوڈ بیچ میں رک گیا۔",

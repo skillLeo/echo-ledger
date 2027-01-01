@@ -228,6 +228,13 @@ final class OnTheWay
         return $facets->withUploads($stopped, $unready);
     }
 
+    /** Whether a file this person uploaded in a browser is on its way now. */
+    public static function any(): bool
+    {
+        return self::uploadedInABrowser(CaptureSession::query()->where('workspace_id', (int) CurrentWorkspace::id())->ofPerson())
+            ->whereIn('status', [SessionStatus::Uploading->value, SessionStatus::Processing->value])->exists();
+    }
+
     /**
      * Whether an upload needs the person: it arrived damaged, a page of its browser said that no tab sends it any more, or
      * nothing new came for ten minutes.
