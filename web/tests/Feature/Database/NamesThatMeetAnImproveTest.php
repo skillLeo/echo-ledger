@@ -103,6 +103,19 @@ it('finds a version that was chosen back between the look at the page and the pr
     expect(fn () => ($this->names)(['Speaker 2' => 'Ahmed'], $this->better))->toThrow(ApiError::class)->and($happened())->toBe(1)->and(($this->stands)())->toBe([$this->first, ['Speaker 1' => 'Ahmed'], []]);
 });
 
+it('holds the recording from before it looks which version is shown until the name is saved', function () {
+    ($this->improves)();
+    $waits = null;
+    $happened = meanwhile('/^select .*meta.* from transcripts where .*kind = /', function () use (&$waits): void {
+        $waits = hasToWait(fn () => ($this->useVersion)($this->first));
+    });
+
+    ($this->names)(['Speaker 2' => 'Ahmed'], $this->better);
+    expect($happened())->toBe(1)->and($waits)->toBeTrue();
+    ($this->useVersion)($this->first);
+    expect(($this->stands)())->toBe([$this->first, ['Speaker 1' => 'Ahmed'], []]);
+})->skip(fn () => ! locksRows(), 'Only MariaDB and MySQL lock rows.');
+
 it('loses nothing that is written beside a version at that moment', function () {
     $waits = null;
     $writes = fn () => Transcript::query()->findOrFail($this->better)->changeMeta(fn (array $meta): array => [...$meta, 'views' => ['status' => 'ready']]);
