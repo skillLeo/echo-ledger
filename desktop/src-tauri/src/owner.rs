@@ -442,10 +442,34 @@ pub fn finish_cut_short(data_dir: &Path, server: Option<&str>, renew: impl FnOnc
         if let Some(incoming) = &incoming {
             sign_in_ends(data_dir, outgoing.as_ref())?;
             hand_over(data_dir, outgoing.as_ref(), incoming, false)?;
+            forget_person_before(data_dir, outgoing.as_ref(), incoming);
         }
         renew()?;
         clear_mark(data_dir)
     })
+}
+
+/// What this computer keeps only to show to the person who is signed in, or to use for them: their dictated texts, the list
+/// of their recordings, their call rules and the log of their starts. It goes when another person signs in, in the step that
+/// changes the account (its caller holds the queue lock), also when a crash cut that sign-in short. Not when the server says
+/// later who the sign-in here is ([`learn`]): what was made in it is theirs.
+pub fn forget_person_before(data_dir: &Path, before: Option<&Owner>, incoming: &Owner) {
+    if same_person(before, incoming) {
+        return;
+    }
+    let library = paths::library(data_dir);
+    let _ = std::fs::remove_file(library.with_extension("json.tmp"));
+    let list = match std::fs::remove_file(library) {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e),
+        _ => Ok(()),
+    };
+    for (what, gone) in [("dictated texts", History::forget(&crate::dictation::history_file(data_dir))), ("list of recordings", list)] {
+        if let Err(e) = gone {
+            eprintln!("[echoledger] the {what} of the person before could not be deleted: {e}");
+        }
+    }
+    crate::call_rules::clear(data_dir);
+    crate::start_log::forget(data_dir);
 }
 
 /// The token of a sign-in a crash cut short was forgotten ([`CutShort::Forget`]): its mark goes.
@@ -696,12 +720,6 @@ pub fn hand_over(data_dir: &Path, outgoing: Option<&Owner>, incoming: &Owner, re
         bring_back(data_dir, incoming, read)?;
         if someone_else.is_some() {
             ScreenStore::in_dir(data_dir).welcome_back(incoming, chrono::Utc::now())?;
-        }
-        // Last, when nothing can fail any more: what the person before dictated is not this one's to read.
-        if !same_person(outgoing, incoming)
-            && let Err(e) = History::forget(&crate::dictation::history_file(data_dir))
-        {
-            eprintln!("[echoledger] the dictated texts of the person before could not be deleted: {e}");
         }
         Ok(someone_else.is_some())
     })
@@ -1141,36 +1159,37 @@ mod tests {
     }
 
     #[test]
-    fn the_dictated_texts_stay_with_the_person_who_dictated_them() {
+    fn what_one_person_sees_here_goes_when_another_one_signs_in() {
         let server = "https://ledger.example.test";
         let (a, b, unread) = (Owner::new(server, Some("a@example.test")), Owner::new(server, Some("b@example.test")), Owner::new(server, None));
-        let dictated = |dir: &Path, by: &Owner| {
-            by.save(dir).unwrap();
+        let used_by = |dir: &Path, person: &Owner| {
+            person.save(dir).unwrap();
             let mut history = History::default();
             history.push("2026-10-25T10:00:00Z".into(), "a private note");
             history.save(&crate::dictation::history_file(dir)).unwrap();
+            for file in [paths::library(dir), paths::library(dir).with_extension("json.tmp"), dir.join("call_rules.json")] {
+                std::fs::write(file, "{}").unwrap();
+            }
         };
-        let left = |dir: &Path| History::load(&crate::dictation::history_file(dir)).entries.len();
-        for (before, incoming, texts) in [(&a, &a, 1), (&a, &b, 0), (&a, &unread, 0), (&unread, &a, 0)] {
+        let left = |dir: &Path| (History::load(&crate::dictation::history_file(dir)).entries.len(), paths::library(dir).exists(), dir.join("call_rules.json").exists());
+        for (before, incoming, stays) in [(Some(&a), &a, true), (Some(&a), &b, false), (Some(&a), &unread, false), (Some(&unread), &a, false), (None, &a, false)] {
             let dir = tempfile::tempdir().unwrap();
-            dictated(dir.path(), before);
-            hand_over(dir.path(), Some(before), incoming, incoming.is_known()).unwrap();
-            assert_eq!(left(dir.path()), texts, "{before:?} {incoming:?}");
+            used_by(dir.path(), before.unwrap_or(&unread));
+            forget_person_before(dir.path(), before, incoming);
+            assert_eq!(left(dir.path()), (usize::from(stays), stays, stays), "{before:?} {incoming:?}");
+            assert_eq!(paths::library(dir.path()).with_extension("json.tmp").exists(), stays);
         }
-        // A sign-in that can't take over takes nothing away.
+        // Whose the sign-in here is is learned later: what was dictated in it meanwhile is theirs.
         let dir = tempfile::tempdir().unwrap();
-        dictated(dir.path(), &a);
-        let account = paths::account(dir.path());
-        std::fs::remove_file(&account).unwrap();
-        std::fs::create_dir(&account).unwrap();
-        assert!(hand_over(dir.path(), Some(&a), &b, true).is_err());
-        assert_eq!(left(dir.path()), 1);
-        // One that a crash cut short is finished at the next start, as an account nobody has read.
+        used_by(dir.path(), &unread);
+        hand_over(dir.path(), Some(&unread), &a, true).unwrap();
+        assert_eq!(left(dir.path()), (1, true, true));
+        // A sign-in that a crash cut short is finished at the next start, as an account nobody has read.
         let dir = tempfile::tempdir().unwrap();
-        dictated(dir.path(), &a);
+        used_by(dir.path(), &a);
         begin_sign_in(dir.path(), server, &[]).unwrap();
         finish_cut_short(dir.path(), Some(server), || Ok(())).unwrap();
-        assert_eq!(left(dir.path()), 0);
+        assert_eq!(left(dir.path()), (0, false, false));
     }
 
     #[test]

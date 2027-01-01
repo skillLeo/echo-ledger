@@ -378,6 +378,7 @@ async fn adopt_registration(app: &AppHandle, api: &ApiClient, registered: crate:
             Ok(_) => {
                 // What was asked for in the sign-in before is told from what this one asks: ended as the account it was,
                 // read before the hand-over remembered this one.
+                crate::owner::forget_person_before(&state.data_dir, outgoing.as_ref(), &incoming);
                 state.end_sign_in(outgoing.clone());
                 state.owner_checked.store(read, std::sync::atomic::Ordering::SeqCst);
                 // The last sign-in's call choices waiting to be sent (2.0.0-x), the offers counted and the one waiting for
@@ -402,9 +403,14 @@ async fn adopt_registration(app: &AppHandle, api: &ApiClient, registered: crate:
     stop_live_translate(app);
     // So does the second hearing of a call that runs: its ticket is the last sign-in's.
     crate::madad::sign_in_ends();
-    // The last person's dictation that still runs ends without a text (the list of theirs went in the hand-over).
+    // What is in memory of the last person goes as with a sign-out (their files went under the lock above): a dictation that
+    // still runs ends without a text, and a refresh of their list that was on its way leaves nothing behind.
     if !same_person {
         crate::dictation::cancel(app);
+        crate::said_yes::gate::forget();
+        let mut library = state.library.lock().await;
+        *library = LibraryCache::default();
+        let _ = std::fs::remove_file(paths::library(&state.data_dir));
     }
     // Another account may be signing in: the last one's recordings in windows of their own close.
     crate::recording_window::close_all(app);
@@ -2805,13 +2811,14 @@ pub async fn lock_forgotten(app: AppHandle) -> AppResult<AppStatus> {
     Ok(status(&app))
 }
 
-/// Called once nobody is signed in any more: a key store that refuses now keeps nobody from the sign-in page (the lock is
-/// there again at the next start, and this way out with it).
+/// Called once nobody is signed in any more. The key store's lock goes only after its sign-in, which may still be there when
+/// it could not be read at the start: never a sign-in without its lock. One that refuses now keeps nobody from the sign-in
+/// page; the lock is there again at the next start, and this way out with it.
 fn forget_app_lock(state: &AppState) -> AppResult<()> {
-    if let Err(e) = state.set_app_lock(None) {
+    if let Err(e) = state.token_store.forget().and_then(|()| state.token_store.set_app_lock(None)) {
         eprintln!("[echoledger] the app lock stays in the key store: {e}");
-        state.lock.know(None);
     }
+    state.lock.know(None);
     let _ = std::fs::remove_file(paths::app_lock(&state.data_dir));
     state.update_settings(|s| s.app_lock = false)?;
     state.lock.attempts.lock().unwrap_or_else(|p| p.into_inner()).succeed();

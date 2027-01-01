@@ -137,6 +137,8 @@ pub struct AppState {
     pub dictation_stop_requested: AtomicBool,
     /// The dictation box's cancels, which a start or a finish still waiting checks (PILL-06).
     pub dictation_cancels: dictation::Cancels,
+    /// The sign-in the dictation that runs began in (`sign_in_number`): its text is that person's.
+    pub dictation_sign_in: std::sync::atomic::AtomicU64,
     pub auto_started: AtomicBool,
     /// How many automatic starts wait for the computer to open its sound now: the end of the call ends them too.
     pub opening_by_itself: actions::StartsByItself,
@@ -309,6 +311,7 @@ impl AppState {
             dictation: Mutex::new(None),
             dictation_stop_requested: AtomicBool::new(false),
             dictation_cancels: dictation::Cancels::default(),
+            dictation_sign_in: Default::default(),
             auto_started: AtomicBool::new(false),
             opening_by_itself: actions::StartsByItself::default(),
             recording_started_at: Mutex::new(None),
@@ -394,43 +397,39 @@ impl AppState {
     /// deleted or changed opens nothing. The PIN of a version before 2.4.1, in its file, is taken in now and only now.
     pub fn settle_app_lock(&self) {
         let file = paths::app_lock(&self.data_dir);
-        let of_before = lock::LockFile::load(&file).pin_hash.filter(|hash| !hash.is_empty()).map(|pin_hash| lock::AppLock { pin_hash, on: self.settings().app_lock });
-        let lock = match (self.token_store.app_lock(), of_before) {
-            (Ok(None), Some(lock)) => match self.token_store.set_app_lock(Some(lock.clone())) {
-                Ok(()) => Ok(Some(lock)),
-                Err(e) => {
-                    eprintln!("[echoledger] the app lock's PIN stays in its file: {e}");
-                    self.lock.know(Some(lock.clone()));
-                    return self.lock.set_locked(lock.on);
-                }
-            },
-            // It still counts while the key store can't be read, and waits there for the next start.
-            (Err(_), Some(lock)) => {
-                self.lock.know(Some(lock.clone()));
-                return self.lock.set_locked(lock.on);
-            }
-            (kept, _) => kept,
-        };
-        match lock {
-            Ok(lock) => {
-                let _ = std::fs::remove_file(&file);
-                let on = lock.as_ref().is_some_and(|lock| lock.on);
-                self.lock.know(lock);
-                if self.settings().app_lock != on
-                    && let Err(e) = self.update_settings(|s| s.app_lock = on)
-                {
-                    eprintln!("[echoledger] the settings do not say whether the app lock is on: {e}");
-                }
-                self.lock.set_locked(on);
-            }
-            // Nobody knows. With a sign-in here it is locked when the settings say so; without one there is nothing to lock
-            // away, and a person whose PIN can't be checked must reach the sign-in page.
+        let signed_in = self.token.lock().unwrap_or_else(|p| p.into_inner()).is_some();
+        let lock = match self.token_store.app_lock() {
+            Ok(lock) => lock,
+            // Nobody knows. Beside a sign-in it is shut, whatever the files say: the computer's own check or a new sign-in
+            // opens it. Without one there is nothing to lock away, and the sign-in page must be reached.
             Err(e) => {
                 eprintln!("[echoledger] the app lock could not be read: {e}");
-                let signed_in = self.token.lock().unwrap_or_else(|p| p.into_inner()).is_some();
-                self.lock.set_locked(signed_in && self.settings().app_lock);
+                return self.lock.set_locked(signed_in);
             }
+        };
+        let taken_in = lock.is_none().then(|| lock::LockFile::load(&file).pin_hash).flatten().filter(|hash| !hash.is_empty());
+        let lock = match taken_in.map(|pin_hash| lock::AppLock { pin_hash, on: self.settings().app_lock }) {
+            None => lock,
+            Some(of_before) => {
+                if let Err(e) = self.token_store.set_app_lock(Some(of_before.clone())) {
+                    // It counts all the same, and waits in its file for the next start.
+                    eprintln!("[echoledger] the app lock's PIN stays in its file: {e}");
+                    let on = of_before.on;
+                    self.lock.know(Some(of_before));
+                    return self.lock.set_locked(on);
+                }
+                Some(of_before)
+            }
+        };
+        let _ = std::fs::remove_file(&file);
+        let on = lock.as_ref().is_some_and(|lock| lock.on);
+        self.lock.know(lock);
+        if self.settings().app_lock != on
+            && let Err(e) = self.update_settings(|s| s.app_lock = on)
+        {
+            eprintln!("[echoledger] the settings do not say whether the app lock is on: {e}");
         }
+        self.lock.set_locked(on);
     }
 
     /// The app lock of this run, none without a PIN. One that could not be read at the start is asked for again.

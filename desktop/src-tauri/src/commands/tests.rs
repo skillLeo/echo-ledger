@@ -1296,25 +1296,67 @@ fn a_key_store_that_can_not_be_read_leaves_the_lock_as_it_was() {
         state.update_settings(|s| s.app_lock = on).unwrap();
         state.token_store = Box::new(Closed);
         let state = next_start(state);
-        // Nobody is signed in then: only a PIN that can be checked locks, never one that would keep its person out for good.
-        assert_eq!((state.lock.is_locked(), state.settings().app_lock), (on && file, on), "on {on}, file {file}");
-        // The PIN of before still counts while it is only in its file, and the file stays for the next start.
-        assert_eq!((check_pin(&state, "1357").is_ok(), paths::app_lock(dir.path()).exists()), (file, file), "on {on}, file {file}");
-        // Nothing of the lock changes that the key store did not take.
+        // Nobody is signed in then: the sign-in page opens, never a lock whose PIN nobody can check.
+        assert_eq!((state.lock.is_locked(), state.settings().app_lock), (false, on), "on {on}, file {file}");
+        assert!(check_pin(&state, "1357").is_err(), "what a file says does not count");
+        assert_eq!(paths::app_lock(dir.path()).exists(), file, "and it waits for a start that can read");
+        // Beside a sign-in it is shut, whatever the files say: only the lock could not be read, and somebody may have seen to that.
+        *state.token.lock().unwrap() = Some("7|eld_A".into());
+        state.settle_app_lock();
+        assert!(state.lock.is_locked(), "on {on}, file {file}");
+        assert!(check_pin(&state, "1357").is_err());
+        // Nothing of the lock changes that the key store did not take, and the way out for who forgot the PIN stands open.
         state.lock.prove(std::time::Instant::now());
-        assert!(set_pin(&state, "2468").is_err() && check_pin(&state, "2468").is_err());
-        // And the way out for who forgot it stands open.
+        assert!(set_pin(&state, "2468").is_err());
+        *state.token.lock().unwrap() = None;
         forget_app_lock(&state).unwrap();
         assert!(!state.lock.is_locked());
     }
-    // Only the lock can't be read, the sign-in was: it stays shut.
+}
+
+#[test]
+fn a_forgotten_pin_never_leaves_a_sign_in_without_its_lock() {
+    use crate::net::keychain::TokenStore;
+    // The key store could not be read at the start, and can be now: the sign-in there goes before the lock does.
+    let dir = tempfile::tempdir().unwrap();
+    let state = with_a_lock(dir.path());
+    state.token_store.save("7|eld_A").unwrap();
+    forget_app_lock(&state).unwrap();
+    assert_eq!((state.token_store.load(), state.token_store.app_lock()), (Ok(None), Ok(None)));
+    // It lets go of the sign-in no more: the lock stays with it.
+    struct Keeps(crate::net::keychain::MemoryStore);
+    impl TokenStore for Keeps {
+        fn load(&self) -> Result<Option<String>, String> {
+            self.0.load()
+        }
+        fn save(&self, token: &str) -> Result<(), String> {
+            self.0.save(token)
+        }
+        fn forget(&self) -> Result<(), String> {
+            Err("busy".into())
+        }
+        fn sign_out(&self, _: Option<crate::sign_outs::Ending>) -> Result<(), String> {
+            Err("busy".into())
+        }
+        fn sign_outs(&self, change: &mut dyn FnMut(&mut Vec<crate::sign_outs::Ending>)) -> Result<Vec<crate::sign_outs::Ending>, String> {
+            self.0.sign_outs(change)
+        }
+        fn app_lock(&self) -> Result<Option<crate::lock::AppLock>, String> {
+            self.0.app_lock()
+        }
+        fn set_app_lock(&self, lock: Option<crate::lock::AppLock>) -> Result<(), String> {
+            self.0.set_app_lock(lock)
+        }
+    }
     let dir = tempfile::tempdir().unwrap();
     let mut state = crate::AppState::load(dir.path().to_path_buf(), None);
-    state.update_settings(|s| s.app_lock = true).unwrap();
-    state.token_store = Box::new(Closed);
-    *state.token.lock().unwrap() = Some("7|eld_A".into());
-    state.settle_app_lock();
-    assert!(state.lock.is_locked());
+    state.token_store = Box::new(Keeps(crate::net::keychain::MemoryStore::default()));
+    state.token_store.save("7|eld_A").unwrap();
+    set_pin(&state, "2468").unwrap();
+    switch_app_lock(&state, true).unwrap();
+    forget_app_lock(&state).unwrap();
+    assert!(!state.lock.is_locked(), "this run goes to the sign-in page");
+    assert!(next_start(state).lock.is_locked(), "the next one is locked beside the sign-in that stayed");
 }
 
 #[test]
@@ -1397,22 +1439,18 @@ fn a_forgotten_pin_costs_the_sign_in_never_a_recording() {
 }
 
 #[test]
-fn another_person_who_signs_in_finds_no_dictated_text_of_the_last_one() {
+fn another_person_who_signs_in_finds_nothing_of_the_last_one() {
     let code = include_str!("../commands.rs");
     let adopt = &code[code.find("async fn adopt_registration(").unwrap()..];
     let adopt = &adopt[..adopt.find("\n}\n").unwrap()];
     let at = |needle: &str| adopt.find(needle).unwrap_or_else(|| panic!("{needle}: {adopt}"));
-    // The list goes in the hand-over (`owner`), under the queue lock, before the number of the sign-in moves on. A dictation
-    // that still runs is the last person's: it ends without a text, once the new sign-in stands.
+    // The files go once the account has changed hands, under the queue lock, before the number of the sign-in moves on.
     let lock = at("let handed: Result<(), (AppError, bool)> = {");
-    assert!(lock < at("crate::owner::hand_over(") && at("crate::owner::hand_over(") < at("state.end_sign_in(outgoing.clone());"), "{adopt}");
+    let gone = at("crate::owner::forget_person_before(&state.data_dir, outgoing.as_ref(), &incoming);");
+    assert!(lock < at("crate::owner::hand_over(") && at("crate::owner::hand_over(") < gone && gone < at("state.end_sign_in(outgoing.clone());"), "{adopt}");
+    // What is in memory goes once the new sign-in stands, before anything is shown.
     let asked = at("let same_person = crate::owner::same_person(state.owner().as_ref(), &incoming);");
-    let ended = at("    if !same_person {\n        crate::dictation::cancel(app);\n    }\n");
-    assert!(asked < lock && at("roll_back_keychain(&state, previous, settings_back, &signing_in);") < ended && ended < at("Ok(status(app))"), "{adopt}");
-    // One whose text was ready at that very moment looks again under the same lock.
-    let dictation = include_str!("../dictation/mod.rs");
-    let remember = &dictation[dictation.find("fn remember(state: &crate::AppState, sign_in: u64, text: &str) {").unwrap()..];
-    let remember = &remember[..remember.find("\n}\n").unwrap()];
-    assert!(remember.find("state.queue_lock.lock()").unwrap() < remember.find("if state.sign_in_number() != sign_in {\n        return;").unwrap(), "{remember}");
-    assert!(remember.find("return;").unwrap() < remember.find("History::load(").unwrap(), "{remember}");
+    let memory = at("    if !same_person {\n        crate::dictation::cancel(app);\n");
+    assert!(asked < lock && at("roll_back_keychain(&state, previous, settings_back, &signing_in);") < memory && memory < at("refresh_library_inner(app)"), "{adopt}");
+    assert!(memory < at("*library = LibraryCache::default();") && at("*library = LibraryCache::default();") < at("remove_file(paths::library(&state.data_dir))"), "a refresh that was on its way has written by then");
 }

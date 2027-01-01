@@ -69,8 +69,12 @@ impl Names {
     }
 }
 
+/// An item whose value is no text: something else than EchoLedger wrote it.
+const NOT_TEXT: &str = "the item holds no text";
+
 /// Keychain items as text.
 pub trait Items: Send + Sync {
+    /// [`NOT_TEXT`] when its value is none.
     fn get(&self, item: Item) -> Result<Option<String>, String>;
     fn set(&self, item: Item, value: &str) -> Result<(), String>;
     /// A missing item counts as deleted.
@@ -91,6 +95,7 @@ impl Items for SystemItems {
         match entry.get_password() {
             Ok(value) => Ok(Some(value)),
             Err(keyring::Error::NoEntry) => Ok(None),
+            Err(keyring::Error::BadEncoding(_)) => Err(NOT_TEXT.into()),
             Err(e) => Err(e.to_string()),
         }
     }
@@ -236,11 +241,10 @@ impl Secrets {
     /// version put back can still read the screens waiting for their upload. Any failure keeps the two items, for this
     /// run, and the next run tries again.
     fn move_into_one(&self) -> Mode {
-        let read = self.items.get(self.names.token).and_then(|token| Ok((token, read_lock(self.items.as_ref(), self.names.token, self.names.app_lock)?)));
-        let (kept, key) = match (read, self.items.get(self.names.screens_key)) {
-            (Ok(kept), Ok(key)) => (kept, key),
-            (kept, key) => {
-                let e = kept.err().or(key.err()).unwrap_or_default();
+        let (token, key) = match (self.items.get(self.names.token), self.items.get(self.names.screens_key)) {
+            (Ok(token), Ok(key)) => (token, key),
+            (token, key) => {
+                let e = token.err().or(key.err()).unwrap_or_default();
                 eprintln!("[echoledger] keychain: the separate items could not be read, so they stay: {e}");
                 return Mode::Two { one_left: false };
             }
@@ -249,7 +253,7 @@ impl Secrets {
             eprintln!("[echoledger] keychain: the screens key's item stays as it is: {e}");
             return Mode::Two { one_left: false };
         }
-        let content = Content { device_token: kept.0, screens_key: key, sign_outs: Vec::new(), app_lock: kept.1 };
+        let content = Content { device_token: token, screens_key: key, ..Content::default() };
         // A fresh install: the one item is written with the first secret.
         if content == Content::default() {
             return Mode::One(content);
@@ -271,10 +275,8 @@ impl Secrets {
             };
             return Mode::Two { one_left };
         }
-        for moved in [self.names.token, self.names.app_lock] {
-            if let Err(e) = self.items.delete(moved) {
-                eprintln!("[echoledger] keychain: an old item stays (it is no longer read): {e}");
-            }
+        if let Err(e) = self.items.delete(self.names.token) {
+            eprintln!("[echoledger] keychain: the old token item stays (it is no longer read): {e}");
         }
         Mode::One(content)
     }
@@ -370,17 +372,32 @@ impl Secrets {
         }
     }
 
-    /// The app lock, beside the token. As `sign_outs`, never the first to open the keychain.
+    /// The app lock, beside the token. As `sign_outs`, never the first to open the keychain. A Mac has it in the one item
+    /// only: there whoever deletes it is signed out with it.
     pub fn app_lock(&self) -> Result<Option<AppLock>, String> {
         match self.mode.lock().unwrap_or_else(|p| p.into_inner()).as_ref() {
             None => Err("the keychain was not opened".into()),
             Some(Mode::One(content)) => Ok(content.app_lock.clone()),
+            Some(Mode::Two { .. }) if self.one_item => Ok(None),
             Some(Mode::Two { .. }) => read_lock(self.items.as_ref(), self.names.token, self.names.app_lock),
         }
     }
 
     pub fn set_app_lock(&self, lock: Option<AppLock>) -> Result<(), String> {
         let mut mode = self.mode()?;
+        // A Mac that still has the separate items moves them first; where that does not go, neither does a lock.
+        if self.one_item
+            && let Some(Mode::Two { one_left }) = mode.as_mut()
+        {
+            self.take_back_one(one_left)?;
+            if self.items.get(self.names.one)?.is_some() {
+                return Err(BUSY.into());
+            }
+            *mode = Some(self.move_into_one());
+            if matches!(*mode, Some(Mode::Two { .. })) {
+                return Err(BUSY.into());
+            }
+        }
         match mode.as_mut().expect("settled") {
             Mode::One(content) => {
                 let next = Content { app_lock: lock, ..content.clone() };
@@ -423,7 +440,7 @@ impl Secrets {
     }
 }
 
-// ---- The app lock in an item of its own (Windows, and a Mac that still has the separate items) ---------------------------
+// ---- The app lock in an item of its own (Windows) ------------------------------------------------------------------------
 //
 // The token's item stays what every version reads: the token. A note on it says what the lock's item holds, so whoever
 // deletes or changes the lock in the system's own list (Credential Manager) is signed out with it. A lock without a note
@@ -439,10 +456,12 @@ fn lock_note(text: &str) -> String {
 }
 
 pub(crate) fn read_lock(items: &dyn Items, token: Item, lock: Item) -> Result<Option<AppLock>, String> {
-    let kept = items.get(lock)?;
-    if let Some(noted) = items.note(token)?.filter(|note| note.starts_with(LOCK_NOTE))
-        && kept.as_deref().map(lock_note).as_ref() != Some(&noted)
-    {
+    let noted = items.note(token)?.filter(|note| note.starts_with(LOCK_NOTE));
+    let kept = match items.get(lock) {
+        Err(e) if e == NOT_TEXT => None,
+        kept => kept?,
+    };
+    if noted.is_some() && kept.as_deref().map(lock_note) != noted {
         return Err(LOCK_CHANGED.into());
     }
     Ok(kept.and_then(|text| serde_json::from_str(&text).ok()))
@@ -460,11 +479,13 @@ pub(crate) fn read_token(items: &dyn Items, token: Item, lock: Item) -> Result<O
     Ok(kept)
 }
 
-/// A new sign-in's token: its item has no note yet.
+/// A new sign-in's token: its item has no note yet, or the one of the sign-in before.
 pub(crate) fn write_token(items: &dyn Items, token: Item, lock: Item, value: &str) -> Result<(), String> {
     items.set(token, value)?;
-    if let Some(text) = items.get(lock).ok().flatten() {
-        note_lock(items, token, &text);
+    match items.get(lock) {
+        Ok(Some(text)) => note_lock(items, token, &text),
+        Ok(None) => drop(items.set_note(token, "")),
+        Err(_) => {}
     }
     Ok(())
 }
@@ -596,6 +617,8 @@ mod tests {
         /// Beside the items, as Windows keeps them: a value written anew leaves them, and they go with their item.
         notes: Mutex<HashMap<Item, String>>,
         broken_notes: Mutex<bool>,
+        /// Items whose value something else wrote, in no text.
+        no_text: Mutex<HashSet<Item>>,
         /// The most characters an item holds.
         most: Mutex<Option<usize>>,
         writes: Mutex<usize>,
@@ -654,6 +677,9 @@ mod tests {
             if self.broken_reads.lock().unwrap().contains(&item) {
                 return Err("the person said no".into());
             }
+            if self.no_text.lock().unwrap().contains(&item) {
+                return Err(NOT_TEXT.into());
+            }
             let value = self.value(item);
             if value.is_some() && self.broken_read_backs.lock().unwrap().contains(&item) {
                 return Err("the keychain is busy".into());
@@ -683,6 +709,7 @@ mod tests {
             }
             self.items.lock().unwrap().remove(&item);
             self.notes.lock().unwrap().remove(&item);
+            self.no_text.lock().unwrap().remove(&item);
             Ok(())
         }
         fn note(&self, item: Item) -> Result<Option<String>, String> {
@@ -1317,7 +1344,7 @@ mod tests {
         // Windows: two items, each of which a person can delete or write anew in Credential Manager. The note stays as it was.
         let own = serde_json::to_string(&lock("a PIN of their own")).unwrap();
         let off = serde_json::to_string(&AppLock { on: false, ..lock("hash-1") }).unwrap();
-        for changed in [None, Some(own.as_str()), Some(off.as_str()), Some("garbage"), Some("")] {
+        for changed in [None, Some(own.as_str()), Some(off.as_str()), Some("garbage"), Some(""), Some("no text")] {
             for signed_in_after_the_lock in [false, true] {
                 let fake = old_items();
                 let (token, _) = windows(&fake);
@@ -1328,6 +1355,7 @@ mod tests {
                 }
                 match changed {
                     None => fake.delete(APP_LOCK).unwrap(),
+                    Some("no text") => drop(fake.no_text.lock().unwrap().insert(APP_LOCK)),
                     Some(text) => fake.set(APP_LOCK, text).unwrap(),
                 }
                 assert_eq!(read_lock(fake.as_ref(), TOKEN, APP_LOCK), Err(LOCK_CHANGED.to_string()), "{changed:?}");
@@ -1359,10 +1387,16 @@ mod tests {
         fake.set_note(TOKEN, "").unwrap();
         let (token, _) = windows(&fake);
         assert_eq!((token.load(), token.app_lock()), (Ok(Some("tok-1".into())), Ok(Some(lock("hash-2")))));
+        // A sign-in on top of one whose lock somebody has just deleted is not signed out at the next start for it.
+        fake.delete(APP_LOCK).unwrap();
+        token.save("tok-2").unwrap();
+        let (token, _) = windows(&fake);
+        assert_eq!((token.load(), token.app_lock()), (Ok(Some("tok-2".into())), Ok(None)));
+        token.set_app_lock(Some(lock("hash-2"))).unwrap();
         // Nobody else's note is taken for ours.
         fake.set_note(TOKEN, "a note of the person").unwrap();
         let (token, _) = windows(&fake);
-        assert_eq!((token.load(), token.app_lock()), (Ok(Some("tok-1".into())), Ok(Some(lock("hash-2")))));
+        assert_eq!((token.load(), token.app_lock()), (Ok(Some("tok-2".into())), Ok(Some(lock("hash-2")))));
     }
 
     #[test]
@@ -1378,16 +1412,25 @@ mod tests {
     }
 
     #[test]
-    fn a_mac_with_two_items_takes_the_lock_along_when_it_moves() {
+    fn a_mac_with_two_items_has_a_lock_only_once_they_are_one() {
         let fake = old_items();
         fake.break_writes(ONE);
         let (token, _) = mac(&fake);
         assert_eq!(token.load(), Ok(Some("tok-1".into())), "the move failed: the two items stay");
-        token.set_app_lock(Some(lock("hash-1"))).unwrap();
+        assert!(token.set_app_lock(Some(lock("hash-1"))).is_err(), "a lock that somebody could delete alone is none");
+        assert_eq!(token.app_lock(), Ok(None));
+        assert!(fake.has(TOKEN) && !fake.has(APP_LOCK));
         fake.mend();
+        token.set_app_lock(Some(lock("hash-1"))).unwrap();
+        assert!(fake.has(ONE) && !fake.has(TOKEN));
         let (token, keys) = mac(&fake);
         assert_eq!((token.load(), token.app_lock(), keys.load_or_create()), (Ok(Some("tok-1".into())), Ok(Some(lock("hash-1"))), Ok(KEY)));
-        assert!(fake.has(ONE) && !fake.has(TOKEN) && !fake.has(APP_LOCK));
+        // An item that EchoLedger did not write is never written over for it.
+        let fake = Fake::with(&[(ONE, "garbage"), (TOKEN, "tok-1")]);
+        let (token, _) = mac(&fake);
+        token.load().unwrap();
+        assert!(token.set_app_lock(Some(lock("hash-1"))).is_err());
+        assert_eq!(fake.value(ONE).as_deref(), Some("garbage"));
     }
 
     #[test]
