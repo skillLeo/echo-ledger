@@ -608,7 +608,7 @@ private fun PageReset(vm: MainViewModel, page: SettingsIndex.Page) {
     } ?: return
     var confirm by remember { mutableStateOf(false) }
     val settings by vm.settings.collectAsState()
-    val unlockFirst = rememberUnlockFirst(LocalUnlockPrompter.current ?: rememberUnlockPrompter())
+    val unlockFirst = rememberUnlockFirst(LocalUnlockPrompter.current ?: rememberUnlockPrompter(), lockIsOn = settings.appLockEnabled)
     com.echoledger.mobile.ui.design.EchoButton("Reset to defaults", {
         confirm = true
     }, kind = com.echoledger.mobile.ui.design.ButtonKind.Text)

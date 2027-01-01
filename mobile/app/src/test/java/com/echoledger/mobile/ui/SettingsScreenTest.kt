@@ -97,12 +97,13 @@ class SettingsScreenTest : AppTest() {
         return activity
     }
 
-    /** Answers every unlock prompt with [result] and counts the prompts. */
+    /** Answers every unlock prompt with [result]; [toTurnOff] holds for each whether it said that it turns the lock off. */
     private class FakePrompter(var result: Boolean) : UnlockPrompter {
-        var prompts = 0
+        val toTurnOff = mutableListOf<Boolean>()
+        val prompts get() = toTurnOff.size
 
-        override fun prompt(onResult: (Boolean) -> Unit) {
-            prompts++
+        override fun prompt(turnsOff: Boolean, onResult: (Boolean) -> Unit) {
+            toTurnOff += turnsOff
             onResult(result)
         }
     }
@@ -192,7 +193,7 @@ class SettingsScreenTest : AppTest() {
         appLockSwitch().performClick()
         pumpUntil("app lock saved off") { !settings().appLockEnabled }
         appLockSwitch().assertIsOff()
-        assertEquals(3, prompter.prompts)
+        assertEquals("each says what it is for", listOf(false, true, true), prompter.toTurnOff)
     }
 
     @Test
@@ -210,7 +211,7 @@ class SettingsScreenTest : AppTest() {
     @Test
     fun `a second tap while the phone still asks opens no second question`() {
         val asked = mutableListOf<(Boolean) -> Unit>()
-        launch(open = privacyGroup, prompter = { done -> asked += done })
+        launch(open = privacyGroup, prompter = { _, done -> asked += done })
 
         repeat(2) { appLockSwitch().performClick() }
         compose.waitForIdle()
@@ -245,7 +246,7 @@ class SettingsScreenTest : AppTest() {
         compose.onNodeWithText("Reset to defaults").performClick()
         compose.onNodeWithText("Reset").performClick()
         compose.waitForIdle()
-        assertEquals("the lock is off: nothing to ask for", 2, prompter.prompts)
+        assertEquals("the lock is off: nothing to ask for", listOf(true, true), prompter.toTurnOff)
     }
 
     @Test
@@ -302,6 +303,11 @@ class SettingsScreenTest : AppTest() {
         shadowOf(activity).receiveResult(started.intent, Activity.RESULT_OK, null)
 
         pumpUntil("app lock saved on") { settings().appLockEnabled }
+
+        appLockSwitch().performClick()
+        compose.waitForIdle()
+        val off = shadowOf(activity).nextStartedActivityForResult
+        assertEquals("Turn off App lock", off.intent.getStringExtra("android.app.extra.TITLE"))
     }
 
     @Test

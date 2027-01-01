@@ -222,7 +222,7 @@ class LargeTextScreensTest : ScreenTest() {
         pumpUntil("lock on") { vm.settings.value.appLockEnabled }
         bash.run("settings-lock") { _ ->
             val settings by vm.settings.collectAsState()
-            CompositionLocalProvider(LocalUnlockPrompter provides UnlockPrompter { it(true) }) {
+            CompositionLocalProvider(LocalUnlockPrompter provides UnlockPrompter { _, done -> done(true) }) {
                 AppLockPage(settings, vm::updateSettings, {}, highlight = null, onBack = {})
             }
         }
@@ -230,7 +230,7 @@ class LargeTextScreensTest : ScreenTest() {
 
     @Test
     fun settingsLockUnavailable() = bash.run("settings-lock-unavailable") { _ ->
-        CompositionLocalProvider(LocalUnlockPrompter provides UnlockPrompter { it(true) }) {
+        CompositionLocalProvider(LocalUnlockPrompter provides UnlockPrompter { _, done -> done(true) }) {
             AppLockPage(AppSettings(), {}, {}, highlight = null, onBack = {})
         }
     }

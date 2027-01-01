@@ -60,7 +60,7 @@ import androidx.fragment.app.FragmentActivity
 import com.echoledger.mobile.R
 import com.echoledger.mobile.core.ShareGuard
 import com.echoledger.mobile.notify.AppWords
-import java.util.concurrent.atomic.AtomicInteger
+import java.util.UUID
 
 /**
  * What may unlock the app. The lock is a UI gate (no key is bound to it), so a Class 2 biometric such as face unlock
@@ -88,7 +88,8 @@ fun biometricAvailable(activity: FragmentActivity): Boolean = lockAvailability(a
 
 /** Asks the user to authenticate; `onResult(true)` on success, `false` when the prompt was cancelled or failed. */
 fun interface UnlockPrompter {
-    fun prompt(onResult: (Boolean) -> Unit)
+    /** [turnsOff]: this unlock switches App lock off, and the phone's question says that. */
+    fun prompt(turnsOff: Boolean, onResult: (Boolean) -> Unit)
 }
 
 /** The prompter of the hosting activity (MainActivity provides it), so screens can ask for an unlock. */
@@ -98,27 +99,35 @@ val LocalUnlockPrompter = staticCompositionLocalOf<UnlockPrompter?> { null }
 @Composable
 fun rememberUnlockPrompter(): UnlockPrompter? {
     val activity = LocalContext.current.findFragmentActivity() ?: return null
-    return remember(activity) { UnlockPrompter { onResult -> promptUnlock(activity, onResult = onResult) } }
+    return remember(activity) { UnlockPrompter { turnsOff, onResult -> promptUnlock(activity, turnsOff, onResult = onResult) } }
 }
 
 /**
  * Lets a change of App lock happen after one unlock by [prompter], and not at all when that is refused or cancelled: the lock
- * goes on only for somebody who can open it again, and off only for somebody who may open it. One prompt at a time. A phone
- * without a screen lock has nothing to ask for, and the change happens at once ([promptUnlock]).
+ * goes on only for somebody who can open it again, and off only for somebody who may open it. While the lock is on
+ * ([lockIsOn]) the change turns it off, and the phone's question says so. One prompt at a time. A phone without a screen
+ * lock has nothing to ask for, and the change happens at once ([promptUnlock]).
  */
 @Composable
-fun rememberUnlockFirst(prompter: UnlockPrompter?): (change: () -> Unit) -> Unit {
+fun rememberUnlockFirst(prompter: UnlockPrompter?, lockIsOn: Boolean): (change: () -> Unit) -> Unit {
     var prompting by remember { mutableStateOf(false) }
     return { change ->
         if (prompter != null && !prompting) {
             prompting = true
-            prompter.prompt { ok ->
+            prompter.prompt(turnsOff = lockIsOn) { ok ->
                 prompting = false
                 if (ok) change()
             }
         }
     }
 }
+
+/**
+ * The title of the phone's question and the line under it. Who is handed the phone back must not turn App lock off unawares,
+ * so that question says what it is for, in the app's language, and nothing else.
+ */
+private fun promptWords(context: Context, turnsOff: Boolean): Pair<String, String?> =
+    if (turnsOff) AppWords.resources(context).getString(R.string.v2_priv_lock_turn_off) to null else PROMPT_TITLE to PROMPT_SUBTITLE
 
 /**
  * Prompts for a fingerprint, face or the device credential. [onResult] fires with true on success and false when the
@@ -130,20 +139,22 @@ fun rememberUnlockFirst(prompter: UnlockPrompter?): (change: () -> Unit) -> Unit
  */
 fun promptUnlock(
     activity: FragmentActivity,
+    turnsOff: Boolean = false,
     confirmCredential: (Intent, (Boolean) -> Unit) -> Unit = { intent, done -> activity.launchOnce(intent, done) },
     onResult: (Boolean) -> Unit
 ) {
     when (lockAvailability(activity).method) {
         Method.None -> onResult(true)
 
-        Method.Biometric -> showBiometricPrompt(activity, onResult)
+        Method.Biometric -> showBiometricPrompt(activity, turnsOff, onResult)
 
         Method.Keyguard -> {
+            val (title, line) = promptWords(activity, turnsOff)
             // Deprecated in API 29 in favour of BiometricPrompt; used only when BiometricManager reports that
             // BiometricPrompt cannot authenticate. Returns null when the device is not secure.
             @Suppress("DEPRECATION")
             val intent = activity.getSystemService(KeyguardManager::class.java)
-                ?.createConfirmDeviceCredentialIntent(PROMPT_TITLE, PROMPT_SUBTITLE)
+                ?.createConfirmDeviceCredentialIntent(title, line)
             if (intent == null) onResult(true) else confirmCredential(intent, onResult)
         }
     }
@@ -170,31 +181,34 @@ private fun biometricPrompt(activity: FragmentActivity, onResult: (Boolean) -> U
     }
 )
 
-private fun showBiometricPrompt(activity: FragmentActivity, onResult: (Boolean) -> Unit) {
+private fun showBiometricPrompt(activity: FragmentActivity, turnsOff: Boolean, onResult: (Boolean) -> Unit) {
     val prompt = biometricPrompt(activity, onResult)
+    val (title, line) = promptWords(activity, turnsOff)
     // No negative button: PromptInfo.Builder.build() throws when one is set while DEVICE_CREDENTIAL is allowed
     // (androidx.biometric 1.1.0); the system prompt then offers the PIN/pattern/password itself.
     prompt.authenticate(
         BiometricPrompt.PromptInfo.Builder()
-            .setTitle(PROMPT_TITLE)
-            .setSubtitle(PROMPT_SUBTITLE)
+            .setTitle(title)
+            .setSubtitle(line)
             .setAllowedAuthenticators(AUTHENTICATORS)
             .build()
     )
 }
 
-private val launchKeys = AtomicInteger()
-
 /**
  * Starts [intent] for a result through the activity's Activity Result registry with a one-shot key. Registering
  * without a lifecycle owner is allowed at any time; the launcher must then be unregistered by hand
- * (`ActivityResultRegistry.register(key, contract, callback)`). A result that arrives after the activity was recreated
- * finds no callback and is dropped, so the app stays locked rather than unlocking on a stale answer.
+ * (`ActivityResultRegistry.register(key, contract, callback)`).
+ *
+ * An answer that arrives after the activity was recreated, or after Android ended the app behind that screen, finds no
+ * callback, but the registry keeps it under its key, in the saved state too, and gives it to the next question with that
+ * key. So a key never comes twice, not in the next process either (a count would begin again there): the app stays locked,
+ * and App lock stays on, rather than unlocking on a stale answer.
  */
 private fun ComponentActivity.launchOnce(intent: Intent, onResult: (Boolean) -> Unit) {
     var launcher: ActivityResultLauncher<Intent>? = null
     launcher = activityResultRegistry.register(
-        "echoledger.unlock.${launchKeys.incrementAndGet()}",
+        "echoledger.unlock.${UUID.randomUUID()}",
         ActivityResultContracts.StartActivityForResult()
     ) { result ->
         launcher?.unregister()

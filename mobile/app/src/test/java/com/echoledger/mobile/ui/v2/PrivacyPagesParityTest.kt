@@ -67,11 +67,12 @@ class PrivacyPagesParityTest : ScreenTest() {
         override val lifecycle: Lifecycle get() = registry
     }
 
-    /** The unlock prompt: each one counted and answered with [answer]. */
+    /** The unlock prompt: for each one whether it said that it turns the lock off; all are answered with [answer]. */
     private var answer = false
-    private var prompts = 0
-    private val prompter = UnlockPrompter { done ->
-        prompts++
+    private val toTurnOff = mutableListOf<Boolean>()
+    private val prompts get() = toTurnOff.size
+    private val prompter = UnlockPrompter { turnsOff, done ->
+        toTurnOff += turnsOff
         done(answer)
     }
 
@@ -198,7 +199,8 @@ class PrivacyPagesParityTest : ScreenTest() {
             LockStep.ResetDone -> {
                 press("Reset")
                 pumpUntil("reset") { s().lockAfterMs == AppSettings().lockAfterMs }
-                assertEquals("the lock is off: nothing to ask for", 5, prompts)
+                // Refused, on, off refused, reset refused, off; and the lock is off now, so this reset asks for nothing.
+                assertEquals("each says what it is for", listOf(false, false, true, true, true), toTurnOff)
             }
         }
         compose.waitForIdle()
@@ -220,7 +222,7 @@ class PrivacyPagesParityTest : ScreenTest() {
         app.simulateScreenLock(false)
         vm.updateSettings { it.copy(appLockEnabled = false, lockAfterMs = AppSettings().lockAfterMs) }
         pumpUntil("start again") { !vm.settings.value.appLockEnabled }
-        prompts = 0
+        toTurnOff.clear()
         page = 1
         comeBack()
         val v2 = ParityKit.shownIn(compose, LockStep.entries, ::lockStep)

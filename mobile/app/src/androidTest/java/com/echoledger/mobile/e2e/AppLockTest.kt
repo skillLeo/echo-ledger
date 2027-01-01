@@ -33,8 +33,8 @@ class AppLockTest : E2eTest() {
         Shell.clearDevicePin(pin)
     }
 
-    private fun enterPin() {
-        Ui.awaitText("Unlock EchoLedger", Ui.NORMAL)
+    private fun enterPin(question: String = "Unlock EchoLedger") {
+        Ui.awaitText(question, Ui.NORMAL)
         Thread.sleep(800)
         Shell.typeText(pin)
         Shell.keyEvent("KEYCODE_ENTER")
@@ -147,7 +147,7 @@ class AppLockTest : E2eTest() {
     fun switchingTheLockOffRemovesTheCoverOnTheNextLaunch() {
         enableLockWithPin()
         Ui.switchNear(lockLabel).click()
-        enterPin()
+        enterPin("Turn off App lock")
         Ui.awaitCondition("the app lock to be switched off", Ui.NORMAL) { !AppState.settings().appLockEnabled }
         Ui.launchApp()
         Ui.awaitText("Library", Ui.NORMAL)

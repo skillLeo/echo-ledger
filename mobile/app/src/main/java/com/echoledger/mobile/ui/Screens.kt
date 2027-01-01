@@ -1157,7 +1157,7 @@ internal fun AppLockSection(vm: MainViewModel, settings: AppSettings) {
     val prompter = LocalUnlockPrompter.current ?: rememberUnlockPrompter()
     val available = availability.method != Method.None
     val on = settings.appLockEnabled && available
-    val unlockFirst = rememberUnlockFirst(prompter)
+    val unlockFirst = rememberUnlockFirst(prompter, lockIsOn = on)
     SectionCard {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {

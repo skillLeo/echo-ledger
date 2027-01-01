@@ -94,7 +94,7 @@ fun AppLockPage(
     val prompter = LocalUnlockPrompter.current ?: rememberUnlockPrompter()
     val available = availability.method != Method.None
     val on = settings.appLockEnabled && available
-    val unlockFirst = rememberUnlockFirst(prompter)
+    val unlockFirst = rememberUnlockFirst(prompter, lockIsOn = on)
     val title = stringResource(R.string.v2_set_page_lock)
     // With the lock on the widget shows no recordings, so its titles matter only while it's off.
     val widgetTitles: @Composable () -> Unit = {

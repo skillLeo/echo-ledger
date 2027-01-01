@@ -292,7 +292,7 @@ class MainActivity : FragmentActivity() {
         var lockState by remember { mutableStateOf(machine.state) }
         // Saved so a prompt still showing after a rotation is not launched a second time; Unlock always prompts.
         var unlockInFlight by rememberSaveable { mutableStateOf(false) }
-        val prompter = remember { UnlockPrompter { onResult -> promptUnlock(this, onResult = onResult) } }
+        val prompter = remember { UnlockPrompter { turnsOff, onResult -> promptUnlock(this, turnsOff, onResult = onResult) } }
 
         fun lockInput(): LockInput = LockInput(
             enabled = currentSettings.appLockEnabled,
@@ -315,7 +315,7 @@ class MainActivity : FragmentActivity() {
 
         fun requestUnlock() {
             unlockInFlight = true
-            prompter.prompt(onUnlockResult)
+            prompter.prompt(turnsOff = false, onUnlockResult)
         }
 
         LaunchedEffect(Unit) {
@@ -356,9 +356,9 @@ class MainActivity : FragmentActivity() {
         // A screen's own question (App lock on or off) is an unlock as well: where the phone asks on a screen of its own, the
         // app behind it locks at once, and must not ask a second time on the way back.
         val screensPrompter = remember {
-            UnlockPrompter { done ->
+            UnlockPrompter { turnsOff, done ->
                 unlockInFlight = true
-                prompter.prompt { ok ->
+                prompter.prompt(turnsOff) { ok ->
                     onUnlockResult(ok)
                     done(ok)
                 }

@@ -557,7 +557,7 @@ open class ScreenshotsTest : ScreenTest() {
         app.simulateBiometrics(true)
         pumpUntil("the lock to be on") { vm.settings.value.appLockEnabled }
         shoot {
-            androidx.compose.runtime.CompositionLocalProvider(LocalUnlockPrompter provides UnlockPrompter { it(true) }) {
+            androidx.compose.runtime.CompositionLocalProvider(LocalUnlockPrompter provides UnlockPrompter { _, done -> done(true) }) {
                 SettingsScreen(vm, onSetup = {})
             }
         }

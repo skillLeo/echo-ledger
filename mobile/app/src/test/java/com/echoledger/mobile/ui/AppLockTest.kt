@@ -253,6 +253,7 @@ class AppLockTest : AppTest() {
         compose.waitForIdle()
         val asked = shadowOf(activity).nextStartedActivityForResult
         assertNotNull("the phone asks for its PIN", asked)
+        assertEquals("and says for what", "Turn off App lock", asked.intent.getStringExtra("android.app.extra.TITLE"))
         assertTrue("nothing changes before the PIN", vm.savedSettings().appLockEnabled)
         controller.pause().stop()
         meanwhile()
@@ -298,6 +299,10 @@ class AppLockTest : AppTest() {
 
         assertTrue(vm.savedSettings().appLockEnabled)
         assertTrue(lockScreenShown())
+        compose.onNodeWithContentDescription("Unlock").performClick()
+        compose.waitForIdle()
+        val asked = shadowOf(app).nextStartedActivity
+        assertEquals("the app's own question", "Unlock EchoLedger", asked?.getStringExtra("android.app.extra.TITLE"))
     }
 
     @Test
