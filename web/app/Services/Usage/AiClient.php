@@ -49,7 +49,7 @@ final class AiClient
     public static function over(ClientInterface $transport, string $key): Client
     {
         if ($transport instanceof Http) {
-            throw new LogicException('Nobody knows whether a Guzzle client has a limit: take '.self::class.'::within(), or a TimedTransport.');
+            throw new LogicException('Nobody knows whether this connection has a limit: take '.self::class.'::within(), or a TimedTransport.');
         }
 
         return self::made($transport, $key);
@@ -58,7 +58,7 @@ final class AiClient
     /** Laravel would fill in a client for whoever wants one, without any limit. It says instead where they are made. */
     public static function only(Container $app): void
     {
-        $app->bind(Client::class, static fn (): never => throw new LogicException('Take the client from '.self::class.': what is asked with it ends at its limit.'));
+        $app->bind(Client::class, static fn (): never => throw new LogicException('Take it from '.self::class.': what is asked there ends at its limit.'));
     }
 
     private static function made(ClientInterface $transport, string $key): Client

@@ -707,7 +707,7 @@ final class WantsAClient
 }
 
 it('has Laravel fill in no client, and say where they are made', function (string $class) {
-    expect(fn () => app($class))->toThrow(LogicException::class, 'Take the client from '.AiClient::class);
+    expect(fn () => app($class))->toThrow(LogicException::class, 'Take it from '.AiClient::class);
 })->with(['its name' => Company::class, 'a class that wants one' => WantsAClient::class]);
 
 it('takes no bare Guzzle client for a stream: it has no limit', function () {
