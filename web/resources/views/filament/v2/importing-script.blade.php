@@ -341,14 +341,18 @@
                 // The second click of a double click on Upload (on a phone the rows come up under the finger).
                 if (Date.now() - this.begun < 800) return;
                 this.next(e);
-                const { f, id } = row;
+                const { f, id, item } = row;
                 if (f && this.unsent(f)) { this.dismiss(f); return; }
+                // Only looked at so far: nothing of it was sent, and the upload that stopped stays as it is.
+                if (f && f.maybe) { f.session = null; await base.cancel.call(group, f); return; }
+                // Its Try again was refused before the server named the upload to it: what is there of it goes all the same.
+                if (f && ! f.id && item && item.recording) f.id = item.recording;
                 if (id) {
                     this.taken = [...this.taken, id];
                     uploads.keep(uploads.mine().filter((i) => i !== id));
                 }
                 // Without a file on this page: the uploader's own Cancel, by the upload's id.
-                await base.cancel.call(group, f || { state: 'failed', id: row.item.recording });
+                await base.cancel.call(group, f || { state: 'failed', id: item.recording });
                 // One that was finished already stays, and the next drawing of the page has it again.
                 if (id) setTimeout(() => { this.taken = this.taken.filter((i) => i !== id); }, 3000);
             },
@@ -392,13 +396,32 @@
                 this.wants = this.swap = null;
                 if (swap && added.length) this.dismiss(swap);
                 for (const f of added) {
-                    Object.assign(f, { session: null, pace: null, doneAt: 0, told: '', gone: false, unreadable: false });
+                    Object.assign(f, { session: null, pace: null, doneAt: 0, told: '', gone: false, unreadable: false, maybe: null, waits: false });
                     if (f.state !== 'waiting') continue;
-                    // The same file again, as its row asked for: it goes on into the project and language it was begun with.
-                    const row = [wants, ...this.items].find((i) => i && i.step === 'upload' && i.file === f.name && i.size === f.size && ! this.taken.includes(i.id) && this.unfinished(i) !== 'up');
-                    if (row && ! this.files.some((o) => o !== f && o.session === row.id)) Object.assign(f, { session: row.id, clientId: row.project || null, language: row.language || null, state: 'queued', message: '' });
+                    // It may be the rest of an upload that stopped: of the one whose row asked for it, or of one with its name and
+                    // size. Only its hash says so (open): until then it is looked at, and nothing of it is sent.
+                    const row = [wants, ...this.items].find((i) => i && i.step === 'upload' && i.size === f.size && (i === wants || i.file === f.name) && ! this.taken.includes(i.id) && this.unfinished(i) !== 'up');
+                    if (row && ! this.files.some((o) => o !== f && [o.session, o.maybe].includes(row.id))) Object.assign(f, { maybe: row.id, session: row === wants ? row.id : null, state: 'queued', message: '' });
                 }
                 this.pump();
+            },
+            /** The uploader has its hash and would begin now. It goes on by itself only with the same sound, and into the project and language chosen now. */
+            async open(f) {
+                if (f.maybe) {
+                    const upload = this.items.find((i) => i.id === f.maybe);
+                    const is = upload ? core.restOf(upload, { sha: f.sha, project: this.clientId, language: this.language }) : 'other';
+                    Object.assign(f, { maybe: null, session: is === 'other' ? null : upload.id, clientId: this.clientId || null, language: this.language || null });
+                    if (is !== 'goes') {
+                        f.waits = true;
+                        throw new Error('');
+                    }
+                }
+                return base.open.call(this, f);
+            },
+            async run(f) {
+                await base.run.call(this, f);
+                // Another file, or meant for somewhere else now: it is ready to upload, as every file that was just chosen.
+                if (f.waits) Object.assign(f, { waits: false, state: 'waiting', message: '' });
             },
             accept(f, state) {
                 base.accept.call(this, f, state);

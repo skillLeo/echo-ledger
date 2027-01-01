@@ -200,7 +200,8 @@ final class OnTheWay
         $percent = $recording instanceof Recording ? self::received($recording) : 0;
 
         return [...$item, 'step' => 'upload', 'percent' => $percent, 'sound' => $session->duration_ms !== null ? round($session->duration_ms / 60_000, 3) : null,
-            'recording' => $recording?->id, 'size' => $recording?->declared_size_bytes, 'file' => $session->file_name, 'language' => $session->language,
+            // Its hash, said when it began: a file chosen again is the same only when its own is (on-the-way-core.cjs restOf).
+            'recording' => $recording?->id, 'sha' => $recording?->sha256, 'size' => $recording?->declared_size_bytes, 'file' => $session->file_name, 'language' => $session->language,
             // All of it is here and is put together; else how long nothing new came.
             'there' => $recording?->upload_status === UploadStatus::Assembling, 'quiet' => self::since($recording?->updated_at)];
     }

@@ -207,5 +207,18 @@
         return mine || quiet >= QUIET_S ? 'stopped' : 'quiet';
     }
 
-    return { median, nextPace, secondsLeft, perMinute, secondsToReady, isLong, nextSaid, nextStep, knownOf, lineFor, FEW, folded, isFilm, QUIET_S, unfinished };
+    /** A choice of language as the server keeps it: none is Automatic (LanguageChoice::normalize). */
+    const spoken = (code) => (code && code !== 'auto' ? String(code).toLowerCase() : '');
+    /**
+     * What a chosen file is to an upload that stopped: 'goes', its rest, which goes on by itself, as its sound is the same
+     * (each hash is of the whole file, the server's was said when the upload began) and it is meant for the same project and
+     * language; 'same', the same sound but meant for somewhere else now, which waits for Upload; else 'other'. A name and a
+     * size prove nothing: recorders give every file the same name.
+     */
+    function restOf(upload, file) {
+        if (! upload.sha || ! file.sha || String(upload.sha).toLowerCase() !== String(file.sha).toLowerCase()) return 'other';
+        return (upload.project || '') === (file.project || '') && spoken(upload.language) === spoken(file.language) ? 'goes' : 'same';
+    }
+
+    return { restOf, median, nextPace, secondsLeft, perMinute, secondsToReady, isLong, nextSaid, nextStep, knownOf, lineFor, FEW, folded, isFilm, QUIET_S, unfinished };
 });

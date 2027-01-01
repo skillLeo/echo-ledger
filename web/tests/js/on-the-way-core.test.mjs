@@ -142,3 +142,18 @@ test('what a browser can know of an upload whose file it does not have', () => {
     assert.equal(core.unfinished({ held: false, mine: false, quiet: 30 }), 'quiet', 'it may go on elsewhere');
     assert.equal(core.unfinished({ held: false, mine: false, quiet: 600 }), 'stopped', 'nothing came for ten minutes');
 });
+
+test('a chosen file goes on with a stopped upload only when its sound is the same, and for the same place', () => {
+    const upload = { sha: 'AB12', project: 'P1', language: 'ur', name: 'REC0001.wav', size: 10 };
+    assert.equal(core.restOf(upload, { sha: 'ab12', project: 'P1', language: 'ur' }), 'goes');
+    // A recorder gives every file the same name, and two can have the same size.
+    assert.equal(core.restOf(upload, { sha: 'cd34', project: 'P1', language: 'ur', name: 'REC0001.wav', size: 10 }), 'other');
+    assert.equal(core.restOf(upload, { sha: 'ab12', project: 'P2', language: 'ur' }), 'same');
+    assert.equal(core.restOf(upload, { sha: 'ab12', project: '', language: 'ur' }), 'same');
+    assert.equal(core.restOf(upload, { sha: 'ab12', project: 'P1', language: 'en' }), 'same');
+    // No project, and Automatic in the server's word (none) and in the page's.
+    assert.equal(core.restOf({ sha: 'ab12', project: '', language: null }, { sha: 'ab12', project: null, language: 'auto' }), 'goes');
+    // Without a hash nothing is proven.
+    assert.equal(core.restOf({ sha: null, project: '', language: null }, { sha: 'ab12' }), 'other');
+    assert.equal(core.restOf({ sha: 'ab12', project: '' }, { sha: null }), 'other');
+});
