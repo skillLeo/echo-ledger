@@ -136,7 +136,7 @@ class CaptionsForStartTest {
         }
         api.start()
         closing += api
-        return ApiClient(api.url("/").toString(), emptyList(), "7|token")
+        return ApiClient(api.url("/").toString(), emptyList(), "7|token", whose = AssistHub.whose)
     }
 
     private fun json(code: Int, body: String) =

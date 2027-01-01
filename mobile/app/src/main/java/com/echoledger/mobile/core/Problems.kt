@@ -34,6 +34,12 @@ object Problems {
     /** The same for a transcript's views. */
     const val VIEWS_PAUSED = "Views are paused for now. Your recording and transcript are safe: try again later."
 
+    /**
+     * The codes of an edited line that nothing was saved of, since 2.0.0-TBD: it says something else by now (`409
+     * line_changed`), or the recording has another version (`409 transcript_replaced`). The page shows what is there now.
+     */
+    val NEWER_TEXT = setOf("line_changed", "transcript_replaced")
+
     /** The sentence for [e]; [fallback] says what did not work ("The link could not be made.") when nothing better is known. */
     fun text(e: Throwable?, fallback: String): String = when (e) {
         null -> fallback
@@ -78,6 +84,20 @@ object Problems {
      * that answered (an error status, not signed in) or an answer that couldn't be read.
      */
     fun isOffline(e: Throwable?): Boolean = e != null && text(e, "") == OFFLINE
+
+    /**
+     * Whether what was asked may have been done all the same, although [e] is all that came back: the server was reached, and
+     * only its answer did not come, or something in front of it gave up waiting (5xx). Its own no (4xx) is one, and where no
+     * connection was made nothing was asked.
+     */
+    fun mayBeDone(e: Throwable?): Boolean = when (e) {
+        is ApiException -> e.status >= 500
+
+        is NotPairedException, is java.net.UnknownHostException, is java.net.ConnectException, is java.net.NoRouteToHostException,
+        is javax.net.ssl.SSLHandshakeException, is javax.net.ssl.SSLPeerUnverifiedException -> false
+
+        else -> e is IOException
+    }
 
     private fun causedByCertificate(e: Throwable): Boolean =
         generateSequence(e.cause) { it.cause }.take(8).any { it is java.security.cert.CertificateException }

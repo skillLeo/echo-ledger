@@ -122,6 +122,17 @@ class WhatNowTest : AppTest() {
     }
 
     @Test
+    fun `a call whose person signs out while the server answers is nobody's`() {
+        server.on("GET", page) {
+            runBlocking { app.graph.settings.clearPairing() }
+            FakeServer.json(200, AfterSample.json("ready"))
+        }
+        run()
+        assertEquals(1, asked())
+        assertTrue(notices().isEmpty() && came.isEmpty())
+    }
+
+    @Test
     fun `while something is recorded nothing is asked, read or shown`() {
         serve("ready")
         RecordingService.live.value = LiveRecording(active = true)

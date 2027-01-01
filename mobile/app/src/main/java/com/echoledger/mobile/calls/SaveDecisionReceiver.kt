@@ -168,6 +168,7 @@ object Decisions {
             // Nothing is uploaded; a server session that captions opened is deleted, so no transcript is ever made.
             graph.recordings.get(recordingId)?.serverSessionId?.let { DiscardWorker.enqueue(context, recordingId, it) }
             graph.recordings.delete(recordingId)
+            CallShotsStore.forget(context, recordingId, null)
             com.echoledger.mobile.notify.AfterCallNotice.groupMemberDone(context, recordingId, ready = false)
         }
         WidgetStateStore.refresh(context)

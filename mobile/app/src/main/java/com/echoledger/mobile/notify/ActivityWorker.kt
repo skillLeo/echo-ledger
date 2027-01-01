@@ -25,6 +25,8 @@ import java.util.concurrent.TimeUnit
 class ActivityWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result {
         val graph = (applicationContext as EchoLedgerApp).graph
+        // Whose activity this is: what comes after they have signed out is said to nobody.
+        val signIn = graph.settings.current().signIns
         val api = graph.api() ?: return Result.success()
         val asked = RetryAllRuns.owner(graph)
         val answer = runCatching { api.activity(20) }.getOrElse { return Result.success() }
@@ -53,7 +55,8 @@ class ActivityWorker(context: Context, params: WorkerParameters) : CoroutineWork
         val pages = com.echoledger.mobile.madad.after.WhatNow.isOn(graph.settings.current())
         if (texts.size == 1 && shown.size > 1) {
             val kind = summaryKind(shown.map { NotifyCategory.forActivity(it.kind) }) { Notifications.allows(applicationContext, it) }
-            Notifications.activity(applicationContext, "activity-summary", texts[0].first, texts[0].second, null, category = kind)
+            val (title, body) = texts.single()
+            Notifications.activity(applicationContext, "activity-summary", title, body, null, category = kind, signIn = signIn)
         } else {
             shown.zip(texts).forEach { (item, text) ->
                 Notifications.activity(
@@ -65,7 +68,8 @@ class ActivityWorker(context: Context, params: WorkerParameters) : CoroutineWork
                     category = NotifyCategory.forActivity(item.kind),
                     // A storage alert opens Settings › Storage (STO-C).
                     opens = com.echoledger.mobile.MainActivity.OPEN_STORAGE.takeIf { item.kind == STORAGE_ALERT }
-                        ?: item.agreementId?.takeIf { pages }?.let { com.echoledger.mobile.MainActivity.OPEN_PAGE_ANSWER_PREFIX + it }
+                        ?: item.agreementId?.takeIf { pages }?.let { com.echoledger.mobile.MainActivity.OPEN_PAGE_ANSWER_PREFIX + it },
+                    signIn = signIn
                 )
             }
         }

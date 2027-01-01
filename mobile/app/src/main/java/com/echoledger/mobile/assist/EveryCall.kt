@@ -165,6 +165,9 @@ object EveryCall {
             Blocked.entries.forEach { write(TOLD + it.name, null) }
         }
 
+        /** Somebody else is here: what was refused was refused to the last person, and the next one hears of theirs. */
+        fun forget() = started()
+
         companion object {
             private const val PREFS = "assist_every_call"
             private const val SPENT = "spent_month"

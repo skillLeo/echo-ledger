@@ -83,6 +83,29 @@ class AssistantHostTest {
         assertNull(host.hub.problem)
     }
 
+    /** The server answers the page of somebody who has left meanwhile: what it read and armed for them waits for nobody. */
+    @Test
+    fun `a prep that is read or armed while its person leaves waits for nobody`() {
+        val now = System.currentTimeMillis()
+        val waits = Prep("p1", status = "armed", armedUntil = Instant.ofEpochMilli(now + 600_000L).toString())
+        val over = Prep("p2", status = "armed", armedUntil = Instant.ofEpochMilli(now - 60_000L).toString())
+        val theirs = FakeGetReady().apply {
+            listOf(waits, over).forEach { preps[it.id] = it }
+            upcoming += waits
+            armedUntil = now + 600_000L
+        }
+        val leaves = object : GetReady by theirs {
+            override suspend fun preps(status: String?) = theirs.preps(status).also { AssistHub.personLeft() }
+            override suspend fun arm(id: String) = theirs.arm(id).also { AssistHub.personLeft() }
+        }
+        val host = AssistantHost(ApplicationProvider.getApplicationContext(), scope, {}, leaves)
+        for (ask in listOf({ host.refresh() }, { host.start(over) }, { host.delete(over) })) {
+            ask()
+            assertEquals("${theirs.calls}", emptyList<AssistHub.Armed>(), AssistHub.armed.value)
+        }
+        assertTrue("${theirs.calls}", theirs.calls.containsAll(listOf("arm p2", "delete p2")))
+    }
+
     @Test
     fun `a Delete the server refuses keeps the row and says why`() {
         val prep = Prep("p1", status = "draft", goals = "Ship it")

@@ -117,9 +117,9 @@ object ScreenUpload {
 
     /**
      * Sends [shots] to the recording [sessionId] at their places in it, as pictures added by hand; each one sent is
-     * remembered so it is not offered again. A plan without screen moments stops at the first.
+     * remembered so it is not offered again ([onSent]). A plan without screen moments stops at the first.
      */
-    suspend fun add(context: Context, api: ApiClient, sessionId: String, shots: List<CallShot>): Result {
+    suspend fun add(context: Context, api: ApiClient, sessionId: String, shots: List<CallShot>, onSent: (CallShot) -> Unit = {}): Result {
         val added = mutableListOf<ScreenDto>()
         var failed = 0
         var gone = 0
@@ -150,6 +150,7 @@ object ScreenUpload {
                 val at = shot.offsetMs.coerceAtLeast(0)
                 added += api.uploadScreen(sessionId, ready.name, ready.mime, ready.bytes, at, ready.width, ready.height, ready.sha256)
                 CallShotsStore.markAdded(context, sessionId, listOf(shot.uri.toString()))
+                onSent(shot)
             } catch (e: ApiException) {
                 if (e.status == 403) return Result(added, failed + 1, notInPlan = true, gone = gone)
                 failed++

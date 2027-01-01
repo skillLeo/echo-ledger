@@ -171,6 +171,27 @@ class RecordingPage internal constructor(
         if (showAs != ShowAs.ORIGINAL) chooseView(showAs)
     }
 
+    /** What the recording shows by [now], sent by the server in the place of an edit: newer words, or another version. */
+    fun takeNewer(now: TranscriptDto) {
+        if (now.id == transcript?.id) {
+            if (now.segments != transcript?.segments) takeChanged(now)
+            return
+        }
+        version = TranscriptVersion.CURRENT
+        takeRead(now)
+    }
+
+    /** What came of an edited line, perhaps long after its sheet was closed. A version that is only looked at by now stays. */
+    fun takeLine(came: MainViewModel.LineCame) {
+        val now = came.now ?: return
+        when (transcript?.id) {
+            // Still being read: that may be the text from before.
+            null -> retry()
+
+            now.id, came.line.line.transcriptId -> takeNewer(now)
+        }
+    }
+
     /**
      * The transcript as the server has it now. Another one (Current and Previous, the better one after Improve) starts in
      * its own words, as on the computer, and then opens in its default view.
@@ -232,6 +253,7 @@ fun rememberRecordingPage(vm: MainViewModel, item: LibraryItem, startAtMs: Long?
         p.fileBytes = detail?.recordings?.let { files -> (files.firstOrNull { it.role == "primary" } ?: files.firstOrNull())?.sizeBytes }
             ?.takeIf { it > 0 }
     }
+    LaunchedEffect(item.id) { vm.lineCame.collect { if (it.line.recording == item.id) p.takeLine(it) } }
     // The recording's screens (meeting assets): read when the Library says it has any, or doesn't say.
     LaunchedEffect(item.id) { if (item.screenCount != 0) p.screens = vm.screens(item.id).sortedBy { it.atMs } }
     // Opened from a search match: play from that moment once the recording is ready.

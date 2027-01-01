@@ -31,6 +31,12 @@ data class Owner(val server: String, val email: String? = null) {
         fun of(server: String, email: String?): Owner =
             Owner(server.trim().trimEnd('/'), email?.trim()?.lowercase()?.takeIf { it.isNotEmpty() })
 
+        /**
+         * Whether [now] is surely the person of [before]: both accounts were read, and they are one (the desktop's rule,
+         * `same_person`). For what only that person may read on this phone.
+         */
+        fun samePerson(before: Owner?, now: Owner?): Boolean = before?.email != null && now?.email != null && before.mayUploadAs(now)
+
         /** Whether a waiting recording (its [owner], null = the current account's) may upload while [current] is signed in. */
         fun mayUpload(owner: Owner?, current: Owner?): Boolean = owner == null || (current != null && owner.mayUploadAs(current))
 

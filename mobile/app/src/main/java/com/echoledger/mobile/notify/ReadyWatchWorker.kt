@@ -30,6 +30,7 @@ class ReadyWatchWorker(context: Context, params: WorkerParameters) : CoroutineWo
         val round = inputData.getInt(KEY_ROUND, 0)
         // A call sent from its after-call notification (v2.1): "Transcript ready" takes that notification's place.
         val notice = inputData.getString(KEY_NOTICE)
+        val signIn = graph.settings.current().signIns
         runCatching { graph.library.refresh() }
         // One of back-to-back calls sent with Transcribe all: their one notification follows them ([AfterCallNotice]).
         val grouped = notice != null && AfterCallNotice.inGroup(applicationContext, notice)
@@ -75,7 +76,8 @@ class ReadyWatchWorker(context: Context, params: WorkerParameters) : CoroutineWo
                 silent = notice != null,
                 category = NotifyCategory.TRANSCRIPTION,
                 // Asked for on this recording ("Notify me when ready"): it comes through whatever the switch says.
-                asked = true
+                asked = true,
+                signIn = signIn
             )
             markNotified(applicationContext, id)
         }

@@ -46,7 +46,8 @@ enum class AccountRoute { Hub, Profile, Email, Password, TwoStep, Methods, Sessi
 /**
  * Sign-in & security (contract 2.0.0-l): who is signed in with their picture, then Profile, Email, Password, Two-step
  * sign-in, Google and passkeys, and Browsers and devices; [onYourData] (export, sign out everywhere, delete) where the
- * page that has them is elsewhere. A 401 calls [onSignedOut], which goes back to sign-in.
+ * page that has them is elsewhere. A 401 calls the [onSignedOut] that was given as the page asked (an effect keeps what it
+ * started with): it goes back to sign-in, for the sign-in the question went out with.
  */
 @Composable
 fun AccountSecurityPage(
@@ -248,6 +249,7 @@ fun SignInRows(account: AccountDto, security: AccountSecurityDto?, onOpen: (Acco
  * Two-step sign-in, and Google and passkeys open as pages under it, Back returning to the row that opened them with the
  * page as it was (nothing read again unless the page changed something). Signed out, only [plan] shows. [highlight] is
  * a setting a search opened (lit and kept in view), [target] a section ("profile", "plan", "account", "devices").
+ * [onSignedOut] as in [AccountSecurityPage].
  */
 @Composable
 fun AccountAndPlanPage(

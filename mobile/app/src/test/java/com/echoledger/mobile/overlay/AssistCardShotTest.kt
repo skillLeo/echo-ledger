@@ -1,6 +1,7 @@
 package com.echoledger.mobile.overlay
 
 import android.os.Looper
+import com.echoledger.mobile.assist.AssistHub
 import com.echoledger.mobile.testsupport.AppTest
 import com.echoledger.mobile.testsupport.pumpUntil
 import com.echoledger.mobile.ui.v2.assist.AssistAdapter
@@ -98,6 +99,35 @@ class AssistCardShotTest : AppTest() {
         assertEquals("Live Assist ended shows its moment", session, AssistCardWindow.showing)
         idle(AssistCardWindow.ENDED_VISIBLE_MS)
         assertEquals("its answers stay", session, AssistCardWindow.showing)
+    }
+
+    /** Showing, away for a picture, in its last moment, or kept for its answers: whoever signs in next sees none of it. */
+    @Test
+    fun `when its person leaves, nothing of the card stays or comes back`() {
+        val moments = mapOf<String, (Session) -> Unit>(
+            "while the call is helped" to {},
+            "away for a picture" to { AssistCardWindow.hideForShot() },
+            "as its end shows" to {
+                sessions.value = null
+                idle(1_000)
+            },
+            "kept for its answers" to {
+                sessions.value = null
+                idle(AssistCardWindow.ENDED_VISIBLE_MS + 100)
+            }
+        )
+        for ((moment, until) in moments) {
+            val session = running(answered = true)
+            until(session)
+
+            AssistHub.personLeft()
+            AssistCardWindow.personLeft()
+            sessions.value = null
+            assertNull(moment, AssistCardWindow.showing)
+            idle(AssistCardWindow.ENDED_VISIBLE_MS + 100)
+            AssistCardWindow.backFromShot(app, session)
+            assertNull(moment, AssistCardWindow.showing)
+        }
     }
 
     @Test
