@@ -1,6 +1,6 @@
 // Plans and paid features (v1.7): the neutral tag, Settings › Plan & usage for each plan and each request stage, and
 // Transcription key.
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { act, fireEvent, render, renderHook, screen, waitFor, within } from "@testing-library/react";
 import { LockedFeatureCard, PlanBadge, PlanUsagePage, RequestCard, TranscriptionKeyPage, limitText, planHighlights, requestShown, usageText } from "./Upgrade";
 import { AccountHeader, planLine, stateRow } from "./ProfileCard";
@@ -175,6 +175,9 @@ describe("Plan & usage", () => {
   });
 
   it("turns a meter amber from 80 % with a line to upgrade, and red with what stops at 100 %", () => {
+    // A day before the minutes come back: another year's day is said with it.
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date(2026, 10, 18, 12) });
+    onTestFinished(() => void vi.useRealTimers());
     const e = sampleEntitlements("pro");
     e.limits.monthly_minutes = { limit: 600, used: 552, resets_at: "2026-12-01" };
     e.limits.storage_bytes = { limit: 1024 ** 3, used: 1024 ** 3 };
