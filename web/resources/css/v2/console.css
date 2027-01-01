@@ -4732,6 +4732,18 @@ html[lang='ur'] .v2-library .v2-row-length {
         display: inline;
     }
 
+    /* Nothing that is said here ends in "…": a sentence goes on in the next line, and a time that has no room beside its
+       word stands under it. */
+    .v2-way-says {
+        text-wrap: balance;
+        white-space: normal;
+    }
+
+    .v2-way-line.is-under:not(:has(> .v2-way-end > .v2-way-act:not([hidden]))) {
+        flex-wrap: wrap;
+        row-gap: 0;
+    }
+
     /* The list's rows end here on a phone. */
     .v2-library .v2-way :is(.v2-way-head, .v2-way-choice, .v2-way-row) {
         padding-inline-end: var(--el-space-4);
@@ -4820,6 +4832,21 @@ html[lang='ur'] .v2-library .v2-row-length {
 .v2-status.is-way {
     min-width: 0;
     font-variant-numeric: tabular-nums;
+}
+
+/* Where a recording is, and what went wrong with it, is said whole: where a phone has no room beside the time, the words
+   go on in the next line, their sign stays at the first. */
+.v2-lib-line > .v2-status:is(.is-way, .is-danger) {
+    max-inline-size: 100%;
+    align-items: flex-start;
+    overflow-wrap: anywhere;
+    text-wrap: balance;
+    white-space: normal;
+}
+
+.v2-lib-line > .v2-status.is-danger > .v2-icon {
+    flex: none;
+    block-size: 1lh;
 }
 
 .v2-row-soon {
