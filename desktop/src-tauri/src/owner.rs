@@ -24,6 +24,7 @@ use std::sync::atomic::Ordering;
 
 use serde::{Deserialize, Serialize};
 
+use crate::dictation::rules::History;
 use crate::error::AppResult;
 use crate::net::api::ApiClient;
 use crate::net::models::UsageReport;
@@ -696,6 +697,12 @@ pub fn hand_over(data_dir: &Path, outgoing: Option<&Owner>, incoming: &Owner, re
         if someone_else.is_some() {
             ScreenStore::in_dir(data_dir).welcome_back(incoming, chrono::Utc::now())?;
         }
+        // Last, when nothing can fail any more: what the person before dictated is not this one's to read.
+        if !same_person(outgoing, incoming)
+            && let Err(e) = History::forget(&crate::dictation::history_file(data_dir))
+        {
+            eprintln!("[echoledger] the dictated texts of the person before could not be deleted: {e}");
+        }
         Ok(someone_else.is_some())
     })
 }
@@ -1131,6 +1138,39 @@ mod tests {
 
     fn report(id: &str) -> UsageReport {
         UsageReport { report_id: id.into(), use_case: "live_captions".into(), provider: "assemblyai".into(), streamed_ms: 60_000, channels: 2, ..UsageReport::default() }
+    }
+
+    #[test]
+    fn the_dictated_texts_stay_with_the_person_who_dictated_them() {
+        let server = "https://ledger.example.test";
+        let (a, b, unread) = (Owner::new(server, Some("a@example.test")), Owner::new(server, Some("b@example.test")), Owner::new(server, None));
+        let dictated = |dir: &Path, by: &Owner| {
+            by.save(dir).unwrap();
+            let mut history = History::default();
+            history.push("2026-10-25T10:00:00Z".into(), "a private note");
+            history.save(&crate::dictation::history_file(dir)).unwrap();
+        };
+        let left = |dir: &Path| History::load(&crate::dictation::history_file(dir)).entries.len();
+        for (before, incoming, texts) in [(&a, &a, 1), (&a, &b, 0), (&a, &unread, 0), (&unread, &a, 0)] {
+            let dir = tempfile::tempdir().unwrap();
+            dictated(dir.path(), before);
+            hand_over(dir.path(), Some(before), incoming, incoming.is_known()).unwrap();
+            assert_eq!(left(dir.path()), texts, "{before:?} {incoming:?}");
+        }
+        // A sign-in that can't take over takes nothing away.
+        let dir = tempfile::tempdir().unwrap();
+        dictated(dir.path(), &a);
+        let account = paths::account(dir.path());
+        std::fs::remove_file(&account).unwrap();
+        std::fs::create_dir(&account).unwrap();
+        assert!(hand_over(dir.path(), Some(&a), &b, true).is_err());
+        assert_eq!(left(dir.path()), 1);
+        // One that a crash cut short is finished at the next start, as an account nobody has read.
+        let dir = tempfile::tempdir().unwrap();
+        dictated(dir.path(), &a);
+        begin_sign_in(dir.path(), server, &[]).unwrap();
+        finish_cut_short(dir.path(), Some(server), || Ok(())).unwrap();
+        assert_eq!(left(dir.path()), 0);
     }
 
     #[test]

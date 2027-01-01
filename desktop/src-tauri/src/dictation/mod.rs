@@ -280,6 +280,7 @@ pub fn cancel(app: &AppHandle) {
 pub async fn finish(app: &AppHandle) -> AppResult<String> {
     let state = app.state::<crate::AppState>();
     let seen = state.dictation_cancels.now();
+    let sign_in = state.sign_in_number();
     let mic = state.dictation.lock().unwrap().take();
     if let Some(mic) = mic {
         mic.stop();
@@ -309,7 +310,7 @@ pub async fn finish(app: &AppHandle) -> AppResult<String> {
     if text.is_empty() {
         return Ok(text);
     }
-    remember(app, &text);
+    remember(&state, sign_in, &text);
 
     let copy_only = settings.dictation_output == "clipboard" || !typed_there;
     let typed = if copy_only { false } else { type_text(&text).is_ok() };
@@ -335,9 +336,19 @@ pub async fn finish(app: &AppHandle) -> AppResult<String> {
     Ok(text)
 }
 
-/// Adds a finished dictation to the history on this computer (the newest 50).
-fn remember(app: &AppHandle, text: &str) {
-    let path = app.state::<crate::AppState>().data_dir.join("dictation_history.json");
+/// The history's file. It is its person's alone: another one's sign-in takes it away (`owner::hand_over`).
+pub fn history_file(data_dir: &std::path::Path) -> std::path::PathBuf {
+    data_dir.join("dictation_history.json")
+}
+
+/// Adds a finished dictation to the history on this computer (the newest 50), while the sign-in it ended in is still the
+/// one here. Under the queue lock, as a sign-in changes the account and the list with it: never into another person's.
+fn remember(state: &crate::AppState, sign_in: u64, text: &str) {
+    let _guard = state.queue_lock.lock().unwrap_or_else(|p| p.into_inner());
+    if state.sign_in_number() != sign_in {
+        return;
+    }
+    let path = history_file(&state.data_dir);
     let mut history = rules::History::load(&path);
     history.push(chrono::Utc::now().to_rfc3339(), text);
     let _ = history.save(&path);
@@ -345,21 +356,12 @@ fn remember(app: &AppHandle, text: &str) {
 
 /// The dictation history, newest first.
 pub fn history(app: &AppHandle) -> Vec<rules::HistoryEntry> {
-    rules::History::load(&app.state::<crate::AppState>().data_dir.join("dictation_history.json")).entries
+    rules::History::load(&history_file(&app.state::<crate::AppState>().data_dir)).entries
 }
 
 pub fn clear_history(app: &AppHandle) -> AppResult<()> {
-    rules::History::default().save(&app.state::<crate::AppState>().data_dir.join("dictation_history.json"))?;
+    rules::History::default().save(&history_file(&app.state::<crate::AppState>().data_dir))?;
     Ok(())
-}
-
-/// Another person signed in: what was dictated here before is not theirs to read. A dictation that still runs ends without
-/// a text, so nothing of it comes into the list after this.
-pub fn someone_else(app: &AppHandle) {
-    cancel(app);
-    if let Err(e) = rules::History::forget(&app.state::<crate::AppState>().data_dir.join("dictation_history.json")) {
-        eprintln!("[echoledger] the last person's dictated texts could not be deleted: {e}");
-    }
 }
 
 fn new_enigo() -> Result<Enigo, String> {
