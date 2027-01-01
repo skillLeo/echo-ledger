@@ -18,7 +18,7 @@ import "../../src/views/controls.css";
 import { makeAfterCallState, makeChipItem, makeMicUser, makePlan, makeRecording, makeRecordingState, makeCallDone, makeCallGroup, makeSettings, makeStatus, makeUpgradeRequest, sampleEntitlements } from "../../src/test/fixtures";
 import { HELP_GUIDE, HELP_GUIDES, WHATS_NEW, SCREENS_R1, screenPictureFor, ACCOUNT, PLAIN_ACCOUNT, PLAIN_SECURITY, ACTIVITY, ACTIVITY_GROUPED, CALL_RULES, ACTIVITY_PEOPLE, PERSON_PHOTO, ACTIVITY_GROUPS, UPLOADS_FAILED, ANSWER, CLIENTS, ITEMS, LIBRARY_VIEWS, NOTES_R5, PENDING, REQUESTS, RULES, SHARED, SHARES, SKIPPED, SUBMISSIONS, CUT_SUBMISSION, LONG_SUBMISSION, tableSubmission, TRANSCRIPTS, VIEWS, WORKSPACE } from "./data";
 import { inFolderHere } from "../../src/lib/folders";
-import type { AfterCallState, SmartFolder, UploadItem } from "../../src/lib/ipc";
+import type { AfterCallState, LibraryItem, SmartFolder, UploadItem } from "../../src/lib/ipc";
 import conf from "../../src-tauri/tauri.conf.json";
 import { applyTitlebar, applyWinTitlebar, titlebarMode, watchTitlebar } from "../../src/lib/titlebar";
 import { assistantName } from "../../src/lib/assistantName";
@@ -994,6 +994,29 @@ if (params.get("uploads") === "claim") {
   commands.upload_claim = () => { claimed = true; return 3; };
   commands.upload_claim_keep_waiting = () => null;
   commands.upload_discard = () => null;
+}
+// From the file to the finished recording (DS-11): `&uploads=way`, and `window.wayTo(uploads, recordings)` plays the
+// core's queue and the server's recordings of those files into the window, beside the sample ones, as the core says them
+// (scripts/onTheWay.mjs).
+if (params.get("uploads") === "way") {
+  let queue: UploadItem[] = [];
+  let own: LibraryItem[] = [];
+  const listBefore = commands.library_list;
+  const both = (args: Args) => [...own, ...(listBefore(args) as LibraryItem[]).filter((i) => !own.some((o) => o.id === i.id))];
+  commands.upload_list = () => queue;
+  commands.library_list = both;
+  commands.library_refresh = both;
+  const statusBefore = commands.app_status;
+  commands.app_status = (args) => ({ ...(statusBefore(args) as object), pendingUploads: queue.filter((u) => ["queued", "uploading", "verifying"].includes(u.state)).length,
+    failedUploads: queue.filter((u) => u.state === "failed").length });
+  (window as unknown as { wayTo: (uploads: UploadItem[], recordings: LibraryItem[]) => Promise<void> }).wayTo = async (uploads, recordings) => {
+    queue = uploads;
+    own = recordings;
+    const { emit } = await import("@tauri-apps/api/event");
+    await emit("app:status", commands.app_status({}));
+    await emit("library:updated", null);
+    await emit("uploads:changed", queue);
+  };
 }
 if (params.get("audiotrash") === "1") {
   const binned = (list: unknown) => (list as { id: string }[]).map((i) => (i.id === opened ? { ...i, audio_deleted_at: new Date(Date.now() - 86_400_000).toISOString() } : i));
