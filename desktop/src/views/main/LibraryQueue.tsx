@@ -281,10 +281,15 @@ export function useLibraryQueue(notify: Notify, lang?: Lang) {
     }
   };
 
-  /** Every way out of the queue by the person's hand: what goes so is nowhere said to be uploaded. */
-  const takeOut = (id: string) => {
-    dropUpload(id);
-    return api.uploadDiscard(id);
+  /** Every way out of the queue by the person's hand: what goes so is nowhere said to be uploaded, unless the core refuses. */
+  const takeOut = async (id: string) => {
+    const back = dropUpload(id);
+    try {
+      await api.uploadDiscard(id);
+    } catch (e) {
+      back();
+      throw e;
+    }
   };
 
   const discardUpload = async (item: UploadItem) => {

@@ -14,7 +14,7 @@ import { formatDuration, formatWhen, sourceAppLabel, whenParts } from "../../lib
 import { claimTitle, heldLine, pendingTitle, queueSource, waitingLine, waitingSummary } from "../../lib/pending";
 import { stoppedLine } from "../../lib/progress";
 import { importingDone, importReady, useImporting } from "../../lib/importing";
-import { landed, takenOut } from "../../lib/uploadsNow";
+import { landed, useTakenOut } from "../../lib/uploadsNow";
 import type { LibraryQueueState } from "../../views/main/LibraryQueue";
 import { Banner, Button, Card, Dialog, Icons, List, ListRow, TextField } from "../components";
 import { Menu, type MenuItem } from "../components/Menu";
@@ -226,12 +226,13 @@ export function useNotUploaded(q: LibraryQueueState, items: readonly LibraryItem
   const waits = idsOf([...q.failed, ...q.importing, ...q.verifying.filter((u) => u.imported)]);
   const checked = idsOf(q.verifying.filter((u) => !u.imported));
   const through = idsOf(landing);
+  const takenOut = useTakenOut();
   const where = useMemo(() => {
     const [waiting, known, done] = [waits, checked, through].map((ids) => new Set(ids.split(" ")));
     const queued = new Set<string>();
     const listed = new Set<string>();
     for (const i of items ?? []) {
-      const out = takenOut(i.id);
+      const out = takenOut.has(i.id);
       if (i.deleted || !(out || waiting.has(i.id) || known.has(i.id) || done.has(i.id))) continue;
       const state = rowState(i)?.key;
       // One that is through has failed only where its transcript has: its own row says that.
@@ -239,7 +240,7 @@ export function useNotUploaded(q: LibraryQueueState, items: readonly LibraryItem
       (there ? listed : queued).add(i.id);
     }
     return { queued, listed };
-  }, [waits, checked, through, items]);
+  }, [waits, checked, through, takenOut, items]);
   const ask = useRef(onThrough);
   ask.current = onThrough;
   useEffect(() => {

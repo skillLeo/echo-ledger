@@ -6,7 +6,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import type { LibraryItem, UploadItem } from "../../lib/ipc";
-import { callsOf, emitEvent, flushAsync, resetTauriMock, respond } from "../../test/tauri";
+import { callsOf, emitEvent, fail, flushAsync, resetTauriMock, respond } from "../../test/tauri";
 import { makeItem, makeTranscript, makeUploadItem } from "../../test/fixtures";
 import { answerConfirmForTests } from "../../lib/confirm";
 import { kindOfUpload, rememberFiles, resetFilms } from "../../lib/films";
@@ -364,6 +364,37 @@ describe("from the queue to its place in the list", () => {
     await queue([{ ...going, id: "u9", sessionId: "s9", title: "Price list" }, ...others]);
     await queue(others);
     expect(screen.queryByText("Price list")).toBeNull();
+  });
+
+  const LATE = "This upload is no longer in the queue.";
+  const failedThen = async () => {
+    await library([recording("s1", "Interview", { status: "processing", transcript: words() }), OLD]);
+    expect(rowOf("Interview")).toHaveTextContent("Transcribing…");
+    await library([recording("s1", "Interview", { status: "failed", transcript: words({ final_status: "failed", final_error_code: "provider_timeout" }) }), OLD]);
+    expect(rowOf("Interview")).toHaveTextContent("Failed · Try again");
+  };
+
+  it("a Cancel that came too late changes nothing: the file is through, and its recording is never missing, whatever becomes of it", async () => {
+    await show([{ ...going, progress: 100 }, ...others], [recording("s1", "Interview"), OLD]);
+    fail("upload_discard", LATE);
+    fireEvent.click(within(rowOf("Interview")).getByRole("button", { name: "Cancel" }));
+    await act(flushAsync);
+    expect(screen.getByText(LATE)).toBeInTheDocument();
+    await queue(others);
+    expect(rowOf("Interview")).toHaveTextContent(/^InterviewUploaded$/);
+    await failedThen();
+  });
+
+  it("the same when the queue is without it before the core has refused", async () => {
+    await show([{ ...going, progress: 100 }, ...others], [recording("s1", "Interview"), OLD]);
+    let refuse: (why: string) => void = () => undefined;
+    respond("upload_discard", new Promise((_, no) => (refuse = no)));
+    fireEvent.click(within(rowOf("Interview")).getByRole("button", { name: "Cancel" }));
+    await queue(others);
+    await act(async () => refuse(LATE));
+    await act(flushAsync);
+    expect(rowOf("Interview")).toHaveTextContent(/^InterviewUploaded$/);
+    await failedThen();
   });
 
   it.each([

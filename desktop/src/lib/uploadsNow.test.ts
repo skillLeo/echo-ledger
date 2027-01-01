@@ -5,7 +5,7 @@ import { act, renderHook } from "@testing-library/react";
 import type { UploadItem } from "./ipc";
 import { makeUploadItem } from "../test/fixtures";
 import {
-  dropUpload, landed, LANDING_MS, nextPace, noteUploads, resetUploadsNow, sameButPercent, secondsLeft, useLanding, useSending, useSessionUpload, useUploadNow, watchUploads, type Pace,
+  dropUpload, landed, LANDING_MS, nextPace, noteUploads, resetUploadsNow, sameButPercent, secondsLeft, useLanding, useSending, useSessionUpload, useTakenOut, useUploadNow, watchUploads, type Pace,
 } from "./uploadsNow";
 
 vi.mock("@tauri-apps/api/core", async () => (await import("../test/tauri")).coreModule);
@@ -253,6 +253,33 @@ describe("a file that is through", () => {
     expect(result.current).toEqual(["a"]);
     act(() => unwatch());
     expect(result.current).toEqual([]);
+  });
+
+  it("is one the person wanted out too late, whichever came first, the queue without it or the core's refusal", () => {
+    const { result } = through();
+    const out = renderHook(() => [...useTakenOut()]);
+    let back: (() => void)[] = [];
+    act(() => noteUploads([file("a", "uploading", 99), file("b", "verifying", 100)]));
+    act(() => void (back = [dropUpload("a"), dropUpload("b")]));
+    expect(out.result.current).toEqual(["s-a", "s-b"]);
+    act(() => noteUploads([file("a", "uploading", 100), file("b", "verifying", 100)]));
+    act(back[0]);
+    act(() => noteUploads([]));
+    expect(result.current).toEqual(["a"]);
+    act(back[1]);
+    expect(result.current).toEqual(["a", "b"]);
+    expect(out.result.current).toEqual([]);
+  });
+
+  it("isn't one that is out already: a second Cancel, refused since there is nothing more to take out, changes nothing", () => {
+    const { result } = through();
+    const out = renderHook(() => [...useTakenOut()]);
+    act(() => noteUploads([file("a", "verifying", 100)]));
+    act(() => void dropUpload("a"));
+    act(() => noteUploads([]));
+    act(() => dropUpload("a")());
+    expect(result.current).toEqual([]);
+    expect(out.result.current).toEqual(["s-a"]);
   });
 
   it("is not one that stopped on the way, one the server never had, one recorded here, or one the person took out", () => {

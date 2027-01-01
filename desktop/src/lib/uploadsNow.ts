@@ -96,23 +96,42 @@ const land = (next: readonly UploadItem[]) => {
   if (next.length !== landing.length) landing = next;
 };
 /**
- * Taken out by the person (Cancel, Discard, Delete): they end there, and land nowhere. The server forgets their recordings
- * a moment later (`takenOut`, by their ids there), and until then no list shows one as waiting to upload.
+ * Taken out by the person (Cancel, Discard, Delete), by their ids in the queue: they end there, and land nowhere. Null
+ * while one still stands in the queue, then what it was when it left.
  */
-const dropped = new Set<string>();
-const gone = new Set<string>();
-export function dropUpload(id: string) {
-  dropped.add(id);
+const dropped = new Map<string, Held | null>();
+/** Their recordings, by their ids on the server, which forgets them a moment later: until then no list shows one as waiting to upload. */
+let gone: ReadonlySet<string> = new Set();
+/**
+ * The person takes one out. What this gives back takes the mark off again, for when the core refuses: one that came too
+ * late has its recording at the server, and no list may be without it.
+ */
+export function dropUpload(id: string): () => void {
+  if (dropped.has(id)) return () => undefined;
   const session = held.get(id)?.item.sessionId;
-  if (session) gone.add(session);
+  dropped.set(id, null);
+  if (session) gone = new Set([...gone, session]);
+  tell();
+  return () => {
+    const left = dropped.get(id);
+    dropped.delete(id);
+    if (session) gone = new Set([...gone].filter((s) => s !== session));
+    if (left && wentThrough(left)) arrive([left.item]);
+    tell();
+  };
 }
-export const takenOut = (session: string): boolean => gone.has(session);
 /** The list of recordings has these now. */
 export function landed(ids: ReadonlySet<string>) {
   const left = landing.filter((u) => !ids.has(u.id));
   if (left.length === landing.length) return;
   land(left);
   tell();
+}
+
+/** These are through: they land. */
+function arrive(through: readonly UploadItem[]) {
+  land([...landing, ...through]);
+  window.setTimeout(() => landed(new Set(through.map((u) => u.id))), LANDING_MS);
 }
 
 /** Only this leaves the queue because the server has it: all of it was sent, nothing stopped it since, and it is this account's. */
@@ -141,13 +160,11 @@ export function noteUploads(items: readonly UploadItem[], at: number = Date.now(
   for (const [id, was] of held) {
     if (next.has(id)) continue;
     changed = true;
-    if (!dropped.delete(id) && wentThrough(was)) through.push(was.item);
+    if (dropped.has(id)) dropped.set(id, was);
+    else if (wentThrough(was)) through.push(was.item);
   }
   held = next;
-  if (through.length) {
-    land([...landing, ...through]);
-    window.setTimeout(() => landed(new Set(through.map((u) => u.id))), LANDING_MS);
-  }
+  if (through.length) arrive(through);
   if (!changed) return;
   keepFilms(items);
   keepImporting(items);
@@ -264,13 +281,19 @@ export function useLanding(): readonly UploadItem[] {
   return useSyncExternalStore(subscribe, read, read);
 }
 
+/** The recordings of the uploads the person took out, which the server is about to forget. */
+export function useTakenOut(): ReadonlySet<string> {
+  const read = () => gone;
+  return useSyncExternalStore(subscribe, read, read);
+}
+
 /** For tests: nothing is on its way. */
 export function resetUploadsNow() {
   window.clearTimeout(quiet);
   held = new Map();
   landing = [];
   dropped.clear();
-  gone.clear();
+  gone = new Set();
   openPage = null;
   tell();
 }
