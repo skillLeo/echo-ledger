@@ -44,7 +44,9 @@ use App\Services\ClientAi\ClaudeClientAi;
 use App\Services\ClientAi\ClientWorkspace;
 use App\Services\CredentialVault;
 use App\Services\Documents\PdfTool;
+use App\Services\Madad\Agreed\Draft\ClaudeOtherWords;
 use App\Services\Madad\Agreed\Draft\ClaudePageWriter;
+use App\Services\Madad\Agreed\Draft\ClaudeSecondReader;
 use App\Services\Madad\Agreed\Draft\PageQuestion;
 use App\Services\Madad\AiSteps;
 use App\Services\Madad\Facts\Line;
@@ -258,6 +260,21 @@ it('gives every question as long as it had, and no longer', function (string $pl
     'the report of a live call' => [ClaudeAssistReportAi::class, 300.0], 'a question about a live call' => [ClaudeAssistAskAi::class, 60.0], 'Get ready' => [ClaudeAssistPrepAi::class, 150.0],
     'a title' => [ClaudeTitleWriter::class, 60.0], 'a screen' => [ClaudeScreenDescriber::class, 120.0], 'the views' => [ClaudeTranscriptConverter::class, 300.0],
     'notes, brief, files and fixes' => [ClaudeClientAi::class, 300.0], 'the pages of a paper' => [PageWords::class, 120.0],
+]);
+
+it('starts in Admin with no less time for a question than its own class gives it, and keeps the number of an admin', function (string $step, int $starts, array $asks) {
+    expect(app(AiSteps::class)->usual($step)['timeout_ms'])->toBe($starts);
+    foreach ($asks as $class) {
+        $of = new ReflectionClass($class);
+        $own = $of->hasConstant('SECONDS') ? $of->getConstant('SECONDS') : $of->getDefaultProperties()['seconds'];
+        expect($starts / 1000)->toBeGreaterThanOrEqual($own, $class);
+    }
+
+    app(AiSteps::class)->set($step, true, 20_000, 3, 30, 1);
+    expect(app(AiSteps::class)->row($step)['timeout_ms'])->toBe(20_000);
+})->with([
+    'before a call' => ['before_call', 60_000, [NameWriter::class, SentenceWriter::class]],
+    'after a call' => ['after_call', 290_000, [ClaudeFactModel::class, ClaudePageWriter::class, ClaudeSecondReader::class, ClaudeOtherWords::class, ClaudeVoiceModel::class]],
 ]);
 
 it('takes no more than what is left for an answer, and at least a second', function () {
