@@ -148,7 +148,8 @@ final class ClientWorkspaceController extends Controller
     /** DELETE /api/clients/{id}/memory/{item} */
     public function destroyMemory(Request $request, string $id, string $item): Response
     {
-        $this->memoryItem($request, $id, $item)->delete();
+        // The notes of its call may take the same rows at this moment: whoever the database stops for the other begins again.
+        DB::transaction(fn () => $this->memoryItem($request, $id, $item)->delete(), attempts: 3);
 
         return response()->noContent();
     }

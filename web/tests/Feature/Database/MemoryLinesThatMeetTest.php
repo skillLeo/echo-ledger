@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use App\Filament\Resources\Clients\Pages\ViewClient;
 use App\Models\CallNote;
 use App\Models\CaptureSession;
 use App\Models\Client;
@@ -10,11 +11,14 @@ use App\Services\ChunkedUploadService;
 use App\Services\ClientAi\ClientWorkspace;
 use App\Services\CredentialVault;
 use App\Services\Projects\ProjectTree;
+use Filament\Facades\Filament;
+use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Testing\TestResponse;
+use Livewire\Livewire;
 use Tests\Feature\Api\Support\InteractsWithDeviceApi;
 use Tests\Feature\Security\Support\SecurityFixtures as Fx;
 
@@ -46,6 +50,7 @@ beforeEach(function () {
     $this->line = ClientMemoryItem::query()->withoutGlobalScopes()->where('kind', 'decision')->sole()->id; // "Launch on November 15"
     $token = Fx::token($this->device); // made here, for a request that comes in the middle of our transaction
     $this->changes = fn (): TestResponse => $this->asToken($token)->patchJson("/api/clients/{$this->project->id}/memory/{$this->line}", ['text' => 'Launch on December 1']);
+    $this->removes = fn (): TestResponse => $this->asToken($token)->deleteJson("/api/clients/{$this->project->id}/memory/{$this->line}");
     $this->adds = fn (string $text): TestResponse => $this->asToken($token)->postJson("/api/clients/{$this->project->id}/memory", ['kind' => 'decision', 'text' => $text]);
     // A second run of the same notes: it has its answer, and only its last step is left.
     $this->second = fn () => (new ReflectionMethod(ClientWorkspace::class, 'remember'))->invoke(app(ClientWorkspace::class),
@@ -130,6 +135,26 @@ it('lets nobody else wait: not a person who adds a line, nor a recording that st
     expect($happened())->toBe(1)->and($waits)->toBe(['a line' => locksRows() && DB::connection()->getConfig('isolation_level') === 'REPEATABLE READ', 'a start' => false])
         ->and(array_values(($this->memory)()))->toEqualCanonicalizing(['Added: Dark mode', 'Launch on November 15', 'By hand', 'Hosting plan (verify)']);
 });
+
+it('takes a line away all the same when the database stops that for the notes of its call', function (Closure $remove) {
+    $stops = 1;
+    DB::listen(function (QueryExecuted $event) use (&$stops): void {
+        if ($stops > 0 && str_starts_with(plainSql($event->sql), 'delete from client_memory_items')) {
+            $stops--;
+            throw new PDOException('SQLSTATE[40001]: Serialization failure: 1213 Deadlock found when trying to get lock; try restarting transaction');
+        }
+    });
+
+    $remove->call($this);
+
+    expect($stops)->toBe(0)->and(array_values(($this->memory)()))->toBe(['Added: Dark mode', 'Hosting plan (verify)']);
+})->with([
+    'in an app' => [fn () => ($this->removes)()->assertNoContent()],
+    'on the page' => [function (): void {
+        Filament::setCurrentPanel('app');
+        Livewire::actingAs($this->owner->fresh(), 'web')->test(ViewClient::class, ['record' => $this->project->id])->call('removeMemory', $this->line)->assertOk();
+    }],
+])->skip(fn () => ! locksRows(), 'Only outside the transaction that a test on SQLite runs in does one begin again.');
 
 it('puts each point there once when a second run of the same notes is done before the first one has looked', function () {
     $happened = meanwhile(BEFORE_THE_LINES, $this->second);
