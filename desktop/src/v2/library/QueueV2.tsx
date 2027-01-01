@@ -383,7 +383,7 @@ export function QueueV2({ queue: q, reviewRequest, openWaiting = false, parts = 
       onCancel={(keys) => cancel(f.item, keys)} onRetry={() => void q.retry(f.item)} />
   )));
   /** Try again, where it can help. */
-  const again = (item: UploadItem) => stoppedLine(item.lastError).again && <WayAct main disabled={busy === item.id} onClick={() => void q.retry(item)}>{t("Try again")}</WayAct>;
+  const again = (item: UploadItem) => stoppedLine(item).again && <WayAct main disabled={busy === item.id} onClick={() => void q.retry(item)}>{t("Try again")}</WayAct>;
   const unfold = many && (unfolded || inSight.length < files.length) && (
     <WayAct expanded={unfolded} controls={filesId} onClick={() => setUnfolded((v) => !v)}>{unfolded ? t("Show less") : t("Show all")}</WayAct>
   );
@@ -480,7 +480,7 @@ export function QueueV2({ queue: q, reviewRequest, openWaiting = false, parts = 
       {needs && failed.length > 0 && (
         <Section title={t("Uploads that need you")} heading={tc("Uploads that need you · :count", failed.length)}>
           {failed.map((item) => (
-            <WayRow key={item.id} item={item} compact={compact} stopped line={stoppedLine(item.lastError).text} acts={<>
+            <WayRow key={item.id} item={item} compact={compact} stopped line={stoppedLine(item).text} acts={<>
               <WayAct disabled={busy === item.id} onClick={() => void q.discardUpload(item)}>{t("Discard")}</WayAct>
               {again(item)}
             </>} />
@@ -525,7 +525,7 @@ export function QueueV2({ queue: q, reviewRequest, openWaiting = false, parts = 
         <Section title={t("Not uploaded")} count={failed.length + (stopped ? files.length : 0)} id={stopped ? filesId : undefined} end={stopped && unfold}>
           {stopped && fileRows}
           {failed.map((item) => (
-            <WayRow key={item.id} item={item} compact={compact} stopped line={stoppedLine(item.lastError).text} acts={<>
+            <WayRow key={item.id} item={item} compact={compact} stopped line={stoppedLine(item).text} acts={<>
               {opens(item) && <WayAct onClick={opens(item)!}>{t("Open")}</WayAct>}
               {again(item)}
             </>} />

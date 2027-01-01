@@ -239,6 +239,22 @@ describe("a file that stopped", () => {
   });
 });
 
+describe("a call that stopped", () => {
+  it("for want of one of its files is never said to be gone, since its sound may well be here; Try again is there, in the list and on its page", async () => {
+    const call = makeUploadItem("c1", { title: "Board call", state: "failed", sessionId: "s1", lastError: "I/O error: No such file or directory (os error 2)" });
+    await show([call], [recording("s1", "Board call", { source_app: "zoom" }), OLD]);
+    expect(rowOf("Board call")).not.toHaveTextContent(/on this computer/);
+    fireEvent.click(within(rowOf("Board call")).getByRole("button", { name: "Try again" }));
+    await act(flushAsync);
+    expect(callsOf("upload_retry")).toEqual([{ id: "c1" }]);
+    await queue([call]);
+    fireEvent.click(within(rowOf("Board call")).getByRole("button", { name: "Open" }));
+    await act(flushAsync);
+    expect(document.body).not.toHaveTextContent(/on this computer/);
+    expect(screen.getByRole("button", { name: "Try again" })).toBeInTheDocument();
+  });
+});
+
 describe("the first file of a new library", () => {
   it("stands alone: no page says beside it that there is nothing; without it the page does", async () => {
     await show([file("u1", "Interview", { state: "uploading", progress: 33 })], []);

@@ -148,13 +148,15 @@ const serversOwn = (said: string, lang?: Lang) => (lineDir(said, lang) === "ltr"
 
 /**
  * Why an upload stopped, in a customer's words: what happened, and that it is still on this computer. The core keeps the
- * sound until the server has all of it; only where its file is gone from here is that not true, and then trying again
- * can't help (`again`).
+ * sound until the server has all of it. Only where a file can't be found here is that not true: an imported one is one
+ * file, so it is gone and trying again can't help (`again`); a call goes up in up to three, and the core doesn't say
+ * which of them is missing, so nothing is said of its sound.
  */
-export function stoppedLine(why: string | null | undefined, lang?: Lang): { text: string; again: boolean } {
+export function stoppedLine(upload: { lastError?: string | null; imported?: boolean }, lang?: Lang): { text: string; again: boolean } {
   const { t } = wordsIn(lang);
+  const why = upload.lastError;
   const fault = uploadFault(why);
-  if (fault === "gone") return { text: t("This recording isn't on this computer any more"), again: false };
+  if (fault === "gone") return upload.imported ? { text: t("This recording isn't on this computer any more"), again: false } : { text: t("Upload stopped"), again: true };
   const what = fault === "incomplete" ? t("It didn't arrive complete.")
     : fault === "deleted" ? t("This recording was deleted on the server, so its upload was stopped.")
       : fault === "too large" ? t("This file is too large for the server.")

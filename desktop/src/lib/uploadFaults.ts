@@ -10,7 +10,7 @@ const INCOMPLETE: readonly string[] = [
 ];
 /** DELETED_THERE: its recording was deleted at the server before all of its sound was there. */
 const DELETED: readonly string[] = ["This recording was deleted. Press Try again to upload it."];
-/** The system's own words follow it, in the system's language: the file can't be found here. */
+/** The system's own words follow it, in the system's language: a file of it can't be found here (a call has up to three). */
 const GONE = /^I\/O error\b/;
 
 /** An answer without a word for people (a proxy's page): its number says what it was. */

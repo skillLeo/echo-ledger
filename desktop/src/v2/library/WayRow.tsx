@@ -107,7 +107,7 @@ export function FileRow({ item, land = false, many = false, compact, busy, onOpe
   const now = useUploadNow(item.id);
   const percent = land ? 100 : now ? now.percent : item.progress;
   const why = item.lastError;
-  const stopped = item.state === "failed" ? stoppedLine(why) : null;
+  const stopped = item.state === "failed" ? stoppedLine(item) : null;
   const paused = item.state === "queued" && !!why;
   const line = land ? t("Uploaded") : stopped?.text ?? uploadLine({ ...item, progress: percent });
   return (

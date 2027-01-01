@@ -123,7 +123,7 @@ export function UploadPlace({ item, say }: { item: Pick<LibraryItem, "id" | "fil
     }
   };
   if (now?.state === "failed") {
-    const stopped = stoppedLine(now.lastError);
+    const stopped = stoppedLine(now);
     return (
       <EmptyState icon={Icons.ErrorIcon} title={t("Couldn't upload")} body={stopped.text}
         action={stopped.again && <Button variant="primary" loading={asking} loadingLabel={t("Starting…")} onClick={() => void again(now.id)}>{t("Try again")}</Button>} />

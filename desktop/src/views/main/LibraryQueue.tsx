@@ -673,7 +673,7 @@ export function LibraryQueue({ notify, focus, onFocusHandled }: { notify: Notify
                     <div className="small muted queue-meta">{meta(item, item.startedAt, item.durationMs)}</div>
                   </div>
                 </div>
-                {item.lastError && <div className="small error-text queue-error">{stoppedLine(item.lastError, "en").text}</div>}
+                {item.lastError && <div className="small error-text queue-error">{stoppedLine(item, "en").text}</div>}
                 <div className="queue-actions">
                   <button type="button" className="btn primary compact" disabled={isBusy} onClick={() => void retry(item)}>Try again</button>
                   <button type="button" className="btn compact" disabled={isBusy} onClick={() => void discardUpload(item)}>Discard</button>
