@@ -421,27 +421,35 @@ final class TranscriptEditor
     }
 
     /**
-     * Speaker names of a session: the client's remembered names, overridden by the session's own.
+     * Speaker names of a session: the client's remembered names, overridden by the session's own, also where that says that a
+     * voice has none (VoiceNames). [$version]: for the lines of this version of its text, which can have names of its own.
      *
      * @return array<string, string> speaker label (as in the segments) → name
      */
-    public function speakerNames(CaptureSession $session): array
+    public function speakerNames(CaptureSession $session, ?Transcript $version = null): array
     {
-        return array_merge($session->client->speaker_names ?? [], $session->speaker_names ?? []);
+        $own = $version === null ? $session->speaker_names ?? [] : VoiceNames::in($session, $version);
+
+        return array_filter(array_merge($session->client->speaker_names ?? [], $own), static fn (?string $name): bool => $name !== null && $name !== '');
     }
 
     /**
      * Renames speakers of a session; with [$rememberForClient] the names also become the client's defaults. A blank
-     * name removes the rename.
+     * name removes the rename. [$version]: the version of the text in front of the person. When the recording shows another one
+     * by now, nothing is saved; a voice that they leave blank in it has no name, and nobody is asked about it again (VoiceNames).
      *
      * @param  array<string, string|null>  $names
      * @return array<string, string>
      */
-    public function renameSpeakers(CaptureSession $session, array $names, bool $rememberForClient = false): array
+    public function renameSpeakers(CaptureSession $session, array $names, bool $rememberForClient = false, ?string $version = null): array
     {
-        DB::transaction(function () use ($session, $names, $rememberForClient): void {
+        DB::transaction(function () use ($session, $names, $rememberForClient, $version): void {
             // The names as they are now, under the row's lock: two people naming two speakers at once keep both names.
             $now = $session->newQueryWithoutScopes()->whereKey($session->getKey())->lockForUpdate()->firstOrFail();
+            $shown = $now->finalTranscript()->first(['id', 'capture_session_id', 'meta']);
+            if ($version !== null && $version !== $shown?->id) {
+                throw new ApiError(409, 'transcript_replaced', 'This recording has a newer version of its text now. Nothing was changed.');
+            }
             $current = $now->speaker_names ?? [];
             foreach ($names as $label => $name) {
                 $label = SessionMarkers::cleanText((string) $label);
@@ -449,16 +457,18 @@ final class TranscriptEditor
                     continue;
                 }
                 $clean = SessionMarkers::cleanText($name);
-                if ($clean === null || $clean === $label) {
-                    unset($current[$label]);
-                } else {
+                if ($clean !== null && $clean !== $label) {
                     $current[$label] = mb_substr($clean, 0, self::MAX_SPEAKER_CHARS);
+                } elseif (! VoiceNames::staysWithout($label, $shown)) {
+                    unset($current[$label]);
+                } elseif ($version !== null || ($current[$label] ?? null) !== null) {
+                    $current[$label] = '';
                 }
             }
             $now->update(['speaker_names' => $current === [] ? null : $current]);
             $client = $rememberForClient ? $now->client()->lockForUpdate()->first() : null;
             if ($client !== null) {
-                $remembered = array_merge($client->speaker_names ?? [], $current);
+                $remembered = array_merge($client->speaker_names ?? [], array_filter($current, filled(...)));
                 foreach ($names as $label => $name) {
                     if (SessionMarkers::cleanText($name) === null) {
                         unset($remembered[(string) $label]);

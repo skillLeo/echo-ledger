@@ -288,6 +288,7 @@ final class EngineComparison
             } else {
                 DB::table('transcripts')->where('id', $run->id)->update(['kind' => TranscriptKind::Final->value, 'updated_at' => now()]);
             }
+            VoiceNames::follow($session, $final, $run);
             $session->update(['status' => SessionStatus::Completed, 'final_provider' => $run->provider, 'language' => $run->language ?? $session->language]);
             $session->touch();
         }, attempts: 3); // Retranscriber::choose takes the same rows one after the other.

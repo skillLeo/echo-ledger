@@ -436,6 +436,7 @@ final class TranscriptImprover
                     throw new RetranscribeRefused('not_found', 'That version is not kept any more.');
                 }
                 $final = $session->transcripts()->where('kind', TranscriptKind::Final->value)->lockForUpdate()->first();
+                VoiceNames::follow($session, $final, $target); // before they change places, as in Retranscriber::choose
                 // (session, kind, provider) is unique: the current one is parked while the two change places.
                 if ($final instanceof Transcript) {
                     DB::table('transcripts')->where('id', $final->id)->update(['kind' => 'swap']);

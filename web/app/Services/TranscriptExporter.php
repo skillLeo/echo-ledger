@@ -95,7 +95,7 @@ final class TranscriptExporter
      */
     public function lines(Transcript $transcript, CaptureSession $session, ?string $view = null): array
     {
-        $names = $this->editor->speakerNames($session);
+        $names = $this->editor->speakerNames($session, $transcript);
         $state = $view !== null ? app(TranscriptViews::class)->state($transcript) : null;
         $texts = $state !== null && $state['status'] === 'ready' ? ($state[$view] ?? null) : null;
         $checks = $texts !== null ? CheckMarks::of($state, $view) : [];
@@ -257,7 +257,7 @@ final class TranscriptExporter
                     ], is_array($words) ? $words : []))];
                 }, $lines, array_keys($lines)),
             ],
-            'speaker_names' => (object) $this->editor->speakerNames($session),
+            'speaker_names' => (object) $this->editor->speakerNames($session, $transcript),
             'markers' => array_map(fn (SessionMarker $m): array => ['at_ms' => $m->at_ms, 'tag' => $m->tag, 'note' => $m->note], $this->markers($session)),
         ], JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES)."\n";
     }
