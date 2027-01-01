@@ -338,6 +338,17 @@ describe("the recording's own row, until it is ready", () => {
     expect(mark().className).not.toMatch(/--tint-/);
   });
 
+  it("the app's badge lies on the ring, as it lies on the circle; a voice note's comes with the colour", async () => {
+    await show([], [at({ source_app: "whatsapp", source_app_label: "WhatsApp", status: "processing", transcript: words({ final_progress: { done: 3, total: 4, eta_seconds: null } }) }), OLD]);
+    const badge = mark().querySelector(".el-rec-avatar__badge")!;
+    expect(ring("Interview")!.compareDocumentPosition(badge) & Node.DOCUMENT_POSITION_FOLLOWING, "what comes later is drawn over what came before").toBeTruthy();
+    await library([at({ status: "processing", transcript: words() }), OLD]);
+    expect(mark().querySelector(".el-rec-avatar__badge")).toBeNull();
+    await library([at({ status: "completed", transcript: words({ final_status: "completed", final_transcript_id: "t1", preview: "Haan ji, Thursday." }) }), OLD]);
+    expect(mark().querySelector(".el-rec-avatar__badge")).toHaveClass("el-rec-avatar__badge--late");
+    expect(rowOf("Zoom with Acme").querySelector(".el-rec-avatar__badge"), "one that was ready all along simply is").not.toHaveClass("el-rec-avatar__badge--late");
+  });
+
   it("in one piece nobody knows how far it is: an empty ring, no number", async () => {
     await show([], [at({ status: "processing", transcript: words() }), OLD]);
     expect(rowOf("Interview")).toHaveTextContent("Transcribing…");

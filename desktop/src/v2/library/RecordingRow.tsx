@@ -63,19 +63,21 @@ export function RowAvatar({ item, r, ring, ready = false }: {
   ready?: boolean;
 }) {
   const icon = r.avatar.icon === "mic" && isFilm(item.id) ? Icons.FilmIcon : AVATAR_ICONS[r.avatar.icon];
+  // A voice note's badge says what its mark says: it comes with the colour, and leaves the ring whole until then.
+  const late = !!ring && r.app === "voice_note";
   return (
     <>
+      {/* Under the mark: the app's badge cuts the ring as it cuts the circle, and the colour closes over it. */}
+      {ring}
       <span className={`el-rec-avatar ${ring && !ready ? "el-rec-avatar--way" : `el-rec-avatar--tint-${r.avatar.tint}`}`} role="img" aria-label={sourceWords(item)}>
         {r.avatar.initials ? <span className="el-rec-avatar__initials" aria-hidden="true">{r.avatar.initials}</span> : <Icon icon={icon} />}
-        {/* A voice note's badge says what its mark says: it waits for the colour, and leaves the ring whole. */}
-        {!(ring && !ready && r.app === "voice_note") && (
-          <span className="el-rec-avatar__badge" aria-hidden="true">
+        {(!late || ready) && (
+          <span className={`el-rec-avatar__badge${late ? " el-rec-avatar__badge--late" : ""}`} aria-hidden="true">
             {hasSourceLogo(r.app) ? <SourceLogo app={r.app} size={14} />
               : <Icon icon={(p) => <Icons.SourceAppIcon app={r.app} {...p} />} />}
           </span>
         )}
       </span>
-      {ring}
     </>
   );
 }

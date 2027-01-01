@@ -3673,17 +3673,20 @@ span.el-rec__label { pointer-events: none; }
 .el-rec.el-rec--way .el-rec__title { font-weight: var(--el-text-body-weight); }
 .el-rec--way .el-rec__unread { display: none; }
 .el-rec--way .el-rec__meta { font-variant-numeric: tabular-nums; }
-/* Ready, once and short: the first words come (and the name, where the recording has one of its own now), the ring closes,
-   and its circle fills with the mark's colour. */
+/* Ready, once and short: the first words come (and the name, where the recording has one of its own now), the name makes
+   room for its dot, the ring closes, and its circle fills with the mark's colour. */
 .el-rec--ready .el-ring { opacity: 0; }
 @media (prefers-reduced-motion: no-preference) {
   .el-rec--ready .el-rec__meta, .el-rec--named .el-rec__title { animation: el-way-comes var(--el-motion-slow) var(--el-motion-ease-out); }
+  .el-rec--ready .el-rec__unread { animation: el-way-dot var(--el-motion-slow) var(--el-motion-ease-out); }
   .el-rec--ready .el-ring { animation: el-way-goes var(--el-motion-slow) var(--el-motion-ease-out) var(--el-motion-base) backwards; }
   .el-rec--ready .el-rec-avatar { animation: el-way-fills var(--el-motion-slow) var(--el-motion-ease-out) var(--el-motion-fast) backwards; }
+  .el-rec--ready .el-rec-avatar__badge--late { animation: el-way-comes var(--el-motion-slow) var(--el-motion-ease-out) var(--el-motion-fast) backwards; }
 }
 @keyframes el-way-goes { from { opacity: 1; } }
 @keyframes el-way-fills { from { background: transparent; color: var(--el-role-text-secondary); } }
 @keyframes el-way-comes { from { opacity: 0; } }
+@keyframes el-way-dot { from { opacity: 0; transform: scale(0); margin-inline-end: calc(-1 * var(--el-space-16)); } }
 /* On the way from the queue to its place in the list a file's row goes over the rows between (Glide.tsx). */
 .el-way--over { z-index: var(--el-layer-sticky); background: var(--el-role-bg-canvas); }
 /* The queue's parts are sections of the list: its headings, its rows, no box. */
