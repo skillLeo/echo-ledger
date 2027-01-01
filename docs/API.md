@@ -4,6 +4,7 @@ Server: `web/` (Laravel). Clients: `desktop/` (Tauri, all HTTP in Rust) and `mob
 If implementation and this file disagree, fix one of them in the same change — never leave drift.
 
 **Contract revision: 2.0.0-dd (2026-12-28; accepted when merged)** — bumped whenever a section below changes; briefs name the revision they build on. After the freeze, only its owner changes this file, always with a bump.
+2.0.0-TBD (proposed 2027-01-01, accepted when merged; built on 2.0.0-dd; see "`POST /api/devices/sign-out`"): signing out in an app ends that sign-in on the server too. Until now the app only forgot its key, and the server kept it valid for up to 400 days. One new address, for the key that asks; no answer of another address changes, and an app that does not call it works as before. **Clients:** sign out on the device first and always, also without internet; keep the old key until the server has answered `204` or `401`, and try again later after every other answer.
 2.0.0-dd (proposed 2026-12-28, accepted when merged; built on 2.0.0-dc; see "`POST /api/stt/token`"): captions in a language that a person chose, Urdu or Arabic, can go to Soniox first and to AssemblyAI second. One switch for each language in Admin, both off: while a switch is off, or for an app that does not send `changes_engine`, no answer changes. A start where Soniox is first has `keeps_sound` in its answer, whoever takes it; Soniox's own grant has `falls_back`. No request changes and no code is new.
 2.0.0-dc (proposed 2026-12-28, accepted when merged; built on 2.0.0-db; see "v2.1: flags, Activity, upload retries, the badge, states and the profile"): `GET /api/account` has `spoken_to_as`, whether the person is a man (`"him"`), a woman (`"her"`) or has not said it (`null`), and `PATCH /api/account` takes it. Arabic and Urdu have other words for each. Only while Madad's `md_window` or `md_people` is on for the person: for everybody else no answer changes, and the field is one the server does not know. Additions only.
 2.0.0-db (proposed 2026-12-28, accepted when merged; built on 2.0.0-da; see "Sign-up and sign-in with an email code"): EchoLedger is for people of 18 and over. `POST /api/auth/sign-up` takes `adult`, the tick "I am 18 or older" beside the Terms. An app that asks sends `true`, and the server keeps the time; any other value is `422 validation_failed`. An older app sends no `adult`: its account is made as before and the time stays empty. An app that sends it to an older server is not refused. No answer changes, no birth date is asked for, and nobody who has an account is asked.
@@ -215,7 +216,7 @@ Every addition below is marked **(since v1.1)**.
 | 409 | `session_not_recording` | `stt/token`: the session is not in status `recording`, or is 4 hours old or older | Captions are unavailable for this recording; keep recording |
 | 409 | `too_many_open_uploads` | 50 or more unfinished recordings exist for this device | Finish pending uploads, then retry |
 | 409 | `too_many_open_sessions` | 10 or more sessions of this device are still `recording` | Finish or discard them, then retry |
-| 409 | `current_device` | `DELETE devices/{id}` for the device making the request | Sign out in the device's own settings |
+| 409 | `current_device` | `DELETE devices/{id}` for the device making the request | Sign out in the device's own settings (`POST devices/sign-out`) |
 | 409 | `nothing_to_export` | `sessions/export`: none of the chosen recordings has a finished transcript | Permanent for those recordings |
 | 409 | `duplicate_recording` | `POST /api/sessions` with `skip_duplicate`: the same file (by SHA-256) is already a live recording of this workspace; `session_id` names it (since v1.4) | Mark the import as skipped (already in the Library); do not retry |
 | 409 | `views_unavailable` | `transcripts/{id}/views`: the transcript is not finished, or no Anthropic key is set (since v1.2); since 2.0.0-bf also the server's AI paused, the workspace's views budget for the month used up, or a transcript too long for views (the `message` says which) | Add the key, or wait for the transcript; otherwise show the `message` |
@@ -346,6 +347,19 @@ Codes are 8 Crockford-base32 chars, displayed `7KQ2-M9XD`; the server ignores hy
 ### `POST /api/devices/rotate-token` — auth
 `200 {"token": "…", "token_expires_at": "…"}`; the old token is revoked immediately. The new token carries exactly the
 abilities of the token that asked for it, never more **(since v1.1)**.
+
+### `POST /api/devices/sign-out` — `config:read` (since 2.0.0-TBD)
+The device signs itself out: the key that asks stops working at once, and its place in the plan is free. No body; ids in
+it are ignored, because a device can only end its own sign-in. The device stays in the lists for 30 days as "Signed out",
+with its recordings, like one that was signed out from the website. `204`. It answers also while the account is suspended,
+in maintenance and for an app that is too old, and it does not count as a visit of the device.
+`401 unauthenticated`: this sign-in ended already, which is what the person wanted.
+
+**Clients:** the person is signed out on the device first and always, also without internet; this call comes after it, in
+the background. Keep the old key in the secure store until the answer is `204` or `401`. After everything else (no
+internet, a firewall's page, `405` of a server from before this address, `5xx`) try again at the next start; give up after
+90 days. A call that comes late ends only the sign-in it belongs to: signing in again on the same computer or phone gives
+a new key, and that one stays.
 
 ### `POST /api/devices/report` — `config:read`, throttled (10/hour/device) (since v1.5)
 The result of an app's device check (phone: Device check; Mac: Run Mac check), sent only when the person taps the
@@ -4086,7 +4100,8 @@ system.
 
 ### `DELETE /api/devices/{id}` — `sessions:write` (since v1.1)
 Revokes another paired device of the owner: its tokens stop working at once; its recordings stay. `204`;
-`404 device_not_found`; `409 current_device` for the device making the request (it unpairs itself in its settings).
+`404 device_not_found`; `409 current_device` for the device making the request (it signs itself out with
+`POST /api/devices/sign-out`).
 
 ---
 

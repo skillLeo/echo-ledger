@@ -35,6 +35,7 @@ function abilityRoutes(): array
         'call preferences' => ['PATCH', '/api/call-rules/preferences', 'sessions:write'],
         'call offer declined' => ['POST', '/api/call-rules/declined', 'sessions:write'],
         'call offers declined forgotten' => ['DELETE', '/api/call-rules/declined', 'sessions:write'],
+        'sign out' => ['POST', '/api/devices/sign-out', 'config:read'],
         'device report' => ['POST', '/api/devices/report', 'config:read'],
         'missed recording' => ['POST', '/api/devices/missed-recordings', 'config:read'],
         'share check result' => ['POST', '/api/diagnostics/share-checks', 'config:read'],
