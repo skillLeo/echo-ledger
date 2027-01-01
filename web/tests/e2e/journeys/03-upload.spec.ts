@@ -37,6 +37,28 @@ test('refuses a file that is not sound or video, and says why', async ({ page })
     }
 });
 
+test('takes a file off the list again, with the keyboard', async ({ page }, testInfo) => {
+    await page.route('**/admin-upload/recordings/*/chunks/*', () => new Promise(() => {}));
+    for (const path of ['/app/sessions', '/app/upload']) {
+        const title = `Not this one ${testInfo.project.name} ${Date.now()}`;
+        await page.goto(path);
+        await page.locator('[data-uploader] input[type=file]').first().setInputFiles({ name: `${title}.wav`, mimeType: 'audio/wav', buffer: toneWav() });
+        await page.locator('[data-way-start]').click();
+        const row = page.locator('[data-way="up"][data-way-id]').filter({ hasText: title });
+        await expect(row).toBeVisible();
+        await page.waitForTimeout(1_000);
+        await row.locator('[data-way-cancel]').focus();
+        // The page asks for its list anew, and the keyboard stays near, though the row and its button are gone.
+        const anew = page.waitForResponse((r) => r.request().method() === 'POST' && /livewire/.test(r.url()));
+        await page.keyboard.press('Enter');
+        await expect(row).toHaveCount(0);
+        await anew;
+        await expect.poll(() => page.evaluate(() => document.activeElement === document.body)).toBe(false);
+        await page.goto('/app/sessions');
+        await expect(page.locator('.fi-main').getByText(title)).toHaveCount(0);
+    }
+});
+
 test('says what is true when the tab of an upload is closed, and goes on with the same file', async ({ page, context }, testInfo) => {
     const title = `Closed tab ${testInfo.project.name} ${Date.now()}`;
     const file = { name: `${title}.wav`, mimeType: 'audio/wav', buffer: toneWav() };
@@ -45,7 +67,8 @@ test('says what is true when the tab of an upload is closed, and goes on with th
     await page.goto('/app/sessions');
     await page.locator('[data-uploader] input[type=file]').first().setInputFiles(file);
     await page.locator('[data-way-start]').click();
-    await expect(page.locator('[data-way="up"]').filter({ hasText: title })).toBeVisible();
+    // Until its recording is there (data-way-id) no other tab can know of it.
+    await expect(page.locator('[data-way="up"][data-way-id]').filter({ hasText: title })).toBeVisible();
     await expect(page.locator('[data-way-note]')).toBeVisible();
 
     const other = await context.newPage();
@@ -60,20 +83,4 @@ test('says what is true when the tab of an upload is closed, and goes on with th
     await expect(row).toHaveCount(1);
     await expect(row).not.toHaveAttribute('data-way', 'stopped');
     await expect(row.or(other.locator('.v2-lib-row').filter({ hasText: title })).first()).toBeVisible();
-});
-
-test('takes a file off the list again, with the keyboard', async ({ page }, testInfo) => {
-    const title = `Not this one ${testInfo.project.name} ${Date.now()}`;
-    await page.route('**/admin-upload/recordings/*/chunks/*', () => new Promise(() => {}));
-    await page.goto('/app/sessions');
-    await page.locator('[data-uploader] input[type=file]').first().setInputFiles({ name: `${title}.wav`, mimeType: 'audio/wav', buffer: toneWav() });
-    await page.locator('[data-way-start]').click();
-    const row = page.locator('[data-way="up"]').filter({ hasText: title });
-    await expect(row).toBeVisible();
-    await page.waitForTimeout(1_000);
-    await row.locator('[data-way-cancel]').focus();
-    await page.keyboard.press('Enter');
-    await expect(row).toHaveCount(0);
-    await page.reload();
-    await expect(page.locator('.fi-main').getByText(title)).toHaveCount(0);
 });

@@ -32,6 +32,11 @@
         };
         /** Once Alpine has drawn a change, before the browser paints it ($nextTick waits for a timer: a frame may come between). */
         const drawn = () => Promise.resolve().then(() => {}).then(() => {});
+        /**
+         * The group itself (init). What a row's button calls has the button's own $wire, $refs and $root, looked up from
+         * there each time: once its row is gone they find nothing, so what goes on after that is asked of the group.
+         */
+        let group = null;
         /** Why a file was refused, by the sentence that says it: the uploader keeps the sentence alone. */
         const codes = {};
 
@@ -64,6 +69,7 @@
 
             init() {
                 base.init.call(this);
+                group = this;
                 this.off = [];
                 for (const [name, online] of [['online', true], ['offline', false]]) {
                     const run = () => { this.online = online; };
@@ -342,13 +348,13 @@
                     uploads.keep(uploads.mine().filter((i) => i !== id));
                 }
                 // Without a file on this page: the uploader's own Cancel, by the upload's id.
-                await base.cancel.call(this, f || { state: 'failed', id: row.item.recording });
+                await base.cancel.call(group, f || { state: 'failed', id: row.item.recording });
                 // One that was finished already stays, and the next drawing of the page has it again.
                 if (id) setTimeout(() => { this.taken = this.taken.filter((i) => i !== id); }, 3000);
             },
             again(row, e) {
                 this.next(e);
-                if (row.f && ! row.f.unreadable) { this.retry(row.f); return; }
+                if (row.f && ! row.f.unreadable) { group.retry(row.f); return; }
                 if (row.f) this.swap = row.f; else this.wants = row.item;
                 this.pick();
             },
@@ -358,15 +364,20 @@
                 // The button goes with its line: the keyboard stands on the group's heading then, and a screen reader reads it.
                 setTimeout(() => this.$refs.title.focus({ preventScroll: true }), 50);
             },
-            /** After a key (a click without a pointer has no count) whose row or button goes, the keyboard stays in the list. */
+            /**
+             * After a key (a click without a pointer has no count) whose row or button goes, the keyboard stays near: in a
+             * row beside it, at the group's heading, or, when the group goes with its last file, at what stands there then.
+             */
             next(e) {
                 if (e.detail !== 0) return;
                 const row = e.target.closest('.v2-way-row');
                 const near = [row, row.nextElementSibling, row.previousElementSibling];
                 setTimeout(() => {
                     if (document.activeElement && document.activeElement !== document.body && document.activeElement.isConnected && document.activeElement.offsetParent) return;
-                    const to = near.filter((el) => el && el.isConnected).flatMap((el) => Array.from(el.querySelectorAll('a, button'))).find((el) => el.offsetParent !== null);
-                    (to || this.$refs.title).focus({ preventScroll: true });
+                    const beside = near.filter((el) => el && el.isConnected).flatMap((el) => Array.from(el.querySelectorAll('a, button')));
+                    const list = group.$root.closest('.fi-ta-main');
+                    const under = list ? list.querySelectorAll('.fi-ta-record a[href], .fi-ta-empty-state :is(a, button)') : [group.$root.querySelector('.el-drop')];
+                    [...beside, group.$refs.title, ...under].find((el) => el && el.offsetParent !== null)?.focus({ preventScroll: true });
                 }, 50);
             },
 
