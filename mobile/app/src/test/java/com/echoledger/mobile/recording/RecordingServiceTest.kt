@@ -21,6 +21,7 @@ import com.echoledger.mobile.testsupport.pumpUntil
 import com.echoledger.mobile.testsupport.signInLocally
 import com.echoledger.mobile.testsupport.signInUntilRead
 import com.echoledger.mobile.testsupport.signOutLocally
+import com.echoledger.mobile.testsupport.waitFor
 import com.echoledger.mobile.testsupport.whileSaving
 import com.echoledger.mobile.tile.TileTrampolineActivity
 import com.echoledger.mobile.ui.MainViewModel
@@ -119,6 +120,20 @@ class RecordingServiceTest : AppTest() {
 
     private fun settings() = runBlocking { app.graph.settings.current() }
 
+    /** The recording's reader came to the end of what the helper gave. */
+    @Volatile private var helperHeard = false
+
+    @org.junit.Before
+    fun noteTheEndOfTheHelpersSound() {
+        RecordingService.pipeEndEndsRecording = {
+            helperHeard = true
+            false
+        }
+    }
+
+    /** Until the recording has all of the helper's sound: a busy machine takes longer over it than a quiet one. */
+    private fun hearTheHelper() = pumpUntil("all of the helper's sound to be heard") { helperHeard }
+
     /** A card or banner a test's call left on screen never reaches the next test (they live for the process). */
     @org.junit.After
     fun closeCallWindows() {
@@ -213,11 +228,10 @@ class RecordingServiceTest : AppTest() {
         ).create()
         controller.startCommand(0, 1)
         pumpUntil("the recording to start") { RecordingService.isRecording }
-        Thread.sleep(2_500)
         org.robolectric.shadows.ShadowLooper.idleMainLooper(1, java.util.concurrent.TimeUnit.SECONDS)
-        Thread.sleep(2_500)
+        hearTheHelper()
         controller.get().onStartCommand(Intent(app, RecordingService::class.java).setAction(RecordingService.ACTION_TOGGLE), 0, 2)
-        pumpUntil("the recording to be saved") { !RecordingService.isRecording && app.graph.recordings.all().isNotEmpty() }
+        pumpUntil("the recording to be saved") { saved() && app.graph.recordings.all().isNotEmpty() }
 
         val saved = app.graph.recordings.all().single()
         assertEquals("one channel", 1, saved.channels)
@@ -412,6 +426,7 @@ class RecordingServiceTest : AppTest() {
         helper.listener!!.onCallStarted(pkg)
         pumpUntil("the call to start recording") { CallJournal.book(app).calls.any { it.reached(CallJournal.Stage.STARTED) } }
         Thread.sleep(3_200) // a call shorter than 3 s is a missed or rejected one
+        hearTheHelper()
         meanwhile()
         helper.listener!!.onCallEnded()
         pumpUntil("the call to be finished") { CallJournal.book(app).calls.singleOrNull()?.finished == true }
@@ -687,9 +702,9 @@ class RecordingServiceTest : AppTest() {
         ).create()
         controller.startCommand(0, 1)
         pumpUntil("the recording to start") { RecordingService.isRecording }
-        Thread.sleep(2_200)
+        hearTheHelper()
         controller.get().onStartCommand(Intent(app, RecordingService::class.java).setAction(RecordingService.ACTION_TOGGLE), 0, 2)
-        pumpUntil("the recording to be saved") { !RecordingService.isRecording && app.graph.recordings.all().isNotEmpty() }
+        pumpUntil("the recording to be saved") { saved() && app.graph.recordings.all().isNotEmpty() }
         assertTrue(app.graph.recordings.all().single().durationMs > 0)
     }
 
@@ -1009,12 +1024,12 @@ class RecordingServiceTest : AppTest() {
         helper.listener!!.onCallStarted(com.echoledger.mobile.core.CallTargets.TELEPHONY)
         pumpUntil("the call to start recording") { CallJournal.book(app).calls.any { it.reached(CallJournal.Stage.STARTED) } }
         Thread.sleep(3_200)
+        hearTheHelper()
         helper.listener!!.onCallEnded()
         org.robolectric.shadows.ShadowLooper.idleMainLooper()
         // Held on the saving thread; the main thread has not run since.
         val prefs = app.getSharedPreferences("phone_app_recordings", android.content.Context.MODE_PRIVATE)
-        val until = System.currentTimeMillis() + 20_000
-        while (prefs.getString("held", null).isNullOrEmpty() && System.currentTimeMillis() < until) Thread.sleep(20)
+        waitFor("the recording to be held", 20_000) { !prefs.getString("held", null).isNullOrEmpty() }
         val id = prefs.getString("held", null)!!.substringBefore(':')
         // A release now (another call's check ending) must leave it held: its call already waits for the copy.
         runBlocking { com.echoledger.mobile.calls.PhoneAppRecordings.releaseHeld(app) }
@@ -1076,8 +1091,9 @@ class RecordingServiceTest : AppTest() {
         Thread.sleep(300)
         org.robolectric.shadows.ShadowLooper.idleMainLooper(200, java.util.concurrent.TimeUnit.MILLISECONDS)
         assertTrue("never changed during it", RecordingService.pillV2)
+        hearTheHelper()
         controller.get().onStartCommand(toggle, 0, 2)
-        pumpUntil("the recording to be saved") { !RecordingService.isRecording && app.graph.recordings.all().isNotEmpty() }
+        pumpUntil("the recording to be saved") { saved() && app.graph.recordings.all().isNotEmpty() }
         pumpUntil("the first recording by hand counted") { settings().recordedOnce }
 
         // The next recording reads the flags again.
@@ -1455,10 +1471,19 @@ class RecordingServiceTest : AppTest() {
     /**
      * Records on until the recording holds [ms] of sound: the main looper's clock moves on, so the service's ticks run
      * and bring the pill's clock (the sound really recorded) up to date, while the microphone gives its tone in real time.
+     * It waits as long as sound comes, however slowly, and gives up when no more does.
+     * A recording stopped before its first sound is dropped: one that is to be saved records on for a moment at least.
      */
-    private fun recordFor(ms: Long) = pumpUntil("$ms ms recorded") {
-        org.robolectric.shadows.ShadowLooper.idleMainLooper(100, java.util.concurrent.TimeUnit.MILLISECONDS)
-        RecordingService.pillState.value.elapsedMs >= ms
+    private fun recordFor(ms: Long) {
+        var recorded = 0L
+        while (recorded < ms) {
+            val before = recorded
+            pumpUntil("more sound: $before of $ms ms are recorded") {
+                org.robolectric.shadows.ShadowLooper.idleMainLooper(100, java.util.concurrent.TimeUnit.MILLISECONDS)
+                recorded = RecordingService.pillState.value.elapsedMs
+                recorded > before
+            }
+        }
     }
 
     /** A voice note recorded by hand with the microphone, from the Record button. */
@@ -1603,8 +1628,9 @@ class RecordingServiceTest : AppTest() {
         assertNull(pill.notice)
         assertTrue(app.graph.recordings.all().isEmpty())
         assertFalse(CaptureLog.lines(app).any { it.contains("a call began") })
+        recordFor(100)
         service.onStartCommand(RecordingService.intent(app, RecordingService.ACTION_STOP), 0, 3)
-        pumpUntil("the voice note to be saved") { app.graph.recordings.all().isNotEmpty() && !RecordingService.isRecording }
+        pumpUntil("the voice note to be saved") { saved() && app.graph.recordings.all().isNotEmpty() }
     }
 
     @Test
@@ -1722,13 +1748,17 @@ class RecordingServiceTest : AppTest() {
         // Nothing stands in the way of the next one.
         broken.set(false)
         startVoiceNote(service, startId = 21)
+        recordFor(100)
         service.onStartCommand(RecordingService.intent(app, RecordingService.ACTION_STOP), 0, 22)
         pumpUntil("the next one to be saved") { app.graph.recordings.all().size == 2 && !RecordingService.isSaving }
     }
 
-    /** Waits as [pumpUntil] does while the service's clock moves on: its ticks, its waits and its look every 5 seconds. */
-    private fun clockUntil(what: String, condition: () -> Boolean) = pumpUntil(what) {
-        org.robolectric.shadows.ShadowLooper.idleMainLooper(100, java.util.concurrent.TimeUnit.MILLISECONDS)
+    /**
+     * Waits as [pumpUntil] does while the service's clock moves on: its ticks, its waits and its look every 5 seconds.
+     * [stepMs] at a time: for a wait of some seconds in whole seconds, so that a slow machine has few steps to make.
+     */
+    private fun clockUntil(what: String, stepMs: Long = 100, condition: () -> Boolean) = pumpUntil(what) {
+        org.robolectric.shadows.ShadowLooper.idleMainLooper(stepMs, java.util.concurrent.TimeUnit.MILLISECONDS)
         condition()
     }
 
@@ -1751,6 +1781,7 @@ class RecordingServiceTest : AppTest() {
         pumpUntil("call $nth to be recorded") { helper.asked == nth && RecordingService.isRecording }
     }
 
+    /** Nothing records and nothing is being saved: one without sound is in the library for a moment before it is dropped. */
     private fun saved() = !RecordingService.isRecording && !RecordingService.isSaving
 
     /** An encoder that fails during a call once ended the whole app: its thread caught nothing. */
@@ -2075,8 +2106,9 @@ class RecordingServiceTest : AppTest() {
         service.onPillEvent(PillEvent.CaptureScreen)
 
         assertNull(shadowOf(app).nextStartedActivity)
+        recordFor(100)
         service.onStartCommand(RecordingService.intent(app, RecordingService.ACTION_STOP), 0, 3)
-        pumpUntil("the voice note to be saved") { app.graph.recordings.all().isNotEmpty() && !RecordingService.isRecording }
+        pumpUntil("the voice note to be saved") { saved() && app.graph.recordings.all().isNotEmpty() }
     }
 
     @Test
@@ -2350,6 +2382,11 @@ class RecordingServiceTest : AppTest() {
 
             // The engine gets 16 of the microphone's 48 samples, so 10 ms are 160 of them.
             fun begins(samples: ShortArray) = (samples[0] - 3_000 + 1) * 160 - samples.takeWhile { it == samples[0] }.size
+            // One to four seconds between two asks, on the main looper's clock.
+            clockUntil("a third ask", stepMs = 1_000) {
+                look()
+                asked.get() > 2
+            }
             pumpUntil("the engine to have all that was said before it had room") {
                 look()
                 val got = samples()
@@ -2513,7 +2550,10 @@ class RecordingServiceTest : AppTest() {
         val full = { com.echoledger.mobile.testsupport.FakeServer.json(429, body) }
         recordsEverySample {
             captionsOn(emptyList(), ::shortWaits, instead = full) { service, _, look ->
-                pumpUntil("it asked again and again") { noRoom in look() && tokenAsks().size >= 3 }
+                // One to four seconds between two asks, on the main looper's clock.
+                clockUntil("it asked again and again", stepMs = 1_000) { noRoom in look() && tokenAsks().size >= 3 }
+                // The microphone's sound comes in real time: three asks can be over before a second of it is there.
+                recordFor(1_100)
                 stopRecording(service)
             }
         }

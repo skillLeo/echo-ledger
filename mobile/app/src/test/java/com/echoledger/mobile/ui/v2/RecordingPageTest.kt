@@ -152,6 +152,13 @@ class RecordingPageTest : ScreenTest() {
         compose.onAllNodesWithText(words, substring = true).fetchSemanticsNodes().isNotEmpty()
     }
 
+    /** Opens the screen whose tile says [words], once it is there: the page asks for its screens apart from everything else. */
+    private fun openScreen(words: String) {
+        val tile = hasContentDescription(words, substring = true) and hasClickAction()
+        pumpUntil("the picture \"$words\" on the page") { compose.onAllNodes(tile).fetchSemanticsNodes().isNotEmpty() }
+        compose.onAllNodes(tile).onFirst().performScrollTo().performClick()
+    }
+
     private fun patches() = server.requestsTo("PATCH", "/api/sessions/${ServerFixtures.SESSION_ID}").map {
         Json.parseToJsonElement(it.body!!.utf8()).jsonObject
     }
@@ -406,6 +413,8 @@ class RecordingPageTest : ScreenTest() {
         awaitText("This is a quick transcript.")
         press("Improve")
         awaitText("Improve transcript")
+        // The minutes come with the server's answer, which may be later than the sheet.
+        awaitText("Uses about 43 min of your plan")
         // The recording's own language is chosen; Auto is the recommended other choice; never English by itself.
         compose.onNode(hasText("Urdu", substring = true) and androidx.compose.ui.test.isSelected()).assertExists()
         compose.onAllNodesWithText("Auto (recommended)").assertCountEquals(1)
@@ -521,10 +530,13 @@ class RecordingPageTest : ScreenTest() {
         serveImprove(job("waiting", 0), before = """{"job":null,"estimate_minutes":null,"speakers_supported":false}""")
         openWithCallbacks()
         awaitText("This is a quick transcript.")
-        pumpUntil("the estimate read") { server.requestsTo("GET", "/api/sessions/.+/improve").isNotEmpty() }
         press("Improve")
         awaitText("Improve transcript")
-        // Nothing billed (own key, Free): no minutes line; an engine that takes no speakers hint: no Speakers.
+        // Nothing billed (own key, Free): no minutes line; an engine that takes no speakers hint: no Speakers, which is there
+        // until the page has read the server's answer.
+        pumpUntil("the server's answer on the sheet: no Speakers") {
+            compose.onAllNodesWithText("3 or more").fetchSemanticsNodes().isEmpty()
+        }
         compose.onAllNodesWithText("of your plan", substring = true).assertCountEquals(0)
         compose.onAllNodesWithText("3 or more").assertCountEquals(0)
         pressLast("Improve")
@@ -776,6 +788,8 @@ class RecordingPageTest : ScreenTest() {
         openFromLibrary()
         awaitText("This is a quick transcript.")
         press("Improve")
+        // The page's first question is answered: one still on its way would take the answer meant for the first poll (60%).
+        awaitText("Uses about 43 min of your plan")
         pressLast("Improve")
         awaitText("Improving transcript… 35%")
         pumpUntil("heard") { heard.isNotEmpty() }
@@ -836,9 +850,7 @@ class RecordingPageTest : ScreenTest() {
         awaitText("Improving transcript… 35%")
         pumpUntil("heard the start") { heard.isNotEmpty() }
         // A screen opens over the page; the Improve ends while it is open.
-        val screen = compose.onAllNodes(hasContentDescription("Screen 1 · 0:05", substring = true) and hasClickAction()).onFirst()
-        runCatching { screen.performScrollTo() }
-        screen.performClick()
+        openScreen("Screen 1 · 0:05")
         pumpUntil("the screen open") {
             compose.onAllNodesWithText("Improving transcript", substring = true).fetchSemanticsNodes().isEmpty()
         }
@@ -1239,9 +1251,7 @@ class RecordingPageTest : ScreenTest() {
         )
         open(item().copy(screenCount = 1))
         awaitText("Omar")
-        val tile = hasContentDescription("The rate sheet", substring = true) and hasClickAction()
-        compose.waitUntil(5_000) { compose.onAllNodes(tile).fetchSemanticsNodes().isNotEmpty() }
-        compose.onAllNodes(tile).onFirst().performScrollTo().performClick()
+        openScreen("The rate sheet")
         awaitText("What was said")
         // The viewer has replaced the page: every name on screen now is the viewer's.
         compose.onAllNodes(hasText("Other side")).assertCountEquals(0)
