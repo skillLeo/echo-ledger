@@ -5014,6 +5014,11 @@ html[lang='ur'] .v2-library .v2-row-length {
     display: none !important;
 }
 
+/* The row after it is the first under its day meanwhile: no hairline over it. */
+.v2-library .fi-ta-group-header + [data-way-hold] + .fi-ta-record .v2-lib-row {
+    border-block-start-color: transparent;
+}
+
 [data-way-over] {
     z-index: var(--el-layer-sticky);
     background-color: var(--el-role-bg-canvas) !important;
