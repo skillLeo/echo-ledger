@@ -489,6 +489,7 @@ final class UpgradeFlow
      * Call Assistant's time this month (PR-C02), for a person who has Call Assistant: what is left of the live minutes, the
      * bar filling as they are used, and Practice's own time left under it; a plan without live minutes shows Practice's.
      * Time left is 0 once the month's AI budget is spent too, as Call Assistant itself then stops (AssistPlans::assertLeft).
+     * While a call or a practice is on it counts up to now, and the line says that it is on: a second one waits for it.
      *
      * @return array{id: string, title: string, value: string, percent: int|null, tone: string, line: string|null, link: array{label: string, url: string}|null, after: string|null, label: string}|null
      */
@@ -500,8 +501,10 @@ final class UpgradeFlow
         }
         $plans = app(AssistPlans::class);
         $plan = $plans->for($workspace, (int) $context->user->id);
-        $left = function (bool $practice) use ($plans, $workspace, $context): int {
-            $left = $plans->left($workspace, (int) $context->user->id, $practice);
+        // The token of the one that is on holds the rest of the AI budget for it (AssistPlans::held()): held, not spent.
+        $on = $plans->onNow((int) $context->user->id);
+        $left = function (bool $practice) use ($plans, $workspace, $context, $on): int {
+            $left = $plans->left($workspace, (int) $context->user->id, $practice, $on?->id);
 
             return $left['cents_left'] > 0 ? intdiv($left['seconds_left'], 60) : 0;
         };
@@ -519,7 +522,7 @@ final class UpgradeFlow
                 'label' => $live ? $name('Call Assistant in calls, :value', ['value' => __('No time limit')]) : $name('Call Assistant, :value', ['value' => $practice])];
         }
         $practiceTotal = intdiv($plan['practice']['seconds'], 60);
-        $practice = $practiceTotal > 0 ? __('Practice: :time left', ['time' => $time($left(true))]) : null;
+        $practice = $practiceTotal > 0 ? __('Practice: :time left', ['time' => $time($left(true))]).($on?->practice ? ' · '.__('On now') : '') : null;
         $liveTotal = $plan['live_modes'] === [] ? 0 : intdiv($plan['seconds'], 60);
         if ($liveTotal <= 0) {
             if ($practice === null) {
@@ -535,7 +538,8 @@ final class UpgradeFlow
         // The same words as the Transcription row above (BW-68): "12 of 15 min left" · "15 میں سے 12 منٹ باقی".
         $value = __(':left of :limit min left', ['left' => number_format($liveLeft), 'limit' => number_format($liveTotal)]);
         $day = ConsoleDates::format(self::resetsAt(null), 'j M', 'j F');
-        $line = $liveLeft <= 0 ? __('Used up until :date. Captions keep working.', ['date' => $day]) : __('Resets :date', ['date' => $day]);
+        $line = $liveLeft <= 0 ? __('Used up until :date. Captions keep working.', ['date' => $day])
+            : ($on?->practice === false ? __('A call is running now.').' ' : '').__('Resets :date', ['date' => $day]);
         $near = $meter['percent'] !== null && $meter['percent'] >= 80;
 
         return ['id' => 'plan.usage.live_assist', 'title' => AssistName::key('Call Assistant', $context->user), 'value' => $value, 'percent' => $meter['percent'], 'tone' => $meter['tone'],
