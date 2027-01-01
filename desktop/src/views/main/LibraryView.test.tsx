@@ -1448,10 +1448,13 @@ describe("transcript tools in the library (B6-B12)", () => {
       ]);
       expect(row(0)).toHaveTextContent("Hello, this is Farah.");
       expect(box()).toBeNull();
-      // And dropped for good.
+      // And dropped for good. (Done editing while the line still has the keyboard sends its words too.)
       now = withLine(now, 1, "Another text.");
       fireEvent.click(within(detail()).getByRole("button", { name: "Edit text" }));
-      await type(1, "Mine.");
+      fireEvent.change(field(1), { target: { value: "Mine." } });
+      fireEvent.click(within(detail()).getByRole("button", { name: "Done editing" }));
+      await flushAsync();
+      fireEvent.click(within(detail()).getByRole("button", { name: "Edit text" }));
       expect(box()).toHaveTextContent("Mine.");
       fireEvent.click(within(box()!).getByRole("button", { name: "Discard" }));
       expect(box()).toBeNull();

@@ -1789,7 +1789,7 @@ export function LibraryView({ notify, focus = null, onFocusHandled, openRequest 
                                 <span className="seg-time">{timestamp(s.start_ms)}</span>
                                 <span className={`seg-spk spk-${s.channel === 2 ? 2 : 1}`} dir="auto">{name}</span>
                                 <LineField text={s.text} sending={waitingLines[i]?.find((l) => l.saving && l.why === null)?.text} label={`Line at ${timestamp(s.start_ms)}`}
-                                  onTyping={(on) => setTyping((l) => (on ? i : l === i ? null : l))} onSave={(words, base) => void saveLine(i, words, base)} />
+                                  onTyping={(on) => setTyping(on ? i : null)} onSave={(words, base) => void saveLine(i, words, base)} />
                               </div>
                             );
                             return waits.length ? [line, waits] : line;
