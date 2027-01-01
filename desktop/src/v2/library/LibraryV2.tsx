@@ -2324,7 +2324,7 @@ export function LibraryV2({ onImport, onRecord, openRequest, viewRequest, review
               action={<Button variant="primary" onClick={() => void load()}>{t("Try again")}</Button>} />
           ) : !items ? (
             <Loading label={t("Loading recordings")}>{Array.from({ length: 7 }, (_, i) => <SkeletonRow key={i} />)}</Loading>
-          ) : prepared.facts.length === 0 && filesHere ? (
+          ) : prepared.facts.length === 0 && filesHere && baseView !== "needs" ? (
             // The first file of a new library is on its way: it stands above, and nothing says beside it that there is nothing.
             null
           ) : prepared.facts.length === 0 && needsHere === 0 && scope.kind === "view" && scope.view === "all" ? (

@@ -204,6 +204,12 @@ describe("the first file of a new library", () => {
     await queue([]);
     expect(screen.getByRole("heading", { name: "No recordings yet" })).toBeInTheDocument();
   });
+
+  it("isn't on Needs you, which says as always that nothing needs the person", async () => {
+    await show([file("u1", "Interview", { state: "uploading", progress: 33 })], [], "needs");
+    expect(screen.queryByText("Interview")).toBeNull();
+    expect(screen.getByRole("heading", { name: "Nothing needs you" })).toBeInTheDocument();
+  });
 });
 
 describe("many files", () => {
