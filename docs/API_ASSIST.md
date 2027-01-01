@@ -1,4 +1,10 @@
-# Live Assist contract — revision 1.10.16 (frozen 2026-11-17 for the sprint; 1.9.0-t 2026-12-19; 1.9.0-u 2026-12-20; 1.9.0-v 2026-12-21; 1.9.0-w 2026-12-22; 1.10.0 2026-12-22; 1.10.1 2026-12-22; 1.10.2 2026-12-22; 1.10.3 2026-12-22; 1.10.4 2026-12-22; 1.10.5 2026-12-22; 1.10.6 2026-12-22; 1.10.7 2026-12-22; 1.10.8 2026-12-22; 1.10.9 2026-12-23; 1.10.10 2026-12-23; 1.10.11 2026-12-23; 1.10.12 2026-12-27; 1.10.13 2027-01-01; 1.10.14 2027-01-01; 1.10.15 2027-01-01; 1.10.16 2027-01-01)
+# Live Assist contract — revision 1.10.TBD (frozen 2026-11-17 for the sprint; 1.9.0-t 2026-12-19; 1.9.0-u 2026-12-20; 1.9.0-v 2026-12-21; 1.9.0-w 2026-12-22; 1.10.0 2026-12-22; 1.10.1 2026-12-22; 1.10.2 2026-12-22; 1.10.3 2026-12-22; 1.10.4 2026-12-22; 1.10.5 2026-12-22; 1.10.6 2026-12-22; 1.10.7 2026-12-22; 1.10.8 2026-12-22; 1.10.9 2026-12-23; 1.10.10 2026-12-23; 1.10.11 2026-12-23; 1.10.12 2026-12-27; 1.10.13 2027-01-01; 1.10.14 2027-01-01; 1.10.15 2027-01-01; 1.10.16 2027-01-01; 1.10.TBD 2027-01-01)
+
+1.10.TBD (the last speech of a practice; built on 1.10.16; docs/API.md 2.0.0-TBD): the app reports a practice's speech some
+seconds after its end. While that report is missing, for at most 5 minutes, the token of the person's next practice leaves
+out of `budget.cents_left` what it may still cost: the time of the practice and a minute, at dictation's price. So that
+speech is paid from Practice's budget, and paid once. The next token has the exact rest. No field changes; the apps need
+no change.
 
 1.10.16 (held is not used up; built on 1.10.15): the token of a running session holds what is left of the month's
 money, and the report of the session before it comes due half a minute after that one's end. When the next session had
@@ -825,6 +831,8 @@ Since 1.10.9, while the server's AI is paused (Admin › Settings › Storage �
 `screen_looks_left` 0 and `light_at_cents` absent, whoever the person is.
 Since 1.10.16 the first token of a session leaves out of `budget.cents_left` what reports that have waited for a session
 before it may cost (`ai.reason` `held`), at most half of what is left; the next token has it again.
+Since 1.10.TBD a practice's token leaves out what the last speech of the practice before may still cost, while its report
+is missing and would still count (`POST /api/usage`, 5 minutes after that practice's end).
 Since 1.10.4 `role`: `"companion"` for the phone's view of a running session (below); absent for the session's own
 token; any other value is refused. A companion token carries the session's `sid`, `sub` and `ws`; the relay reads
 none of its plan or budget claims and never lets it run or take over the session. Since 1.10.5 its `aud` is
