@@ -190,12 +190,18 @@ describe("the v2 Shared page", () => {
     const { notify } = await show();
     await pick("Acme", "Save to my library");
     expect(notify).toHaveBeenCalledWith("Saved Acme to your projects", false, { kind: "project", id: "c9" });
+    // Some of it was left out: said in the same line.
+    cleanup();
+    respond("shared_save", { client_id: "c9", left_out: 2 });
+    const again = await show();
+    await pick("Acme", "Save to my library");
+    expect(again.notify).toHaveBeenCalledWith("Saved Acme to your projects · 2 without a transcript left out", false, { kind: "project", id: "c9" });
     respond("shared_save", { session_id: "copy-1" });
     fireEvent.click(rowButton("Call a"));
     await act(flushAsync);
     fireEvent.click(screen.getByRole("button", { name: "Save to my library" }));
     await act(flushAsync);
-    expect(callsOf("shared_save")).toEqual([{ id: "p" }, { id: "a" }]);
+    expect(callsOf("shared_save")).toEqual([{ id: "p" }, { id: "p" }, { id: "a" }]);
     expect(screen.getByText("Saved to my library")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Save to my library" })).toBeNull();
   });
@@ -577,9 +583,25 @@ describe("a shared recording, open read-only", () => {
     expect(screen.getByTestId("audio-error")).toBeInTheDocument();
   });
 
+  it("player: why there is none: only the words were sent, or the audio is in the Trash, not there yet or not any more", async () => {
+    const stored = [{ id: "r1", role: "primary", status: "ready" }];
+    for (const [detail, line] of [
+      [{ recordings: stored }, "Only the transcript of this recording was sent to you, not its audio."],
+      [{ recordings: stored, audio_deleted_at: "2026-11-01T10:00:00Z" }, "Audio is in the Trash. The transcript stays."],
+      [{ recordings: [{ id: "r1", role: "primary", status: "uploading" }] }, "Audio is not available (still uploading, deleted, or retention expired)."],
+      [{ recordings: [] }, "Audio is not available (still uploading, deleted, or retention expired)."],
+    ] as const) {
+      respond("session_detail", { playback_url: null, speaker_names: {}, ...detail });
+      await openReader();
+      expect(screen.getByText(line)).toHaveAttribute("role", "status");
+      expect(screen.queryByRole("slider", { name: "Position" })).toBeNull();
+      cleanup();
+    }
+  });
+
   it("player: a recording sent without its sound has no player, and says so; its words and bookmarks are there", async () => {
     const line = "Only the transcript of this recording was sent to you, not its audio.";
-    respond("session_detail", { playback_url: null, speaker_names: {}, markers: [{ id: "m1", at_ms: 65_000, tag: "Invoice", note: null }] });
+    respond("session_detail", { playback_url: null, recordings: [{ id: "r1", role: "primary", status: "ready" }], speaker_names: {}, markers: [{ id: "m1", at_ms: 65_000, tag: "Invoice", note: null }] });
     await openReader();
     expect(screen.getByText(line)).toBeInTheDocument();
     expect(screen.queryByRole("slider", { name: "Position" })).toBeNull();

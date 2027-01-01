@@ -3152,7 +3152,8 @@ export const api = {
   sendToTeammate: (kind: "session" | "project", id: string, to: string[], note: string | null = null) => invoke<number>("send_to_teammate", { kind, id, to, note }),
   /** null: the server has no Shared with me yet. */
   sharedWithMe: () => invoke<{ data: SharedItem[] } | null>("shared_with_me"),
-  saveShared: (id: string) => invoke<{ session_id?: string; client_id?: string }>("shared_save", { id }),
+  /** `left_out` (since 2.0.0-dh): recordings of a project that are not in the copy, for they have no transcript yet. */
+  saveShared: (id: string) => invoke<{ session_id?: string; client_id?: string; left_out?: number }>("shared_save", { id }),
   removeShared: (id: string) => invoke<void>("shared_remove", { id }),
   createRequestLink: (options: RequestLinkOptions) => invoke<{ data: RequestLink }>("request_link_create", { options }),
   /** null: the server has no request links yet. */

@@ -28,7 +28,7 @@ import { SourceAvatar } from "../library/SourceAvatar";
 import { FindBar } from "../library/TranscriptToolsV2";
 import { aiHeader } from "../library/organise";
 import { quoted, sentLine, sharedTitle, when } from "./model";
-import { needsPlayableCopy, playbackUrlNow, retryPlayback } from "../../lib/playable";
+import { needsPlayableCopy, playbackUrlNow, retryPlayback, soundKept } from "../../lib/playable";
 import { overPage } from "../../lib/overPage";
 
 type Load<T> = { state: "loading" } | { state: "error"; message: string } | { state: "ready"; value: T };
@@ -64,7 +64,7 @@ export function SharedReader({ item, busy, notify, onBack, onSave, onRemove }: {
   const session = item.session!;
   const title = sharedTitle(item);
   const transcriptId = session.transcript?.final_transcript_id ?? session.transcript?.live_transcript_id ?? null;
-  const [detail, setDetail] = useState<Load<{ url: string | null; preparing: boolean; names: Record<string, string>; bookmarks: Bookmark[] }>>({ state: "loading" });
+  const [detail, setDetail] = useState<Load<{ url: string | null; preparing: boolean; kept: ReturnType<typeof soundKept>; names: Record<string, string>; bookmarks: Bookmark[] }>>({ state: "loading" });
   const [transcript, setTranscript] = useState<Load<TranscriptDetail | null>>({ state: "loading" });
   const [attempt, setAttempt] = useState(0);
   // Ask for the audio and the names again, with the words left as they are.
@@ -102,6 +102,7 @@ export function SharedReader({ item, busy, notify, onBack, onSave, onRemove }: {
           // STO-E: a Mac that cannot play Ogg gets the app's playable copy a moment later ("Preparing audio…" till then).
           url: playbackUrlNow(d, (url) => live && setDetail((s) => (s.state === "ready" ? { state: "ready", value: { ...s.value, url, preparing: false } } : s))),
           preparing: needsPlayableCopy(d),
+          kept: soundKept(d),
           names: names && typeof names === "object" && !Array.isArray(names) ? (names as Record<string, string>) : {},
           bookmarks: bookmarksOf(d),
         },
@@ -298,9 +299,13 @@ export function SharedReader({ item, busy, notify, onBack, onSave, onRemove }: {
     );
   }
 
-  /** Sent without its sound (a film somebody imported, say): said in the player's place, which would be a dead one. */
-  const textOnly = !url && detail.state === "ready" && !detail.value.preparing && !playbackExpiredNow
-    ? t("Only the transcript of this recording was sent to you, not its audio.") : null;
+  /** Why there is nothing to play, said in the player's place, which would be a dead one. */
+  const noSound = !url && detail.state === "ready" && !detail.value.preparing && !playbackExpiredNow ? {
+    // The server keeps a sound and gives no address: a film somebody imported, say.
+    stored: t("Only the transcript of this recording was sent to you, not its audio."),
+    trash: t("Audio is in the Trash. The transcript stays."),
+    none: t("Audio is not available (still uploading, deleted, or retention expired)."),
+  }[detail.value.kept] : null;
 
   return (
     <div className="el-page" data-v2="shared-reader" ref={page}>
@@ -350,7 +355,7 @@ export function SharedReader({ item, busy, notify, onBack, onSave, onRemove }: {
             )}
             {!url && detail.state === "ready" && detail.value.preparing && !playbackExpiredNow && <Loading label={t("Preparing audio…")}><Skeleton shape="line" /></Loading>}
             {playbackExpiredNow && <Banner tone="warning" icon={Icons.WarningIcon}>{playbackExpired()}</Banner>}
-            {textOnly ? <p className="el-secondary" role="status" dir={lineDir(textOnly)}>{textOnly}</p> : (
+            {noSound ? <p className="el-secondary" role="status" dir={lineDir(noSound)}>{noSound}</p> : (
               <>
                 <Player playing={playing} position={Math.round(position)} duration={durationS} onToggle={toggle} onSeek={seek}
                   onSkip={(s) => seek(position + s)}
