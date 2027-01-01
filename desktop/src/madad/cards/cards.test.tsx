@@ -129,7 +129,16 @@ describe("a day of another year on a card", () => {
     vi.setSystemTime(new Date(2026, 11, 18));
     const off = card("4-day-off") as Extract<CheckCard, { check: 4 }>;
     expect(said(off)).toContain("22 February 2027");
-    expect(plain(noteOf({ ...off, vars: { ...off.vars, days: undefined, better: "2027-02-24" } }, "en"))).toContain("Wednesday 24 February 2027");
+    const better = { ...off, vars: { ...off.vars, days: undefined, better: "2027-02-24" } };
+    expect(plain(noteOf(better, "en"))).toContain("Wednesday 24 February 2027");
+    vi.setSystemTime(new Date(2027, 0, 4));
+    expect(plain(noteOf(better, "en"))).toMatch(/Wednesday 24 February(?! 20)/);
+  });
+
+  it("and the day of a calendar beside a card", () => {
+    const calendar = (date: string) => proofText({ kind: "calendar", country: "SA", date, source: "Umm al-Qura", names: { en: "Founding Day", ar: "يوم التأسيس", ur: "یوم تاسیس" } } as Proof, "en")?.quote?.text;
+    expect(calendar("2027-02-22")).toMatch(/Monday 22 February(?! 20)/);
+    expect(calendar("2028-02-22")).toContain("Tuesday 22 February 2028");
   });
 });
 

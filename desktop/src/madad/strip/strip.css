@@ -43,12 +43,16 @@
 .mdf:is([data-moment="before"], [data-moment="after"]):not([data-strip="stack"]) .mds-tile-value { white-space: nowrap; }
 .mds-tile-state { display: flex; align-items: center; gap: var(--el-space-4); }
 /* "Agreed 1 Dec 2026" takes a second line where one is too short, its day in one piece: half a day would be read as another one. */
-.mds-tile-state > bdi:not(.mds-asks) { overflow: visible; white-space: normal; }
+.mds-tile > .mds-tile-state, .mds-tile > .mds-tile-state > bdi { overflow: visible; }
+.mds-tile-state > bdi:not(.mds-asks) { white-space: normal; }
 .mds-tile-day { display: inline-block; max-inline-size: 100%; }
 /* A number is whole or not there at all: the name in front of it ends in "…". */
 .mds-tile-state > .mds-asks { display: flex; gap: var(--el-space-4); }
 .mds-asks > span:first-child { min-inline-size: 0; overflow-x: clip; overflow-y: visible; text-overflow: ellipsis; }
 .mds-asks > span:last-child { flex: none; }
+/* A day with its year is long: the name has one line then, and the whole day the next. */
+.mds-tile-state > .mds-asks[data-long] { flex-wrap: wrap; row-gap: 0; }
+.mds-asks[data-long] > span:last-child { flex: 0 1 auto; white-space: normal; }
 .mds-tile-state > .mdf-icon { flex: none; inline-size: var(--el-icon-sm); block-size: var(--el-icon-sm); }
 .mds-tile[data-tone="good"] > .mds-tile-state { color: var(--el-role-success-default); }
 .mds-tile[data-tone="care"] > .mds-tile-state { color: var(--el-role-warning-default); }

@@ -13,22 +13,26 @@ export interface Tile {
   state: string;
   /** The same in its two parts, when the state is what somebody asks for now: a long name gives way, a number never. */
   asks?: readonly [who: string, value: string];
+  /** What they ask for is a day of another year, which needs a line of its own. */
+  long?: boolean;
   /** The day in the state, which stays in one piece. */
   day?: string;
   icon: FrameIconName;
   tone?: "good" | "care";
 }
 
+/** The day of a value that is a whole date, "2027-01-15". */
+function dayOf(value: CardValue): string | undefined {
+  if (value.kind !== "date" || !value.value.year || typeof value.value.month !== "number") return undefined;
+  const { day, month, year } = value.value;
+  return [year, month, day].map((part) => String(part).padStart(2, "0")).join("-");
+}
+
 /** A tile is small, so a day stands in it as people say it: with the weekday only where that has a short name, and with its year, in
  *  place of the weekday, only when that is not this one. */
 function shortly(value: CardValue, lang: WindowLang) {
-  if (value.kind === "date" && value.value.year && typeof value.value.month === "number") {
-    const { day, month, year } = value.value;
-    const iso = [year, month, day].map((part) => String(part).padStart(2, "0")).join("-");
-    const short = dayText(iso, lang, { short: true, weekday: lang === "en" && !isOtherYear(iso), year: isOtherYear(iso) });
-    if (short) return short;
-  }
-  return valueText(value, lang);
+  const day = dayOf(value);
+  return (day && dayText(day, lang, { short: true, weekday: lang === "en" && !isOtherYear(day), year: isOtherYear(day) })) ?? valueText(value, lang);
 }
 
 /** In full words, so two days that only look alike in a tile are not taken for the same. */
@@ -44,7 +48,8 @@ export function tileOf({ deal, offer }: Pick<AgreedItem, "deal" | "offer">, lang
     // What one side wants now never takes the place of what both said yes to.
     if (offer && !isSame(deal.value, offer.value)) {
       const asks = [`${who}:`, shortly(offer.value, lang) ?? "…"] as const;
-      return { value, state: asks.join(" "), asks, icon: "say", tone: "care" };
+      const day = dayOf(offer.value);
+      return { value, state: asks.join(" "), asks, ...(day && isOtherYear(day) && { long: true }), icon: "say", tone: "care" };
     }
     // They say what both sides agreed on: that is no other wish, and while it is read back it waits like every other point.
     if (offer && offer.state !== "proposed") return { value, state: word("W.wait", lang), icon: "clock" };
@@ -67,13 +72,13 @@ export function DealTiles({ items, lang, digits, name }: { items: readonly Agree
   return (
     <ul className="mds-tiles">
       {items.slice(0, TILES).map((item) => {
-        const { value, state, asks, day, icon, tone } = tileOf(item, lang, name);
+        const { value, state, asks, long, day, icon, tone } = tileOf(item, lang, name);
         const [before, after] = day ? state.split(day) : [];
         return (
           <li key={item.id} className="mds-tile" data-tone={tone}>
             <span className="mds-tile-about">{item.topic.names[lang]}</span>
             <bdi className="mds-tile-value">{value ? inDigits(value, lang, digits) : "…"}</bdi>
-            <span className="mds-tile-state"><FrameIcon name={icon} />{asks ? <bdi dir={dir} className="mds-asks"><span>{asks[0]}</span>{" "}<span>{inDigits(asks[1], lang, digits)}</span></bdi> : <bdi dir={dir}>{icon === "doc" ? word("strip.document", lang) : day ? <>{before}<span className="mds-tile-day">{inDigits(day, lang, digits)}</span>{after}</> : inDigits(state, lang, digits)}</bdi>}</span>
+            <span className="mds-tile-state"><FrameIcon name={icon} />{asks ? <bdi dir={dir} className="mds-asks" data-long={long}><span>{asks[0]}</span>{" "}<span>{inDigits(asks[1], lang, digits)}</span></bdi> : <bdi dir={dir}>{icon === "doc" ? word("strip.document", lang) : day ? <>{before}<span className="mds-tile-day">{inDigits(day, lang, digits)}</span>{after}</> : inDigits(state, lang, digits)}</bdi>}</span>
           </li>
         );
       })}
