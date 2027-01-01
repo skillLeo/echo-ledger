@@ -5,6 +5,7 @@ import android.app.Notification
 import android.app.NotificationManager
 import com.echoledger.mobile.calls.AfterCallActions
 import com.echoledger.mobile.calls.CallChoice
+import com.echoledger.mobile.calls.Decisions
 import com.echoledger.mobile.calls.PostCallPrompt
 import com.echoledger.mobile.core.Owner
 import com.echoledger.mobile.data.ApiJson
@@ -22,6 +23,7 @@ import com.echoledger.mobile.recording.PillState
 import com.echoledger.mobile.recording.RecordingService
 import com.echoledger.mobile.recording.RunningCall
 import com.echoledger.mobile.testsupport.AppTest
+import com.echoledger.mobile.testsupport.awaitAppIdle
 import com.echoledger.mobile.testsupport.peekRecording
 import com.echoledger.mobile.testsupport.pumpUntil
 import com.echoledger.mobile.testsupport.signInLocally
@@ -32,6 +34,7 @@ import com.echoledger.mobile.ui.v2.live.callCardTitle
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -281,6 +284,30 @@ class SomebodyElsesRecordingTest : AppTest() {
         assertEquals("transcribe" to 3, streak())
         runBlocking { AfterCallActions.transcribe(app, listOf("own")) }
         assertEquals("their own counts", "transcribe" to 4, streak())
+    }
+
+    /** The sentence that explains the notice once is kept for the first call of their own, and Delete in the notice is no habit. */
+    @Test
+    fun `the first notice about it explains nothing and uses nothing up, and its Delete counts for nobody`() {
+        whole("hers")
+        signsIn(owner)
+        settled {
+            it.copy(
+                uiFlags = it.uiFlags + (CallChoice.NOTIFY_FLAG to true),
+                callChoiceHintShown = false,
+                callChoiceStreak = "transcribe",
+                callChoiceStreakCount = 2
+            )
+        }
+        PostCallPrompt.show(app, app.peekRecording("hers")!!, "dark")
+        AfterCallActions.drainForTest()
+        assertEquals(listOf("WhatsApp · call saved | WhatsApp · 1:00 | Transcribe | Delete"), shade().lines())
+        assertFalse("kept for their own", runBlocking { app.graph.settings.current() }.callChoiceHintShown)
+
+        notices().single().actions.single { it.title.toString() == "Delete" }.actionIntent.send()
+        pumpUntil("it to be on its way out") { app.peekRecording("hers")?.state == Decisions.DISCARDING && "Deleted" in shade() }
+        awaitAppIdle()
+        assertEquals("transcribe" to 2, streak())
     }
 
     // ---- a call that still runs --------------------------------------------------------------------------------------------
