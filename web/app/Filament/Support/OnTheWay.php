@@ -140,7 +140,7 @@ final class OnTheWay
                 ->orWhere(fn (Builder $ended): Builder => $ended->where('capture_sessions.created_at', '>=', now()->subDay())
                     ->whereHas('finalTranscript', fn (Builder $final): Builder => $final->where('updated_at', '>=', now()->subMinutes(30)))))
             // What a row of the Library reads of a transcript, never its lines.
-            ->with(['finalTranscript' => fn ($final) => CaptureSessionsTable::rowTranscriptColumns($final), 'recordings'])
+            ->with(['finalTranscript' => fn ($final) => CaptureSessionsTable::rowTranscriptColumns($final), 'recordings', 'client'])
             ->orderBy('id')->limit(self::MOST)->get();
         $items = [];
         $ended = [];

@@ -174,6 +174,15 @@ it('tells where a file went that is ready: its own title, and the old name until
     expect(wayFeed(Livewire::test(ListCaptureSessions::class)->html())['ended'])->toBe([]);
 });
 
+it('draws one that is ready beside others, and asks nothing more for each', function () {
+    // Outside production a relation that was not loaded with the rest throws; in production it is a question for each.
+    wayUpload($this->owner, 'Going.ogg', 4);
+    foreach (['One', 'Two', 'Three'] as $name) {
+        wayTranscript(wayUpload($this->owner, "$name.ogg", 10, ['status' => SessionStatus::Completed]), TranscriptStatus::Completed, ['text' => 'The first pallets leave on Monday.', 'completed_at' => now()]);
+    }
+    expect(wayFeed(Livewire::test(ListCaptureSessions::class)->html())['ended'])->toHaveCount(3);
+});
+
 it('keeps the name a person gave a file on its way', function () {
     wayUpload($this->owner, 'rec_0001.ogg', 10, ['status' => SessionStatus::Processing, 'title' => 'Board call', 'title_by_person' => true]);
 
