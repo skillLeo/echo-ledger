@@ -5972,6 +5972,30 @@ pub(crate) mod press_tests {
         // A part of a call that a log-out cut is never too short.
         in_order("fn decide_finished(", &["crate::skipped::reason(", "crate::app_life::goes_on::too_short(&client_ref, end.short_call_seconds)", "return skip_finished("]);
     }
+
+    /// The sound opens first, and the recording is bound to its sign-in a little later: a sign-out can fall in between, and binds it.
+    #[test]
+    fn signed_out_between_the_first_sound_and_the_binding_the_recording_is_still_left_alone() {
+        use crate::assist::live::{Attempt, Undo, Why, undo_now};
+        let app = app();
+        let call = app.state.capture.start_tone(&paths::recordings(&app.state.data_dir)).unwrap().client_ref;
+        // The sign-out's own steps, as `unpair` takes them under the queue lock.
+        {
+            let _guard = app.state.queue_lock.lock().unwrap();
+            let ending = app.state.signed_in_locked();
+            app.state.recording_sign_ins.bind(&call, ending);
+            app.state.end_sign_in(None);
+            *app.state.token.lock().unwrap() = None;
+        }
+        // The start goes on and binds it now: the sign-in it began in stays.
+        bind_recording(&app.state, &call);
+        app.link().start(&call);
+        let attempt = Attempt { started_recording: Some(call.clone()), captions_turned_on: true };
+        for why in [Why::Declined, Why::Failed, Why::Gone] {
+            assert_eq!(undo_now(&app.state, &attempt, why), Undo::Nothing, "{why:?}");
+        }
+        assert!(app.state.capture.is_recording());
+    }
 }
 
 #[cfg(test)]
