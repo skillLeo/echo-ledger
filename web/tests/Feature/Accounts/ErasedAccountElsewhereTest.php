@@ -588,6 +588,8 @@ describe('a job in the queue\'s tables', function () {
         goneFailed(goneQueued($make(), 'zainab@example.test'));
         // A mail to somebody else that names her; staff mails write an address so that no mail app links it.
         goneFailed(goneQueued($make('Zainab Qureshi (zainab@example.test) cancelled their request.'), 'owner@example.test'));
+        // At the start of a line, which stands as "\n" before the address in the row.
+        goneFailed(goneQueued($make("Write to:\nzainab@example.test"), 'owner@example.test'));
         $stay = [
             goneFailed(goneQueued($make(), 'not-zainab@example.test')),
             goneFailed(goneQueued($make('Write to zainab@example.test.pk, not-zainab@example.test or zainab@example.tests.'), 'zainab@example.test.pk')),
@@ -595,7 +597,7 @@ describe('a job in the queue\'s tables', function () {
             goneFailed(goneQueued($make('Zainab Qureshi'), 'bilal@example.test')),
         ];
         $rows = goneRows('failed_jobs');
-        expect($rows)->toHaveCount(5)->and(str_contains(reset($rows)['payload'], 'zainab@example.test'))->toBe($mail === 'plain');
+        expect($rows)->toHaveCount(6)->and(str_contains(reset($rows)['payload'], 'zainab@example.test'))->toBe($mail === 'plain');
 
         goneErased($this->person);
 

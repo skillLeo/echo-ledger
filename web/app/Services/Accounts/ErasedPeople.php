@@ -382,15 +382,19 @@ final class ErasedPeople
     }
 
     /**
-     * What a job carries, to look for an address in it: its payload, with the command opened as its worker opens it
+     * What a job carries, to look for an address in it: its payload, with the command as its worker reads it
      * (CallQueuedHandler). One that cannot be opened has only what stands there in clear.
      */
     private static function carried(string $payload): string
     {
         $command = json_decode($payload, true)['data']['command'] ?? null;
-        $opened = is_string($command) && ! str_starts_with($command, 'O:') ? rescue(fn (): string => Crypt::decryptString($command), '', report: false) : '';
+        $read = match (true) {
+            ! is_string($command) => '',
+            str_starts_with($command, 'O:') => $command,
+            default => rescue(fn (): string => Crypt::decryptString($command), '', report: false),
+        };
 
-        return mb_scrub(WebAddresses::asTyped($payload."\n".$opened), 'UTF-8');
+        return mb_scrub(WebAddresses::asTyped($payload."\n".$read), 'UTF-8');
     }
 
     private static function failedTable(): string
