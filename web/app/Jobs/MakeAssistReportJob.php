@@ -12,7 +12,7 @@ use App\Services\Assist\AssistPlans;
 use App\Services\Assist\AssistReport;
 use App\Services\Usage\AiRest;
 use Illuminate\Contracts\Queue\ShouldQueue;
-use Illuminate\Database\Eloquent\Collection;
+use Illuminate\Database\Eloquent\Builder as EloquentBuilder;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Foundation\Queue\Queueable;
 use Illuminate\Support\Facades\Cache;
@@ -123,16 +123,38 @@ final class MakeAssistReportJob implements ShouldQueue
 
     /**
      * A call of the person is over, and the money its token held is free: their reports that waited for it are asked for now,
-     * the oldest first. The next call may begin before the worker looks: then they wait on.
+     * the oldest first. The next call may begin before the worker looks: it leaves them their money (waitingCents()).
      */
     public static function wake(AssistSession $over): void
     {
         try {
-            foreach (self::waiting($over->user_id, $over->practice) as $session) {
-                self::dispatch($session->id);
+            foreach (self::unpaid($over->user_id, $over->practice)->get() as $session) {
+                if (self::waits($session) && $session->report['ai']['reason'] === AssistBudget::HELD) {
+                    self::dispatch($session->id);
+                }
             }
         } catch (Throwable $e) {
             report($e); // the end of a call never fails because of a report: the next look finds it
+        }
+    }
+
+    /**
+     * What the reports of [$session]'s person that wait for a call to be over may cost at most, in US cents, the oldest
+     * first: [$session] begins now, and leaves them room (RelayToken::claims()). Nothing of their calls is read for it.
+     *
+     * @return list<int>
+     */
+    public static function waitingCents(AssistSession $session): array
+    {
+        try {
+            $ids = self::unpaid($session->user_id, $session->practice)->pluck('id')->all();
+
+            // Some caches give a number back as text.
+            return array_values(array_map(intval(...), array_filter(Cache::many(array_map(AssistReport::needs(...), $ids)), is_numeric(...))));
+        } catch (Throwable $e) {
+            report($e); // the start of a call never fails because of a report: it waits on
+
+            return [];
         }
     }
 
@@ -210,8 +232,11 @@ final class MakeAssistReportJob implements ShouldQueue
         if (! $session instanceof AssistSession || ! $session->ended() || ($session->report_status !== 'queued' && ! self::forNow($session))) {
             return null;
         }
-        // Still the same in the way: the rest of the report is there already, and is not made again for nothing.
-        if ($session->report_status !== 'queued' && self::waits($session) && self::inTheWay($session) === $session->report['ai']['reason']) {
+        // Still the same in the way: the rest of the report is there already, and is not made again for nothing (but when the
+        // cache was emptied, so that it is known again what it needs).
+        $reason = $session->report['ai']['reason'] ?? null;
+        if ($session->report_status !== 'queued' && self::waits($session) && self::inTheWay($session) === $reason
+            && ($reason !== AssistBudget::HELD || Cache::has(AssistReport::needs($session->id)))) {
             return fn () => self::later($session);
         }
         $rev = $session->report_rev;
@@ -266,18 +291,17 @@ final class MakeAssistReportJob implements ShouldQueue
     }
 
     /**
-     * The person's reports of live calls, or of [$practice], that wait for a running call to be over, the oldest first.
+     * The person's calls, or practices, of the last two weeks whose report is there and whose AI part was never paid, the
+     * oldest first. Those that wait are among them; the reports of the others (encrypted) need not be read.
      *
-     * @return Collection<int, AssistSession>
+     * @return EloquentBuilder<AssistSession>
      */
-    private static function waiting(int $userId, bool $practice): Collection
+    private static function unpaid(int $userId, bool $practice): EloquentBuilder
     {
         return AssistSession::query()->withoutGlobalScope(WorkspaceScope::class)->where('user_id', $userId)->where('practice', $practice)
             ->where('started_at', '>', now()->subDays(AssistReport::WAIT_DAYS + 1))->where('report_status', 'ready')
-            // Most have the AI's part: it was paid, so their reports (encrypted) need not be read.
             ->whereNotExists(fn (Builder $q) => $q->from('assist_usage')->whereColumn('assist_usage.assist_session_id', 'assist_sessions.id')
-                ->where('assist_usage.kind', 'report')->whereIn('assist_usage.outcome', ['done', AssistBudget::PENDING]))
-            ->orderBy('started_at')->get()
-            ->filter(fn (AssistSession $session): bool => self::waits($session) && $session->report['ai']['reason'] === AssistBudget::HELD);
+                ->where('assist_usage.kind', 'report')->where('assist_usage.outcome', 'done'))
+            ->orderBy('started_at');
     }
 }

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Services\Assist;
 
 use App\Exceptions\ApiError;
+use App\Jobs\MakeAssistReportJob;
 use App\Models\AssistSession;
 use App\Models\User;
 use App\Services\InterfaceFlags;
@@ -74,11 +75,13 @@ final class RelayToken
         // time, as on any day: else that app would ask without a pause until the month is over.
         $atOnce = $session->claimed_at !== null && $now - $session->claimed_at->getTimestamp() < self::AT_ONCE_SECONDS;
         $expires = $now + min(900, $atOnce ? (int) config('assist.token_ttl_seconds', 900) : $this->lasts(now()));
+        // Only a session's first token makes room for the reports that wait (claims()): what a running one holds stays.
+        $reports = $session->claimed_at === null ? MakeAssistReportJob::waitingCents($session) : [];
         // The budget the token grants is kept on the session with the person's row locked, as Ask and the report
         // reserve theirs (AssistBudget): its unspent part is held back from what is left while the session is on.
-        $claims = DB::transaction(function () use ($session, $now, $expires): array {
+        $claims = DB::transaction(function () use ($session, $now, $expires, $reports): array {
             User::query()->whereKey($session->user_id)->lockForUpdate()->first();
-            $claims = $this->claims($session, $now, $expires);
+            $claims = $this->claims($session, $now, $expires, $reports);
             $session->forceFill(['claimed_cents' => (int) $claims['budget']['cents_left'], 'claimed_at' => now()->setTimestamp($now)])->save();
 
             return $claims;
@@ -139,11 +142,14 @@ final class RelayToken
     }
 
     /**
-     * The token's claims.
+     * The token's claims. [$reports] is what the reports that have waited for a call before this one may cost, in US cents,
+     * the oldest first: the budget leaves them as much as it keeps itself, at most. Without that somebody with one call
+     * after the other would get their reports only after the last one: between two calls the worker rarely looks in time.
      *
+     * @param  list<int>  $reports
      * @return array<string, mixed>
      */
-    public function claims(AssistSession $session, int $issuedAt, int $expiresAt): array
+    public function claims(AssistSession $session, int $issuedAt, int $expiresAt, array $reports = []): array
     {
         $plan = $this->plans->for($session->workspace_id, $session->user_id);
         $modes = $this->plans->modes($session->workspace_id, $session->practice, $session->user_id);
@@ -166,6 +172,13 @@ final class RelayToken
             'exp' => $expiresAt,
             'jti' => (string) Str::ulid(),
         ];
+        $room = intdiv($claims['budget']['cents_left'], 2);
+        foreach ($reports as $cents) {
+            if ($cents <= $room) {
+                $room -= $cents;
+                $claims['budget']['cents_left'] -= $cents;
+            }
+        }
         // Since CA-A10: screen help's looks left this month (the relay allows no more, and fewer when its per-session
         // count is lower). The relay takes no picture without it, so the super admin's carries a large number.
         $claims['screen_looks_left'] = $this->plans->screenLooksLeft($session->workspace_id, $session->user_id);

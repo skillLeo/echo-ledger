@@ -5,6 +5,9 @@ money, and the report of the session before it comes due half a minute after tha
 begun by then, the report had `ai.reason` `budget`, and nothing made it again. Now it has `ai.status` `skipped` with
 `ai.reason` `held` for as long, and the AI's part comes by itself when the running session is over, once, for what
 a report costs (asked for at that session's end, and every 15 minutes in case its app went away). `budget` means used up.
+A session that begins while a report has waited for the one before already leaves room for it: its first token grants
+that report's worst case less, at most half of what is left, and its next token everything. So a person with one call
+after the other gets each report while the call after the next one runs, at the latest.
 What waits, `held` and `resting`, waits until the call is 14 days old; then it has `failed` with `unavailable`.
 `POST /api/assist/sessions/{id}/ask` answers `402 budget_exhausted` with `reason: "held"` while only a running
 session holds the money ("A call is running now. Try again when it is over.", "A practice is running now. …"). The
@@ -805,6 +808,8 @@ Since 1.10.1 `budget.light_at_cents`: the month's Light line in US cents left (A
 switches at the same point (1.10.0). None in Practice, on a plan with no tier above Light (Free), or for the super admin.
 Since 1.10.9, while the server's AI is paused (Admin › Settings › Storage › Monthly limit › AI stops at), `budget.cents_left` is 0,
 `screen_looks_left` 0 and `light_at_cents` absent, whoever the person is.
+Since 1.10.TBD the first token of a session leaves out of `budget.cents_left` what reports that have waited for a session
+before it may cost (`ai.reason` `held`), at most half of what is left; the next token has it again.
 Since 1.10.4 `role`: `"companion"` for the phone's view of a running session (below); absent for the session's own
 token; any other value is refused. A companion token carries the session's `sid`, `sub` and `ws`; the relay reads
 none of its plan or budget claims and never lets it run or take over the session. Since 1.10.5 its `aud` is

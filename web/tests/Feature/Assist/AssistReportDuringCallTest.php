@@ -15,6 +15,7 @@ use App\Models\Workspace;
 use App\Services\Assist\AssistAsk;
 use App\Services\Assist\AssistAskAi;
 use App\Services\Assist\AssistPlans;
+use App\Services\Assist\AssistReport;
 use App\Services\Assist\AssistReportAi;
 use App\Services\Assist\AssistReportFailed;
 use App\Services\Assist\AssistTransport;
@@ -30,6 +31,7 @@ use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
+use Illuminate\Testing\TestResponse;
 use Livewire\Livewire;
 use Tests\Feature\Security\Support\ApiClient;
 use Tests\Feature\Security\Support\SecurityFixtures as Fx;
@@ -391,6 +393,90 @@ describe('a call right after a call', function () {
         $calls->until('09:32:00');
 
         expect($calls->report($a)['ai'])->toMatchArray(['status' => 'ready', 'runs' => 1])->and(reportCost($a))->toBe(ONE_REPORT);
+    });
+});
+
+describe('one call after the other, all day', function () {
+    it('gives each report its AI part while the call after the next one runs, at the latest', function (string $plan, bool $practice) {
+        $device = assistPerson($plan);
+        $calls = callsInARow($this, $device);
+        $left = $calls->left($practice);
+        $ids = [];
+        // Calls of 5 minutes with 20 seconds between two, and the worker never looks in between: so no report finds the money free.
+        foreach (range(1, $plan === 'free' ? 3 : 8) as $n) {
+            $ids[$n] = $calls->begin("invoice {$n}0", $practice ? ['practice' => true] : []);
+            // What the call may spend, what is free beside it and what was spent: never more than the month has.
+            expect(assistSessionOf($ids[$n])->claimed_cents + $calls->left($practice) + 100 * (float) AssistUsage::query()->sum('cost_usd'))->toBeLessThanOrEqual($left);
+            $calls->until(now()->addMinutes(2)->format('H:i:s'));
+            if ($n > 1) {
+                expect($calls->report($ids[$n - 1])['ai']['reason'])->toBe('held');
+            }
+            if ($n > 2) {
+                expect($calls->report($ids[$n - 2])['ai'])->toMatchArray(['status' => 'ready', 'runs' => 1], "the report of call {$n} less 2");
+            }
+            $calls->until(now()->addMinutes(3)->startOfMinute()->addSeconds(20)->format('H:i:s'));
+            $calls->end();
+            $calls->until(now()->addSeconds(20)->format('H:i:s'));
+        }
+
+        $calls->until(now()->addMinutes(3)->format('H:i:s'));
+        foreach ($ids as $n => $id) {
+            expect($calls->report($id)['ai'])->toMatchArray(['status' => 'ready', 'runs' => 1])->and(askedFor($this->ai, "invoice {$n}0"))->toBe(1)->and(reportCost($id))->toBe(ONE_REPORT);
+        }
+        expect($calls->failed)->toBe([])->and($calls->left($practice))->toBe($left - (int) ceil(3.77 * count($ids)));
+    })->with(['Pro' => ['pro', false], 'Free, whose month is 25 cents' => ['free', false], 'practice after practice' => ['pro', true]]);
+
+    /** A call begins while the report of the call before the last one still waits, with [$spent] US$ of the month gone; its tokens' cents. */
+    function nextCallsMoney(object $test, float $spent): array
+    {
+        [$calls, $a] = waitingReport($test);
+        assistSpend($a, $spent);
+        $calls->until('09:40:20');
+        $calls->end();
+        $calls->until('09:40:40');
+        $money = fn (TestResponse $answer): int => relayClaims($answer->json('relay.token'))['budget']['cents_left'];
+        $start = $calls->api()->postJson('/api/assist/sessions', ['platform' => 'desktop', 'mode' => 'fast', 'transports' => ['relay']])->assertCreated();
+        $free = $calls->left();
+        $test->travel(13)->minutes();
+
+        return [$money($start), $free, $money($calls->api()->postJson('/api/assist/sessions/'.$start->json('session.id').'/token')->assertOk()), $calls->left()];
+    }
+
+    it('leaves a report that waited for the call before no more than the call keeps, and only until its next token', function (float $spent, array $money) {
+        expect(nextCallsMoney($this, $spent))->toBe($money);
+    })->with([
+        'enough for both' => [5.0, [993, 7, 1000, 0]],
+        'just enough: 14 cents, and the report may cost 7' => [14.86, [7, 7, 14, 0]],
+        'too little: the call keeps all' => [14.87, [13, 0, 13, 0]],
+    ]);
+
+    it('knows again what a report needs after the cache was emptied', function () {
+        [$calls, $a] = waitingReport($this);
+        expect(cache()->get(AssistReport::needs($a)))->toBe(7);
+        cache()->flush();
+        $calls->until('09:50:00');
+        expect(cache()->get(AssistReport::needs($a)))->toBe(7)->and($calls->report($a)['ai']['reason'])->toBe('held');
+
+        // Once it is made nothing is kept for it any more.
+        $calls->end();
+        $calls->until('09:52:00');
+        $calls->begin('third invoice');
+        expect($calls->report($a)['ai']['status'])->toBe('ready')->and(cache()->get(AssistReport::needs($a)))->toBeNull()->and($calls->left())->toBe(0);
+    });
+
+    it('starts and ends a call also when nobody can say which reports wait', function () {
+        [$calls] = waitingReport($this);
+        $failed = 0;
+        DB::listen(function ($query) use (&$failed): void {
+            if (str_contains($query->sql, 'not exists') && str_contains($query->sql, 'assist_usage')) {
+                $failed++;
+                throw new RuntimeException('The database is away.');
+            }
+        });
+        $calls->end();
+        $calls->begin('third invoice');
+        $calls->end();
+        expect($failed)->toBe(3);
     });
 });
 

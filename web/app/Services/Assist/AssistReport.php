@@ -20,6 +20,7 @@ use App\Stt\LanguageChoice;
 use Closure;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\Cache;
 
 /**
  * The post-call report of a Live Assist session (v1.9 L7, docs/PLAN_V1_9.md L7), made by MakeAssistReportJob:
@@ -270,6 +271,7 @@ final class AssistReport
     private function words(AssistSession $session, ?AssistPrep $prep, OwnCall $own, array $qa, ?array $previous): array
     {
         $turns = $own->turns;
+        Cache::forget(self::needs($session->id));
         // Every run reserved, settled or left behind by a job that died: counted from the usage rows, never the report.
         $runs = self::runs($session);
         if (! $turns->contains('channel', 'me')) {
@@ -302,10 +304,14 @@ final class AssistReport
             return self::without('failed', 'unavailable', $runs, $previous);
         }
         if ($reservation === null) {
-            // Held for the call that runs now is not used up: MakeAssistReportJob asks again when that one is over.
-            return $this->budget->heldBack($session, $cents, withPending: false)
-                ? self::notNow($session, AssistBudget::HELD, $runs, $previous)
-                : self::without('skipped', 'budget', $runs, $previous);
+            if (! $this->budget->heldBack($session, $cents, withPending: false)) {
+                return self::without('skipped', 'budget', $runs, $previous);
+            }
+            // Held for the call that runs now is not used up: MakeAssistReportJob asks again when that one is over. The call
+            // after it leaves room for what this one needs.
+            Cache::put(self::needs($session->id), $cents, now()->addDays(self::WAIT_DAYS + 1));
+
+            return self::notNow($session, AssistBudget::HELD, $runs, $previous);
         }
         try {
             $answer = $this->ai->write($input);
@@ -438,6 +444,12 @@ final class AssistReport
         $prep = $session->prep;
         $input = $this->input($session, $prep instanceof AssistPrep ? $prep : null, $own, $this->pairs($session, $own->turns, $own->suggestions()));
         $this->budget->assertFits($session, self::worstCaseCents($this->ai->promptText($input)));
+    }
+
+    /** Where it is noted what the AI's part of a report that is HELD may cost, in US cents. */
+    public static function needs(string $sessionId): string
+    {
+        return 'assist.report.needs.'.$sessionId;
     }
 
     /** Whether [$session]'s report is there without the AI's part. */
