@@ -66,7 +66,7 @@ export const LANDING_MS = 12_000;
 const land = (next: readonly UploadItem[]) => {
   if (next.length !== landing.length) landing = next;
 };
-/** Taken out by the person (Cancel, Discard): they end there, and land nowhere. */
+/** Taken out by the person (Cancel, Discard, Delete): they end there, and land nowhere. */
 const dropped = new Set<string>();
 export const dropUpload = (id: string) => dropped.add(id);
 /** The list of recordings has these now. */
@@ -76,6 +76,9 @@ export function landed(ids: ReadonlySet<string>) {
   land(left);
   tell();
 }
+
+/** Only this leaves the queue because the server has it: all of it was sent, nothing stopped it since, and it is this account's. */
+const wentThrough = ({ item, now }: Held) => item.imported && !!item.sessionId && !item.heldFor && (now.state === "verifying" || (now.state === "uploading" && now.percent === 100));
 
 /** The core's queue as it is now (each list and the window's status line say it; the same one twice changes nothing). */
 export function noteUploads(items: readonly UploadItem[], at: number = Date.now()): void {
@@ -90,10 +93,10 @@ export function noteUploads(items: readonly UploadItem[], at: number = Date.now(
     next.set(item.id, { item, now: same ? before.now : now, pace });
   }
   const through: UploadItem[] = [];
-  for (const [id, { item, now }] of held) {
+  for (const [id, was] of held) {
     if (next.has(id)) continue;
     changed = true;
-    if (!dropped.delete(id) && item.imported && item.sessionId && (now.state === "verifying" || now.percent === 100)) through.push(item);
+    if (!dropped.delete(id) && wentThrough(was)) through.push(was.item);
   }
   held = next;
   if (through.length) {
@@ -107,7 +110,8 @@ export function noteUploads(items: readonly UploadItem[], at: number = Date.now(
 
 /**
  * Somebody hears the core's queue and notes it here, until the call it gives back. With nobody left what was noted is
- * old, so it goes: a file that is through by the time somebody looks again is simply in the list.
+ * old, so it goes: a file that is through by the time somebody looks again is simply in the list, and whoever signs in
+ * next reads no name of the account before.
  */
 let watchers = 0;
 export function watchUploads(): () => void {
@@ -116,6 +120,9 @@ export function watchUploads(): () => void {
     if (--watchers > 0) return;
     window.clearTimeout(quiet);
     held = new Map();
+    landing = [];
+    dropped.clear();
+    tell();
   };
 }
 

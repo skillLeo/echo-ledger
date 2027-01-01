@@ -8,6 +8,7 @@ import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import type { LibraryItem, UploadItem } from "../../lib/ipc";
 import { callsOf, emitEvent, flushAsync, resetTauriMock, respond } from "../../test/tauri";
 import { makeItem, makeUploadItem } from "../../test/fixtures";
+import { answerConfirmForTests } from "../../lib/confirm";
 import { kindOfUpload, rememberFiles, resetFilms } from "../../lib/films";
 import { resetUploadsNow } from "../../lib/uploadsNow";
 import { ImportSheetV2 } from "./ImportSheetV2";
@@ -44,9 +45,12 @@ async function show(uploads: UploadItem[], items: LibraryItem[] = [OLD], view: "
   respond("upload_discard", undefined);
   respond("upload_retry", undefined);
   respond("session_detail", { playback_url: null, speaker_names: {} });
-  render(<LibraryV2 scopeRequest={{ scope: { kind: "view", view }, seq: 1 }} />);
+  const shown = render(<LibraryV2 scopeRequest={{ scope: { kind: "view", view }, seq: 1 }} />);
   await act(flushAsync);
+  return shown;
 }
+/** The questions the app asks, answered with yes. */
+const answerConfirm = () => answerConfirmForTests(() => true);
 /** The core's queue changed. */
 const queue = async (uploads: UploadItem[]) => {
   respond("upload_list", uploads);
@@ -66,6 +70,7 @@ beforeEach(() => {
   window.localStorage.clear();
   resetUploadsNow();
   resetFilms();
+  answerConfirmForTests(null);
   vi.useFakeTimers({ toFake: ["Date"], now: NOW });
   vi.mocked(model.rowModel).mockClear();
 });
@@ -304,6 +309,24 @@ describe("from the queue to its place in the list", () => {
     await queue([{ ...going, id: "u9", sessionId: "s9", title: "Price list" }, ...others]);
     await queue(others);
     expect(screen.queryByText("Price list")).toBeNull();
+  });
+
+  it.each([
+    ["stopped with all of it sent", { state: "failed", lastError: "The server could not verify this upload." }, "Discard"],
+    ["another account's", { state: "verifying", heldFor: "sara@example.test" }, "Discard"],
+    ["kept here for space", { state: "storage_full" }, "Delete"],
+  ] as const)("one taken out on Needs you is nowhere said to be uploaded: %s", async (_, over, action) => {
+    answerConfirm();
+    const taken = file("u1", "Interview", { progress: 100, sessionId: "s1", ...over });
+    const { rerender } = await show([taken], [OLD], "needs");
+    fireEvent.click(within(rowOf("Interview")).getByRole("button", { name: action }));
+    await act(flushAsync);
+    expect(callsOf("upload_discard")).toEqual([{ id: "u1" }]);
+    await queue([]);
+    rerender(<LibraryV2 scopeRequest={{ scope: { kind: "view", view: "all" }, seq: 2 }} />);
+    await act(flushAsync);
+    expect(screen.queryByText("Interview")).toBeNull();
+    expect(files()).toBeNull();
   });
 
   it("the queue's files: those that are through first, then its own order; none the list says more of", () => {

@@ -150,6 +150,27 @@ describe("a file that is through", () => {
     expect(result.current).toEqual([]);
   });
 
+  it("is none that failed, waits for space or for an answer, or is another account's, however much of it was sent", () => {
+    const { result } = through();
+    const why = { lastError: "The server could not verify this upload." };
+    act(() => noteUploads([
+      file("a", "failed", 100, why), file("b", "storage_full", 100), file("c", "queued", 100, why), file("d", "queued", 100), file("e", "uploading", 100, { heldFor: "sara@example.com" }),
+      file("f", "verifying", 100, { heldFor: "sara@example.com" }),
+    ]));
+    act(() => noteUploads([]));
+    expect(result.current).toEqual([]);
+  });
+
+  it("is forgotten with the last list that looks: the next sign-in may be another account's", () => {
+    const { result } = through();
+    const unwatch = watchUploads();
+    act(() => noteUploads([file("a", "verifying", 100)]));
+    act(() => noteUploads([]));
+    expect(result.current).toEqual(["a"]);
+    act(() => unwatch());
+    expect(result.current).toEqual([]);
+  });
+
   it("is not one that stopped on the way, one the server never had, one recorded here, or one the person took out", () => {
     const { result } = through();
     act(() => noteUploads([

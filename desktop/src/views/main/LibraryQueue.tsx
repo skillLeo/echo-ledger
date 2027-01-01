@@ -282,10 +282,16 @@ export function useLibraryQueue(notify: Notify, lang?: Lang) {
     }
   };
 
+  /** Every way out of the queue by the person's hand: what goes so is nowhere said to be uploaded. */
+  const takeOut = (id: string) => {
+    dropUpload(id);
+    return api.uploadDiscard(id);
+  };
+
   const discardUpload = async (item: UploadItem) => {
     // An imported file is still on the computer where it came from, so only a recording made here is asked about.
     if (!item.imported && !(await confirmAction(discardUploadQuestion([item], lang)))) return;
-    if (await perform(item.id, () => api.uploadDiscard(item.id), t("Discarded"))) setUploads((list) => list.filter((i) => i.id !== item.id));
+    if (await perform(item.id, () => takeOut(item.id), t("Discarded"))) setUploads((list) => list.filter((i) => i.id !== item.id));
   };
 
   /** Every recording that waits for one account, after one confirmation. */
@@ -295,7 +301,7 @@ export function useLibraryQueue(notify: Notify, lang?: Lang) {
     let done = 0;
     try {
       for (const item of items) {
-        if (await perform(item.id, () => api.uploadDiscard(item.id))) {
+        if (await perform(item.id, () => takeOut(item.id))) {
           setUploads((list) => list.filter((i) => i.id !== item.id));
           done++;
         }
@@ -309,12 +315,11 @@ export function useLibraryQueue(notify: Notify, lang?: Lang) {
   /** A recording kept here for full storage (STO-C): deleted from this computer after asking; nothing is on the server. */
   const deleteHeld = async (item: UploadItem) => {
     if (!(await confirmAction(heldDeleteQuestion(lang)))) return;
-    if (await perform(item.id, () => api.uploadDiscard(item.id), t("Deleted"))) setUploads((list) => list.filter((i) => i.id !== item.id));
+    if (await perform(item.id, () => takeOut(item.id), t("Deleted"))) setUploads((list) => list.filter((i) => i.id !== item.id));
   };
 
   const cancelImport = async (item: UploadItem) => {
-    dropUpload(item.id);
-    if (await perform(item.id, () => api.uploadDiscard(item.id), t("Import cancelled"))) setUploads((list) => list.filter((i) => i.id !== item.id));
+    if (await perform(item.id, () => takeOut(item.id), t("Import cancelled"))) setUploads((list) => list.filter((i) => i.id !== item.id));
   };
 
   // The claim row (the claim step): what was recorded here before anyone's account on this server was known, offered
@@ -384,7 +389,7 @@ export function useLibraryQueue(notify: Notify, lang?: Lang) {
     let done = 0;
     try {
       for (const item of items) {
-        if (await perform(item.id, () => api.uploadDiscard(item.id))) {
+        if (await perform(item.id, () => takeOut(item.id))) {
           setUploads((list) => list.filter((i) => i.id !== item.id));
           done++;
         }
