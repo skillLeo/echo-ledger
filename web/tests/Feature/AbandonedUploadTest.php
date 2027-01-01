@@ -14,7 +14,7 @@ use Illuminate\Support\Facades\Artisan;
 
 /*
 | An upload abandoned for a week is removed with its parts and its recording shows as Failed (Recording::pruning). Its
-| audio is gone from the server, so nothing here can retry it: no Retry button, no "Failed · Retry", and words that say
+| audio is gone from the server, so nothing here can retry it: no Retry button, only "Not uploaded", and words that say
 | what happened and what helps.
 */
 
@@ -38,7 +38,7 @@ it('offers no Retry for an abandoned upload whose parts were removed, from this 
         ->and($problem['title'])->toBe('The upload did not finish')
         ->and($problem['detail'])->toStartWith('Nothing more arrived for a week')
         ->and(str_contains($problem['detail'], 'Upload the file again'))->toBe($device === SourceDevice::Web)
-        ->and(V2RecordingRow::status($session))->toMatchArray(['label' => 'Failed', 'tone' => 'danger', 'state' => 'failed']);
+        ->and(V2RecordingRow::status($session))->toMatchArray(['label' => 'Not uploaded', 'tone' => 'danger', 'state' => 'failed']);
 })->with([
     'from this browser' => [SourceDevice::Web],
     'from a phone' => [SourceDevice::Phone],
@@ -50,5 +50,5 @@ it('still offers Retry for an upload from this browser that failed with its part
         'sha256' => str_repeat('a', 64), 'chunk_size_bytes' => 10, 'total_chunks' => 2, 'received_chunks' => [0], 'upload_status' => UploadStatus::Failed]);
 
     expect(FailedUpload::for($session)['retry'])->toBe(FailedUpload::RETRY_UPLOAD)
-        ->and(V2RecordingRow::status($session)['label'])->toBe('Failed · Retry');
+        ->and(V2RecordingRow::status($session)['label'])->toBe('Upload interrupted');
 });

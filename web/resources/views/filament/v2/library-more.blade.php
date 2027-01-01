@@ -11,6 +11,8 @@
     $next = min(\App\Filament\Resources\CaptureSessions\Pages\ListCaptureSessions::V2_CHUNK, max(0, $total - $shown));
 @endphp
 @if ($this->v2Moving !== [])
+    {{-- What the newest recordings needed: the rows on their way work out of it when they will be ready (filament.v2.on-the-way-script). --}}
+    <div hidden data-on-the-way-took="{{ json_encode(\App\Filament\Support\OnTheWay::took((int) \App\Services\Workspaces\CurrentWorkspace::id(), (int) \App\Services\Workspaces\CurrentWorkspace::userId())) }}"></div>
     <div hidden wire:poll.{{ \App\Filament\Resources\CaptureSessions\Tables\CaptureSessionsTable::LIVE_POLL }}="v2Poll" data-v2-poll></div>
 @endif
 @if ($next > 0 && $shown >= \App\Filament\Resources\CaptureSessions\Pages\ListCaptureSessions::V2_MAX)

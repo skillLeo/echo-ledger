@@ -115,7 +115,7 @@ it('shows the spinner and the share in the classic Library row, and "Couldn\'t c
         ->toContain('Couldn&#039;t convert to Roman Urdu')->toContain('wire:poll.5s');
 });
 
-it('shows "Converting to Roman Urdu…" with a spinner in the new Library\'s rows, also before the job has started', function () {
+it('shows "Converting to Roman Urdu…" with its ring in the new Library\'s rows, also before the job has started', function () {
     u19V2();
     u19Recording($this);
     u19Recording($this, ['status' => 'making', 'started_at' => now()->toAtomString(), 'lines_done' => 6, 'lines_total' => 10], ['title' => 'Second']);
@@ -124,7 +124,8 @@ it('shows "Converting to Roman Urdu…" with a spinner in the new Library\'s row
     $html = $this->panelComponent(ListCaptureSessions::class)->html();
     // No live region on rows: a list of them would talk over each other.
     expect($html)->not->toMatch('/role="status" data-converting/');
-    expect($html)->toContain('v2-spinner')->toContain('Converting to Roman Urdu…<')->toContain('Converting to Roman Urdu… 60%')
+    // An empty circle before the first lines are counted, then as far as it is; nothing turns for a number nobody has.
+    expect($html)->toContain('v2-ring is-none')->toContain('aria-valuenow="60"')->not->toContain('v2-spinner')->toContain('Converting to Roman Urdu…<')->toContain('Converting to Roman Urdu… 60%')
         ->and(substr_count($html, 'data-converting'))->toBe(2);
 });
 

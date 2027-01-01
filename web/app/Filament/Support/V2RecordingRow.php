@@ -7,6 +7,7 @@ namespace App\Filament\Support;
 use App\Enums\SessionStatus;
 use App\Enums\SourceApp;
 use App\Enums\SourceDevice;
+use App\Enums\TranscriptErrorCode;
 use App\Enums\TranscriptStatus;
 use App\Filament\Resources\CaptureSessions\Tables\CaptureSessionsTable;
 use App\Http\Resources\LibraryItemResource;
@@ -21,7 +22,7 @@ use Illuminate\Support\Carbon;
 
 /**
  * One recording as the v2.0 Library draws it (the apps' RecordingRow): the source's glyph, the title, at most one
- * state (only the glossary's: Audio only, Transcribing…, Waiting to upload, Failed · Retry, and Waiting), a second line (the source and the
+ * state (only the glossary's: Audio only, Transcribing…, Waiting to upload, Transcription failed, and Waiting), a second line (the source and the
  * project or caller), and on the end the time above the length. Since U9 (contract 2.0.0-i, parity plan 3) also the
  * row's indicators: the unread dot, the important star, its labels' colour dots, "Audio · N days left" and a snippet
  * of what was said.
@@ -44,6 +45,7 @@ final class V2RecordingRow
      * @return array{id: string, title: string, icon: string, source: string, line: string, device: string|null, pinned: bool, kept: bool,
      *     time: string, full_time: string, iso: string, app: string, device_kind: string|null, source_words: string, quick_source: string, quick_source_words: string, length: string, status: array{label: string, tone: string, icon: string}|null,
      *     important: bool, unread: bool, snippet: string|null, labels: list<array{name: string, class: string, own: string|null}>, more_labels: list<string>, left: array{text: string, days: int, soon: bool}|null,
+     *     way: array{step: string, percent: int|null, line: string, short: string|null, done: float, left: int|null, ran: int, sound: float|null, plain: bool}|null, again: bool,
      *     converting: array{state: string, view: string, label: string, percent: int|null}|null, state: string, project: string|null, label_keys: list<string>, audio: bool, ai: bool}
      */
     public static function for(CaptureSession $session): array
@@ -52,18 +54,22 @@ final class V2RecordingRow
         $at = $session->started_at->copy()->setTimezone($zone);
         $labels = $session->relationLoaded('labels') ? $session->labels->map(fn (SessionLabel $l): string => $l->label)->all() : [];
         $with = $session->client->name ?? (filled($session->caller_name) ? $session->caller_name : null);
-        // A file that came in as a file reads Imported, with the file glyph and no app's mark, as the desktop's row.
+        // A file that came in as a file reads Imported (a film Video), with its own sign and no app's mark, as the desktop's row.
         $quick = LibraryFilters::source($session->source_app->value, $session->origin);
         $imported = $quick === 'imported';
-        $source = $imported ? __('Imported') : self::source($session->source_app);
+        // The server keeps a film as its sound; its name says what it was.
+        $film = $imported && OnTheWay::isFilm($session->file_name);
+        $source = $imported ? __($film ? 'Video' : 'Imported') : self::source($session->source_app);
         // The device it came from, as the classic row says it ("WhatsApp · Galaxy S25"); a web upload says so.
         $device = $session->device !== null ? $session->device->name : ($session->source_device === SourceDevice::Web ? __('Web upload') : null);
         $status = self::status($session);
+        $unread = $session->relationLoaded('opens') && $session->opens->isEmpty();
 
         return [
             'id' => (string) $session->id,
             'title' => $session->displayTitle(),
-            'icon' => $imported ? 'file' : self::glyph($session->source_app),
+            // An imported file's sign says what it is, as in the group Importing: a film or a sound (never the voice note's mark).
+            'icon' => $imported ? ($film ? 'film' : 'wave') : self::glyph($session->source_app),
             // Since U9b (WEB-LIB-020): the app's own mark with the device it came from, named as the desktop names it.
             'app' => $imported ? null : $session->source_app->value,
             'device_kind' => self::deviceKind($session->source_device),
@@ -72,7 +78,8 @@ final class V2RecordingRow
             'quick_source' => $quick,
             'quick_source_words' => LibraryFilterBar::optionLabel('source', $quick),
             'source' => $source,
-            'line' => implode(' · ', array_filter([$source, $device, $with, $labels[0] ?? null])),
+            // Until it is opened an imported file with a title of its own says which file it was.
+            'line' => OnTheWay::from($session, $unread) ?? implode(' · ', array_filter([$source, $device, $with, $labels[0] ?? null])),
             'device' => $device,
             'pinned' => (bool) $session->pinned,
             // PIN-01: kept forever, so the selection's ⋮ offers Delete with plan (data-kept).
@@ -87,7 +94,11 @@ final class V2RecordingRow
             'converting' => $status === null ? RecordingProgress::conversion($session) : null,
             'important' => (bool) $session->important,
             // The unread dot: this person has not opened it yet (only known when the list loaded their opens).
-            'unread' => $session->relationLoaded('opens') && $session->opens->isEmpty(),
+            'unread' => $unread,
+            // On its way (uploading, transcribed, improved): the ring round its mark, its line and the time left.
+            'way' => OnTheWay::of($session),
+            // Its one Try again, only where a second try can help.
+            'again' => ($status['state'] ?? null) === 'failed' && $status['tone'] === 'danger' && OnTheWay::canTryAgain($session),
             'snippet' => self::snippet($session),
             'labels' => self::labelDots($session, $labels),
             // Since 2.0.0-cf (row_menu_v2): the labels past the dots, counted after them ("+2") and named.
@@ -209,7 +220,8 @@ final class V2RecordingRow
     /**
      * The one state a row may carry, never "Completed": the glossary's (docs/PLAN_V2_1_POLISH.md section 1), from the
      * recording's one Status (LibraryFilters::status and ::state, as its facets and the Library's places count it).
-     * Failed · Retry is the only red; Audio only is plain grey text; a transcribed row shows its words instead.
+     * A failure is the only red, and says which: the upload's or the transcription's; the plan's limit is none. Audio only
+     * is plain grey text; a transcribed row shows its words instead.
      *
      * @return array{label: string, tone: string, icon: string, state: string}|null
      */
@@ -221,12 +233,14 @@ final class V2RecordingRow
                 $session->started_at->getTimestamp(), now()->getTimestamp()));
 
         return match ($state) {
-            // A failure with no audio in it says so: Retry would not help. Nor for an upload abandoned for a week, whose
-            // parts and recording were removed (Recording::pruning): only Failed.
+            // A failure with no audio in it says so: trying again would not help. Nor for an upload abandoned for a week,
+            // whose parts and recording were removed (Recording::pruning): only that it isn't uploaded.
             'failed' => match (true) {
-                $session->hasNoAudio() => ['label' => __('No audio'), 'tone' => 'danger', 'icon' => 'alert', 'state' => $state],
-                self::uploadGone($session) => ['label' => __('Failed'), 'tone' => 'danger', 'icon' => 'alert', 'state' => $state],
-                default => ['label' => __('Failed · Retry'), 'tone' => 'danger', 'icon' => 'alert', 'state' => $state],
+                $session->hasNoAudio() => ['label' => __('No audio'), 'tone' => 'danger', 'icon' => 'warning', 'state' => $state],
+                self::uploadGone($session) => ['label' => __('Not uploaded'), 'tone' => 'danger', 'icon' => 'warning', 'state' => $state],
+                LibraryItemResource::uploadFailed($session) => ['label' => __('Upload interrupted'), 'tone' => 'danger', 'icon' => 'warning', 'state' => $state],
+                $final?->error_code === TranscriptErrorCode::BudgetExceeded->value => ['label' => __('This month\'s transcription limit was reached.'), 'tone' => 'quiet', 'icon' => 'warning', 'state' => $state],
+                default => ['label' => __('Transcription failed'), 'tone' => 'danger', 'icon' => 'warning', 'state' => $state],
             },
             'waiting' => ['label' => __('Waiting'), 'tone' => 'neutral', 'icon' => 'clock', 'state' => $state],
             'waiting_to_upload' => ['label' => __('Waiting to upload'), 'tone' => 'quiet', 'icon' => 'upload', 'state' => $state],

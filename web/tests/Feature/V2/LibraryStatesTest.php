@@ -148,8 +148,8 @@ it('lists as many rows in each console place as its count says, and the Audio on
                 expect(array_filter($rows, fn (string $row): bool => ! str_contains($row, 'Audio only')))->toBe([], "{$name}: every Audio only row says so");
             }
             if ($place === 'needs_you') {
-                // "Failed · Retry", or "Failed" alone when no recording is left to retry (an upload abandoned and removed).
-                $failed = array_filter($rows, fn (string $row): bool => str_contains($row, 'Failed'));
+                // Which failed: the transcription or the upload; "Not uploaded" when no recording is left of it (an upload abandoned and removed).
+                $failed = array_filter($rows, fn (string $row): bool => preg_match('/Transcription failed|Upload interrupted|Not uploaded|No audio/', $row) === 1);
                 expect(count($failed))->toBe(app(LibraryFacets::class)->needsYou((int) $owner->current_workspace_id, $owner->id)['failed'], "{$name}: the failed are in Needs you");
             }
             if ($place === 'all') {
@@ -241,7 +241,7 @@ it('uses the glossary\'s words in the console: the place, the rows and the Statu
     [$owner] = stateAccounts()['every state'];
     $this->actingAs($owner, 'web');
     $html = (string) $this->get('/app/sessions')->assertOk()->getContent();
-    expect($html)->toContain('Audio only')->toContain('Transcribing…')->toContain('Failed · Retry')->toContain('Waiting to upload')
+    expect($html)->toContain('Audio only')->toContain('Transcribing…')->toContain('Transcription failed')->toContain('Waiting to upload')
         ->not->toContain('Untranscribed')->not->toContain('Not transcribed');
     $status = collect(collect(Livewire::test(ListCaptureSessions::class)->instance()->filterPanel())->firstWhere('key', 'status')['options'])->pluck('label', 'value')->all();
     // Status `processing` holds uploads on their way and transcripts being written: named for both (In progress).
@@ -252,7 +252,7 @@ it('uses the glossary\'s words in the console: the place, the rows and the Statu
     $owner->forceFill(['console_preferences' => $prefs])->save();
     $this->actingAs($owner->fresh(), 'web');
     $urdu = (string) $this->get('/app/sessions')->assertOk()->getContent();
-    foreach (['Audio only', 'Transcribing…', 'Failed · Retry', 'Waiting to upload'] as $word) {
+    foreach (['Audio only', 'Transcribing…', 'Transcription failed', 'Waiting to upload'] as $word) {
         expect($urdu)->toContain(__($word, [], 'ur'));
         expect(__($word, [], 'ur'))->not->toBe($word, "{$word} has its Urdu");
     }

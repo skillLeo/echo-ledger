@@ -6,12 +6,16 @@ namespace App\Filament\Concerns;
 
 use App\Filament\Resources\CaptureSessions\CaptureSessionResource;
 use App\Filament\Support\ConsoleV2;
+use App\Filament\Support\Notice as Notification;
+use App\Filament\Support\OnTheWay;
 use App\Filament\Support\Refusal;
 use App\Models\CaptureSession;
+use App\Services\FinalTranscriptCoordinator;
 use App\Services\LibraryOrganiser;
 use App\Services\Views\TranscriptViews;
 use App\Services\Workspaces\ConsoleAccess;
 use App\Services\Workspaces\CurrentWorkspace;
+use App\Support\Limits;
 use RuntimeException;
 
 /**
@@ -58,6 +62,28 @@ trait LibraryRowActions
 
             return;
         }
+        $this->libraryRowChanged();
+    }
+
+    /**
+     * Try again on the row of a recording that could not be transcribed, as the recording page's Retry: a new run of its
+     * final transcript, where a second try can help (OnTheWay::canTryAgain). The person's own; never from a read-only console.
+     */
+    public function transcribeAgain(string $id): void
+    {
+        if (! ConsoleV2::library() || ConsoleAccess::readOnly()) {
+            return;
+        }
+        $session = CaptureSession::query()->where('workspace_id', (int) CurrentWorkspace::id())->ofPerson()->with('finalTranscript')->find($id);
+        if (! $session instanceof CaptureSession || ! OnTheWay::canTryAgain($session)) {
+            return;
+        }
+        if (! Limits::take('transcribe-again:'.auth()->id(), 10, 60)) {
+            Notification::make()->title(__('Too many requests. Try again in a minute.'))->warning()->send();
+
+            return;
+        }
+        app(FinalTranscriptCoordinator::class)->start($session, $session->finalTranscript);
         $this->libraryRowChanged();
     }
 

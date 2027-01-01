@@ -89,7 +89,7 @@ it('marks a failed recording on Home as the Library does, and leaves out a call 
     expect($html)->toContain('Finished call')->toContain('Call with +92 300 1234567')->toContain('Weekly sync')
         ->not->toContain('WhatsApp call')
         ->and(substr_count($html, 'data-recent-status="failed"'))->toBe(2)
-        ->and($html)->toContain('Failed · Retry');
+        ->and($html)->toContain('Transcription failed');
     $this->get('/app/sessions')->assertOk()->assertDontSee('WhatsApp call');
 });
 
