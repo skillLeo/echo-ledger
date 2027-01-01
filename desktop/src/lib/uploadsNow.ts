@@ -238,6 +238,9 @@ export function useOpenPage(session: string): void {
 }
 const GOING: readonly UploadItem["state"][] = ["queued", "uploading", "verifying"];
 
+/** The recording of the open page, by its id on the server; null on any other page. */
+export const openPageNow = (): string | null => openPage;
+
 /** What the window's status line says of the queue: the file that goes up now, else one that is checked, else one that waits for an answer. */
 export type Sending = {
   percent: number | null;

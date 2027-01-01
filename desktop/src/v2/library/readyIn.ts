@@ -3,15 +3,17 @@
 // take: by the server's own word, and by what the person's newest recordings really needed for a minute of sound
 // (lib/took.ts). While one of the numbers isn't known nothing stands there. It is rounded up, and what stands there changes
 // once a minute at most, and never for a moment only.
-import { useCallback, useEffect, useSyncExternalStore } from "react";
-import type { LibraryItem, ViewsSummary } from "../../lib/ipc";
-import { soundOf, useImporting } from "../../lib/importing";
+import { useCallback, useEffect, useRef, useSyncExternalStore } from "react";
+import { api, listenTo, type LibraryItem, type ViewsSummary } from "../../lib/ipc";
+import { isSent, soundOf, useImporting } from "../../lib/importing";
 import { defaultViewOf } from "../../lib/progress";
 import { learnTook, perMinute, tookNow, type Took } from "../../lib/took";
-import { hearUploads, uploadOf } from "../../lib/uploadsNow";
+import { hearUploads, openPageNow, uploadOf } from "../../lib/uploadsNow";
 import { t, tc } from "../../i18n";
+import { needsReason } from "./facets";
+import { useFrontRefresh } from "./liveLibrary";
 import { rowState, wayOf } from "./model";
-import { syncedNow } from "./syncClock";
+import { syncedNow, syncLibrary } from "./syncClock";
 
 /** What is known of a recording on its way: its step, and of that step. */
 export type Known = {
@@ -90,8 +92,12 @@ type Step = {
   eta: { left: number; at: number; of: string } | null;
   sound: number | null;
   plain: boolean;
+  /** For a day now: nothing goes on there, and Needs you has it. */
+  stuck: boolean;
 };
 const steps = new Map<string, Step>();
+/** This computer's files that are sent, and of which the list has an old word. */
+let arrived: ReadonlySet<string> = new Set();
 /** The files that went up under these eyes and that the lists say nothing of yet: since when all of each is there (null: it still goes up). */
 const sent = new Map<string, number | null>();
 const said = new Map<string, Said>();
@@ -100,12 +106,16 @@ const said = new Map<string, Said>();
 const PLAIN: readonly (string | null | undefined)[] = ["en", "ar"];
 const share = (p: { done: number; total: number } | null | undefined, from = 1) => (p && p.total >= from ? Math.min(1, Math.max(0, p.done / p.total)) : 0);
 
-/** The recordings as a list has them now; true while one of them is transcribed or improved. */
+/** The recordings as the list has them now, all of them; true while one of them is transcribed or improved. */
 export function noteRecordings(items: readonly LibraryItem[], viewsOf: (item: LibraryItem) => ViewsSummary | null | undefined = (i) => i.transcript?.views, now: number = Date.now()): boolean {
   let going = false;
+  const gone = new Set(steps.keys());
+  const old = new Set<string>();
   for (const item of items) {
     const views = viewsOf(item);
     const way = item.deleted ? null : wayOf(item, rowState(item), views);
+    gone.delete(item.id);
+    if (way?.step === "upload" && isSent(item.id)) old.add(item.id);
     if (!way || way.step === "upload") {
       // Ready, or stopped: another try is another matter.
       if (steps.delete(item.id) || !way) said.delete(item.id);
@@ -128,9 +138,13 @@ export function noteRecordings(items: readonly LibraryItem[], viewsOf: (item: Li
       eta: left === null ? null : was?.eta?.left === left && was.eta.of === item.updated_at ? was.eta : { left, at: now, of: item.updated_at },
       sound: (item.duration_ms || soundOf(item.id) || 0) / MINUTE || null,
       plain: PLAIN.includes(item.language),
+      stuck: needsReason(item, now) === "stuck",
     });
   }
+  for (const id of gone) steps.delete(id);
+  arrived = old;
   refresh(now);
+  count();
   return going;
 }
 
@@ -216,19 +230,83 @@ export function useReadyIn(key: string | null | undefined): string | null {
   return minutes === null ? null : soonWords(minutes);
 }
 
-/** A page that shows recordings tells here what it has of them; while one is on its way, what the newest took is learned. */
-export function useReadyTimes(items: readonly LibraryItem[] | null, viewsOf?: (item: LibraryItem) => ViewsSummary | null | undefined): void {
+/** What is transcribed or improved for this person: how many, and how many of the open page, which says it itself (0 or 1). */
+export type AtWork = { count: number; apart: number };
+const NOBODY: AtWork = { count: 0, apart: 0 };
+let atWork = NOBODY;
+const hearsWork = new Set<() => void>();
+function count(): void {
+  const open = openPageNow();
+  const ids = [...[...steps].filter(([, s]) => !s.stuck).map(([id]) => id), ...arrived];
+  const apart = ids.filter((id) => id === open).length;
+  if (ids.length - apart === atWork.count && apart === atWork.apart) return;
+  atWork = { count: ids.length - apart, apart };
+  hearsWork.forEach((l) => l());
+}
+
+/** The pages that tell it, now. */
+let pages = 0;
+/** The first page of the app opens with the window: a list is read for the status line only where none of them shows one. */
+const PAGES_FIRST_MS = 1_000;
+const ASK_MS = 15_000;
+/**
+ * The same for the window's status line, on every page: with no list open it reads the saved one when it changed, and
+ * while something goes on it asks the server for the end of it.
+ */
+export function useAtWork(): AtWork {
+  const live = useRef(true);
+  useEffect(() => {
+    live.current = true;
+    const look = () => {
+      if (pages === 0) void api.library().then((items) => live.current && pages === 0 && Array.isArray(items) && noteRecordings(items), () => undefined);
+    };
+    const first = window.setTimeout(look, PAGES_FIRST_MS);
+    const un = listenTo("library:updated", look);
+    return () => {
+      live.current = false;
+      window.clearTimeout(first);
+      void un.then((f) => f()).catch(() => undefined);
+    };
+  }, []);
+  useFrontRefresh(() => {
+    if (pages === 0 && steps.size + arrived.size > 0) void syncLibrary({ quiet: true }).then((items) => pages === 0 && noteRecordings(items), () => undefined);
+  }, ASK_MS, false);
+  const subscribe = useCallback((listener: () => void) => {
+    hearsWork.add(listener);
+    const unhear = hearUploads(count);
+    // A page may have opened before this line was there to hear it.
+    count();
+    return () => {
+      hearsWork.delete(listener);
+      unhear();
+    };
+  }, []);
+  const read = () => atWork;
+  return useSyncExternalStore(subscribe, read, read);
+}
+
+/**
+ * A page that shows recordings tells here what it has of them, and while one is on its way what the newest took is learned.
+ * `one`: the page of a window of its own has a single one to tell of, and nothing to learn from.
+ */
+export function useReadyTimes(items: readonly LibraryItem[] | null, viewsOf?: (item: LibraryItem) => ViewsSummary | null | undefined, { one = false } = {}): void {
   const importing = useImporting().length > 0;
+  useEffect(() => {
+    pages++;
+    return () => void pages--;
+  }, []);
   useEffect(() => {
     if (!items) return;
     const going = noteRecordings(items, viewsOf);
-    if (going || importing) void learnTook(items).then(() => refresh());
-  }, [items, viewsOf, importing]);
+    if (!one && (going || importing)) void learnTook(items).then(() => refresh());
+  }, [items, viewsOf, importing, one]);
 }
 
 /** For tests: nothing is on its way, and nobody looks. */
 export function resetReadyIn(): void {
   steps.clear();
+  arrived = new Set();
+  atWork = NOBODY;
   sent.clear();
   said.clear();
   lines.clear();

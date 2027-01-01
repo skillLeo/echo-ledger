@@ -51,7 +51,7 @@ export default function RecordingWindowApp() {
     return () => void un.then((f) => f());
   }, [read]);
   // Its page says when it will be ready, as in the main window.
-  useReadyTimes(useMemo(() => (item ? [item] : null), [item]));
+  useReadyTimes(useMemo(() => (item ? [item] : null), [item]), undefined, { one: true });
   const title = item?.title?.trim() || t("Recording");
   useEffect(() => {
     void getCurrentWebviewWindow().setTitle(item === null ? "EchoLedger" : `${title} — EchoLedger`).catch(() => undefined);

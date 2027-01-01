@@ -1,5 +1,6 @@
 // UX-05: the panel's foot is one 32 px status line, in place of "Ready to record", "Synced 2 min ago" and the uploads'
 // line. Normally "✓ Synced · Auto-record on" (a viewer's: "Recording is off for viewers", a grey dot, nothing to fix);
+// while something is on its way that ("Uploading 2 recordings…", "Transcribing 1 recording…"), never that all is synced;
 // while recording what and for how long; on a problem the problem and its
 // one action on the line itself ("Calls won't record · Fix", "3 not uploaded · Try again", "2 wait for space · Free up",
 // "Couldn't sync · Try again", "3 waiting to upload · Update"), in the few words the panel has room for beside it; uploads
@@ -15,6 +16,7 @@ import { Icon, Icons, Ring } from "../components";
 import { useSyncClock, useSyncSpeaker } from "../library/syncClock";
 import { pausedWhy } from "../../lib/progress";
 import { useSending } from "../../lib/uploadsNow";
+import { useAtWork } from "../library/readyIn";
 import { t, tc } from "../../i18n";
 import type { ServerNotices } from "../../lib/ipc";
 import { openFreeUp } from "../../lib/storage";
@@ -43,6 +45,10 @@ export type PanelLineInput = {
   held?: number;
   /** The uploads wait and go on by themselves: why, in a word or two (lib/progress.ts pausedWhy). */
   paused?: string | null;
+  /** Recordings being transcribed or improved. */
+  atWork?: number;
+  /** What the open page says of its own recording, on its way up or at work: it isn't said here again (0 or 1). */
+  apart?: number;
 };
 
 export type PanelLine = {
@@ -57,7 +63,7 @@ export type PanelLine = {
   action?: "fix" | "retry" | "space" | "sync" | "update" | "record";
 };
 
-/** What the line says (pure): recording first, then a problem, then uploads or a sync under way, else all is well. */
+/** What the line says (pure): recording first, then a problem, then what is on its way, else all is well. */
 export function panelLine(s: PanelLineInput): PanelLine {
   if (s.status.kind === "recording") return { tone: "recording", text: s.status.text, ...(s.status.time ? { time: s.status.time } : {}) };
   if (s.status.kind === "setup") return { tone: "problem", text: t("Calls won't record"), action: "fix" };
@@ -82,6 +88,10 @@ export function panelLine(s: PanelLineInput): PanelLine {
   if (s.syncedAt === null) {
     return { tone: "quiet", text: s.auto === null ? t("Not synced yet") : s.auto ? t("Not synced yet · Auto-record on") : t("Not synced yet · Auto-record off") };
   }
+  const atWork = s.atWork || (s.auto === null ? s.apart : 0) || 0;
+  if (atWork > 0) return { tone: "busy", text: tc("Transcribing :count recording…|Transcribing :count recordings…", atWork) };
+  // Something is on its way, and its open page says so: not all is synced.
+  if (s.apart) return { tone: "quiet", text: s.auto ? t("Auto-record on") : t("Auto-record off") };
   return { tone: "ok", text: s.auto === null ? t("Synced") : s.auto ? t("Synced · Auto-record on") : t("Synced · Auto-record off") };
 }
 
@@ -121,10 +131,11 @@ export function PanelStatus({ status, auto, pending, waiting, failed, held = 0, 
   const clock = useSyncClock();
   // The file that goes up now, as its row has it (lib/uploadsNow.ts); read only while something does.
   const sending = useSending(pending > 0);
+  const work = useAtWork();
   // "Syncing…" only for a Sync now the person asked for (the panel's, the File menu's, ⌘R or F5, the search's).
   const syncing = clock.asked && clock.syncing;
   const line = panelLine({
-    status, auto, syncing, syncError: clock.error ?? null, syncedAt: syncedAt === undefined ? clock.at : syncedAt, pending: pending - sending.apart, waiting, failed, held, paused: sending.paused ? pausedWhy(sending.why) : null,
+    status, auto, syncing, syncError: clock.error ?? null, syncedAt: syncedAt === undefined ? clock.at : syncedAt, pending: pending - sending.apart, waiting, failed, held, paused: sending.paused ? pausedWhy(sending.why) : null, atWork: work.count, apart: sending.apart || work.apart,
   });
   // How an asked sync went is this line's to show and say while nothing above a sync is on it (syncSaid): no notice
   // says it again. Otherwise the one who asked says an error.
@@ -207,7 +218,7 @@ export function PanelStatus({ status, auto, pending, waiting, failed, held = 0, 
         onClick={() => (at ? setAt(null) : open())}>
         <span className="el-panel-status__mark" aria-hidden="true">
           {line.tone === "ok" ? <Icon icon={Icons.CheckIcon} /> : line.tone === "problem" ? <Icon icon={Icons.WarningIcon} />
-            : line.tone === "busy" && !syncing ? <Ring size="line" value={sending.percent} still={sending.paused} />
+            : line.tone === "busy" && !syncing ? <Ring size="line" value={pending > sending.apart ? sending.percent : null} still={sending.paused} />
             : line.tone === "busy" ? <span className="el-spinner" />
               : line.tone === "recording" ? <span className="el-status el-status--recording"><span className="el-status__dot" /></span>
                 : line.tone === "offered" ? <span className="el-status el-status--offered"><span className="el-status__dot" /></span>
