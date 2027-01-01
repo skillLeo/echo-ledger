@@ -1552,7 +1552,7 @@
     "The views are ready": "ویوز تیار ہیں",
     "Making the Show as views (Roman Urdu, English or Urdu). Reload the page in a minute or two.": "“بطور دکھائیں” کے ویوز بن رہے ہیں (رومن اردو، انگریزی یا اردو)۔ ایک دو منٹ میں صفحہ دوبارہ لوڈ کریں۔",
     "Name for “:label”": "“:label” کا نام",
-    "Use these names for this project’s next recordings": "یہی نام اس پروجیکٹ کی اگلی ریکارڈنگز میں استعمال کریں",
+    "Remember these names for this project": "یہ نام اس پروجیکٹ کے لیے یاد رکھیں",
     "Speaker names saved": "بولنے والوں کے نام محفوظ ہو گئے",
     "Merge speakers…": "بولنے والے ملائیں…",
     "Merge speakers": "بولنے والے ملائیں",
@@ -4422,5 +4422,6 @@
     "A call is running now. Try again when it is over.": "ایک کال ابھی جاری ہے۔ اس کے ختم ہونے پر دوبارہ کوشش کریں۔",
     "A practice is running now. Try again when it is over.": "ایک مشق ابھی جاری ہے۔ اس کے ختم ہونے پر دوبارہ کوشش کریں۔",
     "Who is who?": "کون سی آواز کس کی ہے؟",
-    "This is another version of the text, and it may count the voices in another order. Choose the name for each voice.": "یہ متن کا دوسرا ورژن ہے، اور اس میں آوازوں کی ترتیب بدل سکتی ہے۔ ہر آواز کے لیے نام چنیں۔"
+    "This is another version of the text, and it may count the voices in another order. Choose the name for each voice.": "یہ متن کا دوسرا ورژن ہے، اور اس میں آوازوں کی ترتیب بدل سکتی ہے۔ ہر آواز کے لیے نام چنیں۔",
+    "These names are remembered for this project. Choose the name for each voice.": "یہ نام اس پروجیکٹ کے لیے یاد رکھے گئے ہیں۔ ہر آواز کے لیے نام چنیں۔"
 }

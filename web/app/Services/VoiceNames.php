@@ -45,9 +45,6 @@ final class VoiceNames
     /** So many people a project remembers at most. */
     private const PEOPLE = 60;
 
-    /** What an engine or the recording's tracks are called ("Speaker", "Speaker 2", "Me", "Client"): typed as a name it is none. */
-    private const LABEL = '/^(?:Speaker(?: [A-Za-z0-9]{1,3})?|Me|Client)$/';
-
     /**
      * The recording shows [$now] from here on, no longer [$before]. For the transaction that makes it so, which has both rows.
      */
@@ -168,11 +165,11 @@ final class VoiceNames
 
     /**
      * @param  list<string|null>  $names
-     * @return list<string> those that name somebody
+     * @return list<string> those that name somebody: "Speaker 2" typed as a name does not
      */
     private static function names(array $names): array
     {
-        return array_values(array_filter($names, static fn (?string $name): bool => filled($name) && preg_match(self::LABEL, (string) $name) !== 1));
+        return array_values(array_filter($names, static fn (?string $name): bool => filled($name) && preg_match(Transcript::SPEAKER_LABEL, (string) $name) !== 1));
     }
 
     /**
