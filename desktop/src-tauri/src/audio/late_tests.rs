@@ -1311,7 +1311,7 @@ fn the_conversion_to_16_khz_keeps_back_one_frame_at_most() {
         for frames in [1_usize, 441, 512, 4_096] {
             let mut resampler = dsp::Resampler::new(rate, 16_000);
             let packets = (rate as usize / 2).div_ceil(frames);
-            let out: usize = (0..packets).map(|_| resampler.process(&vec![0.25; frames]).len()).sum();
+            let out = (0..packets).map(|_| resampler.process(&vec![0.25; frames]).len()).sum::<usize>() + resampler.finish().len();
             let given = (packets * frames) as f64 * 16_000.0 / f64::from(rate);
             let held = given - out as f64;
             assert!(held <= 16_000.0 / f64::from(rate.min(16_000)) && held > -1.0, "{rate} Hz in packets of {frames}: {out} of {given:.1} frames");

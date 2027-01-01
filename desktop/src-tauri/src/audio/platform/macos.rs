@@ -13,7 +13,7 @@ use std::ffi::c_void;
 use std::ptr::NonNull;
 use std::sync::{Arc, OnceLock};
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
-use std::sync::mpsc::{RecvTimeoutError, Sender, TryRecvError, channel};
+use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, TryRecvError, channel};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
@@ -27,7 +27,7 @@ use objc2_foundation::{NSArray, NSNumber};
 
 use super::{CaptureBackend, Streams};
 use crate::audio::devices::{CaptureHost, DeviceLog, DeviceNotice, Route, Supervisor, watch};
-use crate::audio::dsp::{Resampler, downmix_to_mono};
+use crate::audio::dsp::{Resampler, TimedResampler, downmix_to_mono};
 use crate::audio::in_time::{Asked, CLOSES_WITHIN, Came, Door, OPENINGS, OPENS_WITHIN, ends_within};
 use crate::audio::missing_sound::{self, Hole};
 use crate::audio::sound_stops::{Counted, Counts, breaks_taps};
@@ -1151,29 +1151,7 @@ unsafe fn open_stream(route: &Route, streams: Streams, with_tap: bool, tap_empty
         .spawn(move || {
             // Closed before anybody took it: it writes nothing.
             let Ok(tx) = waits.recv() else { return };
-            let mut mic_rs = Resampler::new(device_rate, TARGET_RATE);
-            let mut sys_rs = Resampler::new(device_rate, TARGET_RATE);
-            loop {
-                // The sender lives in the IOProc's block, which Core Audio may hold on to: the flag ends this.
-                let packet = match raw_rx.recv_timeout(Duration::from_millis(100)) {
-                    Ok(packet) => packet,
-                    Err(RecvTimeoutError::Timeout) if finishing.load(Ordering::SeqCst) => break,
-                    Err(RecvTimeoutError::Timeout) => continue,
-                    Err(RecvTimeoutError::Disconnected) => break,
-                };
-                if want_mic && !packet.mic.is_empty() {
-                    let samples = mic_rs.process(&packet.mic);
-                    if tx.send(AudioChunk { channel: Channel::Mic, samples, ts_ns: Some(packet.ts_ns), discontinuity: false }).is_err() {
-                        break;
-                    }
-                }
-                if want_system && !packet.system.is_empty() {
-                    let samples = sys_rs.process(&packet.system);
-                    if tx.send(AudioChunk { channel: Channel::System, samples, ts_ns: Some(packet.ts_ns), discontinuity: false }).is_err() {
-                        break;
-                    }
-                }
-            }
+            write_packets(&raw_rx, &finishing, device_rate, [want_mic, want_system], &tx);
         })
         .map_err(|e| CaptureError::Device(e.to_string()))?;
 
@@ -1186,6 +1164,32 @@ unsafe fn open_stream(route: &Route, streams: Streams, with_tap: bool, tap_empty
         return Err(if starts { CaptureError::Permission(format!("start capture (OSStatus {status})")) } else { nobody() });
     }
     Ok(stream)
+}
+
+/// The worker of a stream: the packets of the sides that are wanted, in the recording's rate, until the stream is closed and every one
+/// of them is written, with the last 2 ms that the conversion still holds then (`TimedResampler::end`).
+fn write_packets(packets: &Receiver<RawPacket>, finishing: &AtomicBool, device_rate: u32, wanted: [bool; 2], tx: &Sender<AudioChunk>) {
+    let mut sides = [Channel::Mic, Channel::System].map(|channel| (channel, TimedResampler::new(device_rate, TARGET_RATE)));
+    let send = |channel, pieces: Vec<(u64, Vec<f32>)>| {
+        pieces.into_iter().all(|(ts_ns, samples)| tx.send(AudioChunk { channel, samples, ts_ns: Some(ts_ns), discontinuity: false }).is_ok())
+    };
+    loop {
+        // The sender lives in the IOProc's block, which Core Audio may hold on to: the flag ends this.
+        let packet = match packets.recv_timeout(Duration::from_millis(100)) {
+            Ok(packet) => packet,
+            Err(RecvTimeoutError::Timeout) if finishing.load(Ordering::SeqCst) => break,
+            Err(RecvTimeoutError::Timeout) => continue,
+            Err(RecvTimeoutError::Disconnected) => break,
+        };
+        for ((channel, side), sound) in sides.iter_mut().zip([&packet.mic, &packet.system]) {
+            if wanted[channel.index()] && !sound.is_empty() && !send(*channel, side.packet(sound, packet.ts_ns)) {
+                return; // Nobody records any more.
+            }
+        }
+    }
+    for (channel, side) in &mut sides {
+        send(*channel, side.end().into_iter().collect());
+    }
 }
 
 /// Teardown order from Apple's sample / AudioCap: stop → destroy IOProc → destroy aggregate → destroy tap. Then the
@@ -2355,5 +2359,34 @@ mod tests {
         // An ordinary device is asked for nothing new: there is none with this id at all.
         assert_eq!(Combined::read("there is no such device"), None);
         assert_eq!(microphone_for("there is no such device".into(), None), "there is no such device");
+    }
+
+    #[test]
+    fn the_worker_writes_every_side_that_is_wanted_to_its_last_moment_however_the_stream_ends() {
+        use crate::audio::dsp::in_rate;
+        let tone = |freq: f32| -> Vec<f32> { (0..48_000).map(|n| 0.5 * (std::f32::consts::TAU * freq * n as f32 / 48_000.0).sin()).collect() };
+        let given = [tone(440.0), tone(620.0)];
+        for (wanted, is_dropped) in [([true, true], false), ([true, true], true), ([true, false], false), ([false, true], true)] {
+            let (raw, packets) = channel();
+            let (tx, chunks) = channel();
+            for (k, (mic, system)) in given[0].chunks(512).zip(given[1].chunks(512)).enumerate() {
+                raw.send(RawPacket { mic: mic.to_vec(), system: system.to_vec(), ts_ns: 7_000_000_000 + k as u64 * 512_000_000 / 48 }).unwrap();
+            }
+            // Core Audio may hold on to the block with the sender: then only the flag says that the stream is closed.
+            let held = (!is_dropped).then_some(raw);
+            write_packets(&packets, &AtomicBool::new(true), 48_000, wanted, &tx);
+            drop((held, tx));
+            let chunks: Vec<AudioChunk> = chunks.iter().collect();
+            for channel in [Channel::Mic, Channel::System] {
+                let side: Vec<&AudioChunk> = chunks.iter().filter(|chunk| chunk.channel == channel).collect();
+                if !wanted[channel.index()] {
+                    assert!(side.is_empty());
+                    continue;
+                }
+                assert_eq!(side[0].ts_ns, Some(7_000_000_000));
+                let sound: Vec<f32> = side.iter().flat_map(|chunk| chunk.samples.iter().copied()).collect();
+                assert!(sound == in_rate(&given[channel.index()], 48_000, TARGET_RATE), "{wanted:?}: every sample of the second, and nothing else");
+            }
+        }
     }
 }

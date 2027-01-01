@@ -63,7 +63,8 @@ fn resampler_is_passthrough_at_equal_rates_and_thirds_the_count_at_48_to_16() {
 
     let mut down = Resampler::new(48_000, 16_000);
     assert!(!down.is_passthrough());
-    let out = down.process(&vec![0.5f32; 300]);
+    let mut out = down.process(&vec![0.5f32; 300]);
+    out.extend(down.finish());
     assert!((out.len() as i64 - 100).abs() <= 1, "expected ~100, got {}", out.len());
 }
 
