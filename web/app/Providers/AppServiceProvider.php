@@ -44,6 +44,7 @@ use App\Services\AuditLog;
 use App\Services\ClientAi\ClaudeClientAi;
 use App\Services\ClientAi\ClientAi;
 use App\Services\ClientAi\ClientWorkspace;
+use App\Services\ClientAi\LineFinder;
 use App\Services\CredentialVault;
 use App\Services\Deletions\ClosedAfterRestore;
 use App\Services\Deletions\DeletedKinds;
@@ -185,6 +186,7 @@ class AppServiceProvider extends ServiceProvider
         $this->app->bind(TranscriptConverter::class, ClaudeTranscriptConverter::class);
         // Client workspaces (v1.4) ask Claude through one interface; tests swap in a fake.
         $this->app->bind(ClientAi::class, ClaudeClientAi::class);
+        $this->app->bind(LineFinder::class, ClaudeClientAi::class);
         $this->app->bind(AssistReportAi::class, ClaudeAssistReportAi::class);
         // Get ready (V23-14): its model calls, and the shared document reader reads PDFs and photos through them.
         $this->app->bind(AssistPrepAi::class, ClaudeAssistPrepAi::class);

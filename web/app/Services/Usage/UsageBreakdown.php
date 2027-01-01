@@ -42,6 +42,7 @@ final class UsageBreakdown
         'client_notes' => 'Call notes',
         'client_brief' => 'Project brief',
         'client_ask' => 'Ask',
+        'client_ask_find' => 'Ask, reading a long recording',
         'client_fixes' => 'Suggested fixes',
         'client_file' => 'Reading files',
         'client_call_facts' => 'Facts from calls',

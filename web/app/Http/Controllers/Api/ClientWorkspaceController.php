@@ -21,6 +21,7 @@ use App\Services\Projects\ProjectLooks;
 use App\Services\Projects\ProjectOverview;
 use App\Services\Usage\AskOnce;
 use App\Services\Workspaces\PlanLimits;
+use App\Support\NotRead;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
@@ -186,8 +187,8 @@ final class ClientWorkspaceController extends Controller
         $device = $this->device($request);
         [$question, $language] = [trim($data['question']), $data['language'] ?? 'en'];
 
-        return response()->json(['data' => AskOnce::answer(['project', $device->user_id, $device->workspace_id, $client->id, $language], $question, AskOnce::key($request),
-            fn (): array => $this->workspace->ask($client, $question, $language))]);
+        return response()->json(['data' => NotRead::said(AskOnce::answer(['project', $device->user_id, $device->workspace_id, $client->id, $language], $question, AskOnce::key($request),
+            fn (): array => $this->workspace->ask($client, $question, $language)), $language)]);
     }
 
     /** GET /api/clients/{id}/bundle?notes=5 — "Copy for AI". */

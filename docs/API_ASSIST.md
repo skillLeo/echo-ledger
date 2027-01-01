@@ -1,11 +1,21 @@
-# Live Assist contract — revision 1.10.TBD (frozen 2026-11-17 for the sprint; 1.9.0-t 2026-12-19; 1.9.0-u 2026-12-20; 1.9.0-v 2026-12-21; 1.9.0-w 2026-12-22; 1.10.0 2026-12-22; 1.10.1 2026-12-22; 1.10.2 2026-12-22; 1.10.3 2026-12-22; 1.10.4 2026-12-22; 1.10.5 2026-12-22; 1.10.6 2026-12-22; 1.10.7 2026-12-22; 1.10.8 2026-12-22; 1.10.9 2026-12-23; 1.10.10 2026-12-23; 1.10.11 2026-12-23; 1.10.12 2026-12-27; 1.10.13 2027-01-01; 1.10.TBD 2027-01-01)
+# Live Assist contract — revision 1.10.15 (frozen 2026-11-17 for the sprint; 1.9.0-t 2026-12-19; 1.9.0-u 2026-12-20; 1.9.0-v 2026-12-21; 1.9.0-w 2026-12-22; 1.10.0 2026-12-22; 1.10.1 2026-12-22; 1.10.2 2026-12-22; 1.10.3 2026-12-22; 1.10.4 2026-12-22; 1.10.5 2026-12-22; 1.10.6 2026-12-22; 1.10.7 2026-12-22; 1.10.8 2026-12-22; 1.10.9 2026-12-23; 1.10.10 2026-12-23; 1.10.11 2026-12-23; 1.10.12 2026-12-27; 1.10.13 2027-01-01; 1.10.14 2027-01-01; 1.10.15 2027-01-01)
 
-1.10.TBD (a call over the change of the month; built on 1.10.13): each second of a session counts in the month it falls
+1.10.15 (a call over the change of the month; built on 1.10.14): each second of a session counts in the month it falls
 in, by the console's clock. So `plan.seconds_left`, the relay token's `budget.seconds_left` and `grace_left_secs`, and
 `limits.assist_seconds` in `GET /api/me/entitlements` count a session that runs over the 1st from 00:00 on; until now the
 new month had nothing of it. A relay token asked for shortly before the month changes may end earlier than after 15
 minutes: about a minute after the change, but never within 3 minutes. So an app that refreshes 2 minutes before
 `expires_at` has the new month's minutes soon after midnight. No field changes; the apps need no change.
+
+1.10.14 (a long call is read whole, and what is left out is said; built on 1.10.13; docs/API.md 2.0.0-di): a report
+reads all lines of a call as long as its reading stays within its price (about two hours in Urdu, two and a half in
+Arabic, more than three in English), and `POST /api/assist/sessions/{id}/ask` up to 600,000 letters. With little left of
+the month's allowance both read the start and the end. The AI's part of a report about more than an hour may be longer
+(up to 12,000 tokens in place of 6,000) as far as its price allows, else it is asked for in a shorter form: then fewer
+`better_answer`. What was left out stands in the additional field `not_read`, in the report and in the answer, and at
+the end of `answer` in words. A report whose AI part stopped at its own limit has the additional `ai.cut` `true` beside
+`status` `failed`; an Ask that did answers `502 provider_error` ("The answer was too long to finish. Ask a narrower
+question."). Additions only; the apps need no change.
 
 1.10.13 (a report's action items stay in the report; built on 1.10.12; docs/API.md 2.0.0-dh): `action_items` are what the
 model proposes to do next, so a report writes nothing into a project's memory, and `memory_added` is `0` in reports made
@@ -358,7 +368,7 @@ body, another workspace's ids answer `404`, errors as `{"message", "code"}`.
 Every LLM and STT call goes through the per-user budget and usage ledger (feature `live_assist`). An assist-hour is
 wall-clock session time while the session is on, whichever transport carries it, less the seconds the relay reports as
 lost to our own failures (`POST /api/internal/assist/uncharged`, at most 30 minutes a session). Each second counts in the
-month it falls in, by the console's clock (since 1.10.TBD): a session that runs over the 1st takes only its seconds since
+month it falls in, by the console's clock (since 1.10.15): a session that runs over the 1st takes only its seconds since
 then from the new month.
 
 ### Tiers and counts per person (since 1.9.0-v, V23-15)
@@ -668,7 +678,7 @@ person's prep, bubble or saved CV answers 404. Limits and errors are **codes** (
   pairs each hint with its question; `me` turns use the app's own ref.
 - `POST /api/assist/sessions/{id}/token` → `200` with new `relay` and `stt` blocks, (since 1.9.0-w) `captions` and (since 1.9.0-r) `plan`, as at the
   start with what is left now (`stt` is `null`, since 1.10.11 always) (tokens last at most 15 minutes;
-  since 1.10.TBD one may end earlier, about a minute after the month changes, but never within 3 minutes;
+  since 1.10.15 one may end earlier, about a minute after the month changes, but never within 3 minutes;
   apps refresh 2 minutes early and on a relay `error.code = "token_expired"`). In HTTP mode it answers `transport`,
   `"relay": null`, a fresh `http` block (its `ready` holds the mode as it is now) and `stt`; the app still refreshes
   every 13 minutes, which keeps the session on (a session not refreshed for 20 minutes is ended).
@@ -710,6 +720,10 @@ person's prep, bubble or saved CV answers 404. Limits and errors are **codes** (
   `action_items` are what the model proposes to do next. Nobody agreed to them, so they stay in the report: nothing of a
   report goes into a project's memory. `memory_added` is `0` in reports made since 1.10.13; a report stored before keeps
   the number it had.
+  **What was not read (since 1.10.14, additive):** `not_read` is there only when the AI's part was written without some
+  minutes of the call: `{"ms", "of_ms", "parts": [{"from_ms", "to_ms"}]}`, as in docs/API.md. Show it: what was said in those
+  minutes can be missing from `summary`, `promises`, `action_items` and the follow-ups. `ai.cut` (`true`, only with `ai.status`
+  `failed`): the AI's part did not come to its end, so none of it is given.
   **What nobody said (additive):** a sentence with a number, a price, a date, a day or a code that nobody said in the call ends
   with "(verify)" (in Urdu letters "(تصدیق کریں)") in `summary`, `summary_translation`, `better_answer`, `mistakes`, `promises`,
   `action_items`, `facts` and `running_summary`. The email goes to somebody else, so there it is left out:
@@ -739,8 +753,9 @@ person's prep, bubble or saved CV answers 404. Limits and errors are **codes** (
 - `POST /api/assist/sessions/{id}/ask` — `sessions:write`, 20 a minute per person. `{"question": "…"}` (at most 500
   characters) → `200 {"answer": "…", "citations": [{"at_ms", "channel", "text"}]}`: the answer comes only from the
   session's own lines, summary and facts; citations are the session's own lines, never the model's words; nothing is
-  stored. Billed as usage kind `ask` to the session's allowance (reserved at the worst case before the call). `402
-  budget_exhausted`, `503 provider_not_configured`, `502` when the call fails, `422` for a question over the limit or a
+  stored. Since 1.10.14 the whole call is read up to 600,000 letters; what was left out of a longer one stands in `not_read`
+  (docs/API.md) and at the end of `answer` in words, both only then. Billed as usage kind `ask` to the session's allowance (reserved at the worst case before the call). `402
+  budget_exhausted`, `503 provider_not_configured`, `502` when the call fails or the answer stopped at its own limit, `422` for a question over the limit or a
   session with nothing said. Since 1.10.10 a question is answered once: the same `Idempotency-Key` and question within
   60 seconds, or the same question within 10 seconds without one, gets the first answer; `409 ask_in_progress` while
   the first is still being answered.

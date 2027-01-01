@@ -7,6 +7,7 @@ If implementation and this file disagree, fix one of them in the same change —
 2.0.0-dl (proposed 2027-01-01, accepted when merged; built on 2.0.0-dk; see "Sending to a teammate (since v1.5)"): a recording that was sent gives its sound, never the file of a film somebody imported. For the person it was sent to, `playback_url` (`GET /api/sessions/{id}`) is `null` when the file is not proven to hold sound only, as a share link gives no audio then; its transcript, bookmarks and screens are as before. `POST /api/shared-with-me/{id}/save` copies such a recording without its audio and counts no storage for it; while it has no finished transcript a project's copy leaves it out, and the answer's new `left_out` is how many were; `409 nothing_to_export` when there is nothing else to copy, of a recording or of a project. Your own recordings answer as before, and so does every sound that was sent. No request changes and no code is new. **Clients**: say what `left_out` counts when it is above 0, and show no player where `playback_url` is `null`.
 2.0.0-dk (proposed 2027-01-01, accepted when merged; built on 2.0.0-dj; see "`PATCH /api/transcripts/{id}`" and the error table): an edit of a line never goes over newer words without a question. Each edit may carry `was`, the words that stood in that line in front of the person. When the line says something else by now, on another device or after Find and replace, the answer is the new `409 line_changed`; when an Improve or "Use this version" made another version the recording's transcript, it is the new `409 transcript_replaced`. Both have the line's `index` and the `transcript` of now, and nothing of the request is saved. An app that does not send `was` gets every answer as before. **Clients** (the web console, Mac, Windows and Android): send `was`, show the newer words and keep what the person typed.
 2.0.0-dj (proposed 2027-01-01, accepted when merged; built on 2.0.0-dh; see "`POST /api/devices/sign-out`"): signing out in an app ends that sign-in on the server too. Until now the app only forgot its key, and the server kept it valid for up to 400 days. One new address, for the key that asks; no answer of another address changes, and an app that does not call it works as before. **Clients:** sign out on the device first and always, also without internet; keep the old key until the server has answered `204` or `401`, and try again later after every other answer.
+2.0.0-di (proposed 2027-01-01, accepted when merged; built on 2.0.0-dh; see "`not_read`: what an answer was made without"; docs/API_ASSIST.md 1.10.14): an answer says what the AI was not given. Every Ask may have the additional field `not_read`, only when something was left out (and, about a very long recording, `more` and `may_be_incomplete`), and the same in words at the end of `answer`, so an app that does not know the field shows it too. Ask about one recording reads all of it; `not_read` is there only when that failed. Ask about a project gives the newest 200 lines of the memory, pinned ones first. The search of a project and across recordings reads a call's stored translations too. No field, no code and no request changes: an answer made from everything is as it was. The apps need no change.
 2.0.0-dh (proposed 2027-01-01, accepted when merged; built on 2.0.0-dd; `de` to `dg` belong to other branches; see "`GET /api/clients/{id}/workspace`"; docs/API_ASSIST.md 1.10.13): a line that comes from a Call Assistant report is what the model proposed, not what was agreed. It is not in the project's `memory`, the overview, Ask, the bundle ("Copy for AI") or the connector's `get_project_brief`; a report adds no such line. The account's export has the stored ones in a project's `memory.json`, with the kind `proposal`. No field, no code and no shape changes: a list can only be shorter. The apps need no change.
 2.0.0-dd (proposed 2026-12-28, accepted when merged; built on 2.0.0-dc; see "`POST /api/stt/token`"): captions in a language that a person chose, Urdu or Arabic, can go to Soniox first and to AssemblyAI second. One switch for each language in Admin, both off: while a switch is off, or for an app that does not send `changes_engine`, no answer changes. A start where Soniox is first has `keeps_sound` in its answer, whoever takes it; Soniox's own grant has `falls_back`. No request changes and no code is new.
 2.0.0-dc (proposed 2026-12-28, accepted when merged; built on 2.0.0-db; see "v2.1: flags, Activity, upload retries, the badge, states and the profile"): `GET /api/account` has `spoken_to_as`, whether the person is a man (`"him"`), a woman (`"her"`) or has not said it (`null`), and `PATCH /api/account` takes it. Arabic and Urdu have other words for each. Only while Madad's `md_window` or `md_people` is on for the person: for everybody else no answer changes, and the field is one the server does not know. Additions only.
@@ -3773,7 +3774,9 @@ back to that message (since 2.0.0-cr).
 ### `POST /api/clients/{id}/ask` — `sessions:write`, throttled (20/min/person) (since v1.4)
 `{"question": "When do we launch?", "language": "en"}` (`language` en | roman_urdu, default en; question 3–500
 characters). The server picks the passages of the client's transcripts and files that match the question best (about
-12) and sends them with the brief and memory. `200 {"data": {"answer": "Launch is on November 15.", "citations":
+12) and sends them with the brief and memory. Since 2.0.0-di a call is searched in its own words and in its stored
+translations (the "Show as" views), and what is sent is always what was said; of a long memory the newest 200 lines go,
+the pinned ones first. `200 {"data": {"answer": "Launch is on November 15.", "citations":
 [{"type": "call", "session_id": "01JB…", "title": "Kick-off · Oct 30", "at_ms": 125000, "quote": "…"},
 {"type": "file", "file_id": "01JE…", "title": "scope.pdf", "page": 2, "quote": "…"}]}}`. `403 ai_budget_reached`,
 `409 ai_unavailable`, `502 provider_error`.
@@ -3783,6 +3786,43 @@ Since 2.0.0-bg every Ask (this one, a recording's, across recordings and a call'
 the first answer again; without one, the same question (case and spacing aside, the same `language`) within 10
 seconds does. Nothing is billed twice. While the first is still being answered the second is `409 ask_in_progress`;
 a request that failed is not kept, so asking again asks again.
+
+### `not_read`: what an answer was made without (since 2.0.0-di)
+Every Ask (a project's, a recording's, across recordings and a call's) has this additional field next to `answer` and
+`citations` when something was left out that the answer could have needed. Without it, every line was read for the
+answer. A long recording is read in parts first, and only the lines that matter go on to the answer: that counts as
+read, and `more` says when there may be more of them. `answer` then ends with an empty line and the same in words, in
+the `language` that was asked for (`en`, `roman_urdu`), and in English for a question about a call, which has none:
+"Minutes 30 to 91 were not read."
+- `ms`, `of_ms`: how much of the recordings was left out, of how much they have, each from its first line to its last.
+  The lines are counted, so a long line of one side does not hide the other's.
+- `parts`: for one recording or call, the stretches left out, `[{"from_ms", "to_ms"}]`; `[]` for several recordings.
+- `recordings`, `recordings_read`: for several recordings, how many were searched and how many the answer is made from.
+- `older_recordings`: recordings that were not searched, because Ask goes back 60 recordings of a project and 100 of a
+  person; `memory_lines`: the oldest lines of a project's memory that were left out. Each only when there are some.
+
+An Ask about a project, a recording or across recordings has 50 seconds for all of it, as the apps wait a minute. What
+was not read by then is named in `not_read`; when no answer came by then it is `502 provider_error`. When the month's AI
+budget ends while a long recording is read, the answer is made from the parts that were read.
+
+One recording: `{"answer": "They agreed on the blue one.\n\nMinutes 12 to 47 were not read.", "citations": […], "not_read":
+{"ms": 2100000, "of_ms": 3600000, "parts": [{"from_ms": 720000, "to_ms": 2820000}]}}`. A project: `"not_read": {"ms":
+12660000, "of_ms": 12900000, "parts": [], "recordings": 14, "recordings_read": 3, "memory_lines": 35}`.
+
+### `more`: there may be more than one answer could look at (since 2.0.0-di)
+An Ask about one recording has this additional field, always `true`, when the recording was read in parts and one
+reading named as many lines as it may (40), or the lines that were named have no room in one answer: then there may be
+more about the question. The answer is made from the lines that matter most. It is no sign of missing minutes: those
+stand in `not_read`, which can be beside it. `answer` then ends with the same in words, in its `language`: "There may be
+more about this in the recording than one answer could look at."
+
+### `may_be_incomplete`: a list that may not hold everything (since 2.0.0-di)
+An Ask about one recording has this additional field, always `true`, when the question asks for a list, a count or for
+everything about something ("Which prices came up?", "How often ...?"), or may ask for one, and the recording was so
+long that it was read in parts (from about two hours): the lines that were named may not be all there are. `answer` then
+ends with the same in words, in its `language`: "This may not be complete, because the recording is very long. To check,
+ask about one of them, or about a part of the call." It is no sign of missing minutes either. A recording that was read
+whole in one go never has it. `not_read` and `more` can stand beside it.
 
 ### Ask about a recording and across recordings (since 2.0.0-o)
 The same Ask as a project's (`POST /api/clients/{id}/ask`): the same request (`{"question": "…", "language": "en"}`,
@@ -3797,20 +3837,23 @@ usage ledger (Ask on the Usage page), with the recording (and its project) when 
 budget. Nothing of the question or answer is logged.
 
 ### `POST /api/sessions/{id}/ask` — `sessions:write`, throttled (20/min/person) (since 2.0.0-o)
-Asks about one recording of the person's in this workspace: the passages of its finished transcript that match the
-question best (about 12 windows of 8 lines), with the recording's own call notes when it has them; nothing of any other
-recording, project brief, memory or file. `200 {"data": {"answer": "They chose the second plan.", "citations": [{"type":
-"call", "session_id": "01JB…", "title": "Kick-off · Oct 30", "at_ms": 125000, "quote": "…"}]}}`. `404 session_not_found`
-for a recording that is not the person's (another person's, another workspace's, or in the Bin); `409 no_transcript`
-when it has no finished transcript; `422` for the question; `403 feature_not_in_plan`, `403 ai_budget_reached`, `409
-ai_unavailable`, `502 provider_error`.
+Asks about one recording of the person's in this workspace: its finished transcript with the recording's own call notes
+when it has them; nothing of any other recording, project brief, memory or file. Since 2.0.0-di every line of it is read
+(until then about 12 windows of 8 lines), a long recording (from about two hours) in parts one after the other, of which
+the lines that matter go on to the answer; each part is a `client_ask_find` row in the usage ledger beside the answer's
+`client_ask`. When a reading fails, the answer is made from the pieces that match the question best, in the recording's
+own words or in its stored translations, and `not_read` names the minutes that were not read. `200 {"data": {"answer":
+"They chose the second plan.", "citations": [{"type": "call", "session_id": "01JB…", "title": "Kick-off · Oct 30",
+"at_ms": 125000, "quote": "…"}]}}`. `404 session_not_found` for a recording that is not the person's (another person's,
+another workspace's, or in the Bin); `409 no_transcript` when it has no finished transcript; `422` for the question;
+`403 feature_not_in_plan`, `403 ai_budget_reached`, `409 ai_unavailable`, `502 provider_error`.
 
 ### `POST /api/ask` — `sessions:write`, throttled (20/min/person) (since 2.0.0-o)
-Asks across all of the person's own recordings in this workspace: the same search over their latest 100 recordings with
-a finished transcript (never a teammate's, nor one in the Bin), read ten at a time, the best passages of
-any of them, each citation naming its recording (`session_id`). `200` as above; `409 no_transcript` when none of their
-recordings has a finished transcript; `422` for the question; `403 feature_not_in_plan`, `403 ai_budget_reached`, `409
-ai_unavailable`, `502 provider_error`.
+Asks across all of the person's own recordings in this workspace: a project's search (the words of the calls and, since
+2.0.0-di, their stored translations) over their latest 100 recordings with a finished transcript (never a teammate's,
+nor one in the Bin), read ten at a time, the best passages of any of them, each citation naming its recording
+(`session_id`). `200` as above; `409 no_transcript` when none of their recordings has a finished transcript; `422` for
+the question; `403 feature_not_in_plan`, `403 ai_budget_reached`, `409 ai_unavailable`, `502 provider_error`.
 
 ### `GET /api/clients/{id}/bundle?notes=` — `library:read` (since v1.4)
 "Copy for AI": `200 {"data": {"text": "# Acme: project context\n\n## Brief\n…\n## Memory\n…\n## Recent call notes\n…"}}`

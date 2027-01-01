@@ -41,8 +41,11 @@
             <section class="el-card" aria-labelledby="answer-heading" style="display: flex; flex-direction: column; gap: var(--space-4)">
                 <h3 id="answer-heading" class="el-sr">{{ __('Answer') }}</h3>
                 <p class="el-answer" dir="auto">{{ $this->answer['answer'] }}</p>
+                @if (is_array($this->answer['not_read'] ?? null))
+                    <p class="el-caption" role="note" data-not-read>{{ \App\Support\NotRead::sentence($this->answer['not_read']) }}</p>
+                @endif
                 @if ($answerTools)
-                    @include('filament.v2.answer-tools', ['text' => $this->answer['answer']])
+                    @include('filament.v2.answer-tools', ['text' => \App\Support\NotRead::said($this->answer)['answer']])
                 @endif
                 @if ($this->answer['citations'] !== [])
                     <div>

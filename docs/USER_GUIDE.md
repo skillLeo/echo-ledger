@@ -635,6 +635,9 @@ account). It is the same prep the computer and phone apps use.
   each use one of those five too.
 - Start the call from the computer or phone app; the assistant uses this preparation.
 
+The report is made from the whole call. Of a very long one, or when little of your month's allowance is left, the middle
+can be left out: then the report says which minutes were not read.
+
 **After the call**, the report (Call Assistant → Sessions, then the call) adds:
 
 - a client or boss call: a short **Follow-up message** written from what was said in the call (what you showed, what
@@ -941,6 +944,8 @@ folders are listed above the tabs.
   note is a recording: import it and pick the project. On the computer you can drop it on the project's Files.
 - **Ask.** Ask anything about the project ("When did we agree to launch?"). The answer is short and lists its sources:
   a call and the moment, or a file and the page. Answers can be in English or Roman Urdu.
+  You can ask in one language about a call in another, once its translations are made. When only a part of your
+  recordings was read for an answer, a line under it says so: which minutes were not read, or how many of how many.
 - **Rate or report an answer.** Under each answer, tap the thumbs up or thumbs down to say whether it helped (tap it
   again to take it back). If an answer is wrong, harmful or offensive, tap **Report this answer**, pick what is wrong
   and add a note if you like. Our staff review reports; the answer's text goes with a thumbs down or a report, is kept
