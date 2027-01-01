@@ -31,10 +31,10 @@ final class TranscriptEditor
 
     public const MAX_SPEAKER_CHARS = 60;
 
-    /** The longest a line may get by hand, when an engine wrote it longer than an app may send one (MAX_SEGMENT_CHARS). */
+    /** The longest a line may get, or what it has when that is more. An app sends less as one (MAX_SEGMENT_CHARS), an engine often writes more. */
     public const MAX_LINE_CHARS = 100_000;
 
-    /** The longest all lines of a call may get together when words in them are replaced: about 18 hours of talk, and still saved in one piece. */
+    /** The same for all lines of a call together when words in them are replaced: about 18 hours of talk, and still saved in one piece. */
     public const MAX_CALL_CHARS = 1_000_000;
 
     /** What a person reads when words were not replaced in a line, or in none ([replace]). */
@@ -69,8 +69,7 @@ final class TranscriptEditor
                 throw new ApiError(422, 'segment_empty', 'A segment cannot be empty. Delete the words you do not want instead.');
             }
             // Never cut: the words at its end would be gone without a sign.
-            $had = mb_strlen((string) ($segments[$index]['text'] ?? ''));
-            $most = $had > self::MAX_SEGMENT_CHARS ? max(self::MAX_LINE_CHARS, $had) : self::MAX_SEGMENT_CHARS;
+            $most = max(self::MAX_LINE_CHARS, mb_strlen((string) ($segments[$index]['text'] ?? '')));
             if (mb_strlen($clean) > $most) {
                 throw new ApiError(422, 'validation_failed', 'Use at most :max characters.', values: ['max' => number_format($most)]);
             }
@@ -131,8 +130,8 @@ final class TranscriptEditor
     /**
      * [$text] with every match of [$pattern], as long as [$find] is, written as [$replace]; and how many there were. Null when
      * it would get too long, which is worked out before a word is written: one letter may stand in a line a thousand times. A
-     * line may get to MAX_SEGMENT_CHARS, one that had more ([$had]) no longer than that; and all lines of a call together
-     * have [$room] (roomIn), of which this one takes what it needs.
+     * line may get to MAX_LINE_CHARS, one that had more ([$had]) no longer than that; and all lines of a call together have
+     * [$room] (roomIn), of which this one takes what it needs.
      *
      * @return array{0: string, 1: int}|null
      */
@@ -140,7 +139,7 @@ final class TranscriptEditor
     {
         $matches = (int) preg_match_all($pattern, $text);
         $more = max(0, $matches * (mb_strlen($replace) - mb_strlen($find)));
-        if ($more > $room || mb_strlen($text) + $more > max(self::MAX_SEGMENT_CHARS, $had)) {
+        if ($more > $room || mb_strlen($text) + $more > max(self::MAX_LINE_CHARS, $had)) {
             return null;
         }
         $room -= $more;
