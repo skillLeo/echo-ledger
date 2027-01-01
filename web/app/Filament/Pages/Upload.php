@@ -6,6 +6,9 @@ namespace App\Filament\Pages;
 
 use App\Filament\Concerns\FullConsoleOnly;
 use App\Filament\Resources\CaptureSessions\Pages\ListCaptureSessions;
+use App\Filament\Support\ConsoleV2;
+use App\Filament\Support\OnTheWay;
+use App\Services\Workspaces\CurrentWorkspace;
 use BackedEnum;
 use Filament\Pages\Page;
 use Filament\Schemas\Components\View;
@@ -46,7 +49,10 @@ class Upload extends Page
         return $schema->components([
             // Since v1.6 (P4.6): Record from the phone's bottom bar, and Record now in Ctrl/⌘+K, come here.
             View::make('filament.library.record-here')->viewData(fn (): array => ['asked' => request()->boolean('record')]),
-            View::make('filament.library.uploader')->viewData(fn (): array => ['config' => self::config(), 'compact' => false]),
+            // Since the new Library: the same rows as there (filament.v2.importing), and the uploads that stopped.
+            ConsoleV2::library() ? View::make('filament.v2.importing')->viewData(fn (): array => ['config' => self::config(), 'compact' => false,
+                'feed' => OnTheWay::unfinished((int) CurrentWorkspace::id(), (int) CurrentWorkspace::userId())])
+                : View::make('filament.library.uploader')->viewData(fn (): array => ['config' => self::config(), 'compact' => false]),
         ]);
     }
 
