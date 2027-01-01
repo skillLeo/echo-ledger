@@ -167,6 +167,20 @@ describe("while no card is open", () => {
     }
   });
 
+  it("lets a number that is longer than its tile go on after one of its commas, and nowhere else", () => {
+    const price = (value: number, unit = "SAR") => ({ kind: "amount", value, unit }) as const;
+    const names = { en: "Website", ar: "الموقع", ur: "ویب سائٹ" };
+    const items = [{ id: "1", version: 1, topic: { id: "w", names }, deal: { value: price(375000000), proof: [] }, offer: { value: price(1250000), by: "them", state: "proposed", proof: [] } },
+      { id: "2", version: 1, topic: { id: "p", names }, deal: { value: { kind: "text", names: { en: "Logo, 3 pages,900", ar: "-", ur: "-" } }, proof: [] } }] as unknown as AgreedItem[];
+    const pieces = (place: string) => [...document.querySelectorAll(place)].map((value) => value.innerHTML.split("<wbr>"));
+    draw({ call: { state, agreed: { state: "draft", items } } });
+    expect(pieces(".mds-tile-value")).toEqual([["375,", "000,", "000 SAR"], ["Logo, 3 pages,900"]]);
+    expect(pieces(".mds-asks > span:last-child")).toEqual([["1,", "250,", "000 SAR"]]);
+    cleanup();
+    draw({ lang: "ar", choices: { ...base.choices, digits: "local" }, call: { state, agreed: { state: "draft", items: items.slice(0, 1) } } });
+    expect(pieces(".mds-tile-value")[0]).toEqual(["٣٧٥٬", "٠٠٠٬", expect.stringMatching(/^٠٠٠/)]);
+  });
+
   it("shows the deal so far: what both agreed, what one side said, and what nobody said yet", () => {
     const topic = (en: string) => ({ id: en, names: { en, ar: en, ur: en } });
     const sar = (value: number) => ({ kind: "amount", value, unit: "SAR" }) as const;
