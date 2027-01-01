@@ -20,6 +20,7 @@ import com.echoledger.mobile.calls.DecisionTimeoutWorker
 import com.echoledger.mobile.calls.SaveDecisionReceiver
 import com.echoledger.mobile.data.AppSettings
 import com.echoledger.mobile.data.LocalRecording
+import com.echoledger.mobile.notify.Notifications.ofAccount
 import com.echoledger.mobile.ui.v2.live.callCardTitle
 import com.echoledger.mobile.ui.v2.shell.sourceName
 
@@ -352,6 +353,11 @@ object AfterCallNotice {
         }
     }
 
+    /** The next person's call is asked about alone: never with the last person's that still waited here. */
+    internal fun forget(context: Context) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().clear().apply()
+    }
+
     /** Forgets every call this notification knew (tests). */
     @androidx.annotation.VisibleForTesting
     internal fun resetForTest(context: Context) {
@@ -371,6 +377,7 @@ object AfterCallNotice {
         .setGroup(GROUP)
         .setGroupAlertBehavior(if (quiet) NotificationCompat.GROUP_ALERT_SUMMARY else NotificationCompat.GROUP_ALERT_ALL)
         .apply { if (quiet) setSilent(true) }
+        .ofAccount()
 
     private fun length(rec: LocalRecording) = com.echoledger.mobile.ui.formatDuration(rec.durationMs).ifEmpty { "0:00" }
 

@@ -1203,6 +1203,28 @@ object Notifications {
         PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
     )
 
+    private const val OF_ACCOUNT = "com.echoledger.of_account"
+
+    /** Marks a notice that speaks of somebody's recordings or account: it goes with that person ([forgetAccount]). */
+    internal fun NotificationCompat.Builder.ofAccount(): NotificationCompat.Builder =
+        addExtras(android.os.Bundle().apply { putBoolean(OF_ACCOUNT, true) })
+
+    /** Held while a notice of the account is posted, and while they all go. */
+    private val shade = Any()
+
+    /**
+     * Nobody else reads in the shade what the last person's recordings are called, or what was said in them: after a sign-out,
+     * and when somebody signs in over them, those notices go. One that says how the phone records, or that a recording runs or
+     * waits for its upload, stays.
+     */
+    fun forgetAccount(context: Context) = synchronized(shade) {
+        val manager = context.getSystemService(NotificationManager::class.java) ?: return@synchronized
+        runCatching {
+            manager.activeNotifications.filter { it.notification.extras.getBoolean(OF_ACCOUNT) }.forEach { manager.cancel(it.tag, it.id) }
+        }
+        AfterCallNotice.forget(context)
+    }
+
     /**
      * One activity notification; tapping it opens [sessionId] (or the app). Hidden content on the lock screen. Held back
      * when [category]'s switch or quiet hours say so ([allows]), except one the person [asked] for on that recording
@@ -1219,7 +1241,9 @@ object Notifications {
         category: NotifyCategory = NotifyCategory.OTHER,
         asked: Boolean = false,
         /** Where a tap opens instead of [sessionId] ([MainActivity.OPEN_STORAGE] for a storage alert). */
-        opens: String? = null
+        opens: String? = null,
+        /** The phone's count of sign-ins when it was asked for: nothing is said to whoever has signed in since. */
+        signIn: Long? = null
     ) {
         val channel = when {
             allows(context, category) -> category.channelId
@@ -1247,9 +1271,13 @@ object Notifications {
             .setSilent(silent)
             .setAutoCancel(true)
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+            .ofAccount()
         // The Activity storage alert: the same Get more storage (or Upgrade) as the other storage notifications.
         if (opens == MainActivity.OPEN_STORAGE) addGetMore(context, builder, "activity:$key")
-        NotificationManagerCompat.from(context).notify(key.hashCode(), builder.build())
+        synchronized(shade) {
+            if (signIn != null && liveSettings(context)?.signIns != signIn) return
+            NotificationManagerCompat.from(context).notify(key.hashCode(), builder.build())
+        }
     }
 
     /**

@@ -241,7 +241,8 @@ class SettingsStoreTest : AppTest() {
                 deviceName = "n",
                 captionsEnabled = false,
                 appLockEnabled = true,
-                clientId = "c"
+                clientId = "c",
+                recentSearches = listOf("salary")
             )
         }
         store.saveToken("7|eld_secret")
@@ -255,6 +256,7 @@ class SettingsStoreTest : AppTest() {
         assertNull(settings.deviceName)
         assertFalse("preferences survive unpairing", settings.captionsEnabled)
         assertTrue(settings.appLockEnabled)
+        assertEquals("the words searched for do not", emptyList<String>(), settings.recentSearches)
         assertEquals("https://a.example.com", settings.serverUrl)
         assertNull("the token entry itself is removed", app.rawSettingsValue("device_token_enc"))
     }

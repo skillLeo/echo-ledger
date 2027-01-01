@@ -535,8 +535,8 @@ class SettingsStore(
             it.remove(Keys.TOKEN)
             // Signed out: the account's language, colour, private-calls switch and bottom bar go with it (the next account
             // brings its own; every window starts Private until then), and a switch or bar choice not sent yet is never
-            // sent for another account. The sign-in count moves on too: a read begun before the sign-out changes nothing
-            // after it.
+            // sent for another account. So do the words the person searched for. The sign-in count moves on too: a read
+            // begun before the sign-out changes nothing after it.
             val next = before.copy(
                 signIns = before.signIns + 1,
                 deviceId = null,
@@ -549,7 +549,8 @@ class SettingsStore(
                 privateCallsNotice = false,
                 phoneTabs = null,
                 phoneTabsPending = null,
-                sidebarVersion = null
+                sidebarVersion = null,
+                recentSearches = emptyList()
             )
             it[Keys.SETTINGS] = ApiJson.encodeToString(AppSettings.serializer(), next)
             cleared = next

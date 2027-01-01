@@ -189,9 +189,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun moveView(id: String, delta: Int) = graph.views.move(id, delta)
 
     /**
-     * Signed out: the library, My views, the projects and the lists of the person go, and what a network call still on
-     * its way brings back for them is dropped ([sameAccount]). On the main thread, as every write of the projects and
-     * the lists is, so a check and its write never have a sign-out between them.
+     * Signed out, or somebody else signs in over the person who is here: the library, My views, the projects and the lists of
+     * that person go, and what a network call still on its way brings back for them is dropped ([sameAccount]); so do the
+     * notices about their recordings, and what the phone kept of their storage, their minutes and a prep that waited for a
+     * call. The settings' part is [com.echoledger.mobile.data.SettingsStore.clearPairing]. On the main thread, as every write
+     * of the projects and the lists is, so a check and its write never have a sign-out between them.
      */
     private suspend fun forgetAccount() = withContext(Dispatchers.Main.immediate) {
         newAccount()
@@ -199,7 +201,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         _syncedAccount.value = null
         graph.library.clear()
         graph.views.clear()
-        com.echoledger.mobile.calls.CallShotsStore.clearAccount(getApplication())
+        val app = getApplication<Application>()
+        com.echoledger.mobile.calls.CallShotsStore.clearAccount(app)
+        com.echoledger.mobile.notify.Notifications.forgetAccount(app)
+        com.echoledger.mobile.net.StorageWatch.forget(app)
+        com.echoledger.mobile.assist.AssistHub.disarm()
+        com.echoledger.mobile.assist.EveryCall.Budget.of(app).forget()
     }
 
     /** Another account from now on (a sign-out, or a sign-in's start): its projects and lists go. Main thread only. */
@@ -324,19 +331,18 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val whose = Owner.of(serverUrl, email)
         // Surely somebody else: another server, or two known emails. Unclear while one of the two is not known yet.
         val another = previous != null && !previous.mayUploadAs(whose) && !whose.mayUploadAs(previous)
+        // Surely the same person, over their own sign-in or after it: what is theirs on this phone stays. For anybody else, and
+        // for one nobody knows yet, the last person is signed out first, as with Sign out.
+        val same = Owner.samePerson(previous, whose)
         // A new sign-in shows no one's views until its own account read says whose they are (confirmViews), and is
         // counted before its token is saved: an account read of the sign-in before it, landing from now on, confirms
         // nothing. The last sign-in's token goes in the same write, and none is here again until the phone names this
         // account and what was made under another one is marked as that one's.
         graph.views.use(null)
-        graph.settings.dropToken { it.copy(signIns = it.signIns + 1) }
+        if (same) graph.settings.dropToken { it.copy(signIns = it.signIns + 1) } else graph.settings.clearPairing(tellServer = true)
         graph.invalidateApi()
-        // No project or list of the last person stays, nor comes back from a read still on its way. Their Library went with
-        // the sign-out, if there was one: a sign-in can also come over another (the browser's, late).
-        withContext(Dispatchers.Main.immediate) {
-            newAccount()
-            graph.library.clear()
-        }
+        // No project or list of the last sign-in stays, nor comes back from a read still on its way.
+        if (same) withContext(Dispatchers.Main.immediate) { newAccount() } else forgetAccount()
         // The sign-in that was here is over, whatever becomes of this one: its server hears of it.
         SignOutWorker.start(getApplication())
         val epoch = graph.accountEpoch.get()
