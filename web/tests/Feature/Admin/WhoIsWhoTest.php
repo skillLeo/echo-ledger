@@ -174,6 +174,10 @@ it('has the question on the page, in the console\'s language', function (string 
     'Urdu' => ['ur', ['کون سی آواز کس کی ہے؟', 'یہ متن کا دوسرا ورژن ہے، اور اس میں آوازوں کی ترتیب بدل سکتی ہے۔ ہر آواز کے لیے نام چنیں۔']],
 ]);
 
+it('keeps the lines of the question apart in Urdu, whose letters reach into the line below', function () {
+    expect((string) file_get_contents(resource_path('css/v2/console.css')))->toMatch('/^html\[lang=\'ur\'\] \.fi-body :is\([^{]*\.el-voices[,)][^{]*\{\s*line-height: var\(--el-text-urdu-caption-line\);/m');
+});
+
 it('tells the server which version is on the screen, and goes on with the next voice', function () {
     $probe = @shell_exec('node --version 2>&1');
     if (! is_string($probe) || preg_match('/^v\d+/', trim($probe)) !== 1) {
