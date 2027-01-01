@@ -536,10 +536,18 @@ export function LibraryView({ notify, focus = null, onFocusHandled, openRequest 
   const shownRead = useRef<string | null>(null);
   /** The recording whose transcript stands on the page: for a moment still the last one, when another is opened. */
   const transcriptOf = useRef<LibraryItem | null>(null);
+  /** Another version that a refusal brought with it (showNewer): it is on the page, the Library names it a moment later. */
+  const brought = useRef<string | null>(null);
   // The transcript this page reads (the live captions while the final one is made): while it is on its way the page
   // says so, never what an empty answer would mean (D-052).
   const readingTranscript = !transcript && !transcriptError && !!((isTranscribing(finalStatus) && liveId) || finalId || liveId);
   useEffect(() => {
+    // While the final transcript is still being made, the live captions (when there are any) are worth reading.
+    const id = (isTranscribing(finalStatus) && liveId) || finalId || liveId;
+    const here = id !== null && brought.current === id;
+    brought.current = null;
+    // Nothing is read again, and what is typed into Find and replace stays.
+    if (here) return;
     const token = ++selection.current;
     const latest = () => token === selection.current;
     setTranscript(null);
@@ -561,8 +569,6 @@ export function LibraryView({ notify, focus = null, onFocusHandled, openRequest 
     setLearn([]);
     setOpenSuggestion(null);
     playbackRefreshed.current = false;
-    // While the final transcript is still being made, the live captions (when there are any) are worth reading.
-    const id = (isTranscribing(finalStatus) && liveId) || finalId || liveId;
     shownRead.current = id ? readKey(id, sessionChanged, recheck) : null;
     if (id) {
       api.transcript(id).then((t) => {
@@ -1107,7 +1113,8 @@ export function LibraryView({ notify, focus = null, onFocusHandled, openRequest 
     }
   };
 
-  const openSuggestions = useMemo(() => (transcript?.suggestions ?? []).filter((s) => s.status === "open"), [transcript]);
+  // None in a version that is only looked at: nothing can be changed there.
+  const openSuggestions = useMemo(() => (transcript?.kind === "final" ? transcript.suggestions ?? [] : []).filter((s) => s.status === "open"), [transcript]);
   /**
    * A change's notice: today's words while its recording is still open; once another is open, the recording named and
    * the notice a way back to it.
@@ -1117,11 +1124,27 @@ export function LibraryView({ notify, focus = null, onFocusHandled, openRequest 
     else notify(away(recordingName(session.title)), false, { kind: "recording", id: session.id });
   };
 
+  /**
+   * `e` says that nothing was changed in version `id`, because the recording has another one by now: that one came along and takes
+   * its place, with its own suggested fixes. Not while a line has the keyboard; it comes from the Library then, as always.
+   */
+  const showNewer = (id: string, e: unknown) => {
+    const now = newerTranscript(e);
+    if (!now) return;
+    if (mounted.current && shownTranscript.current === id && typingNow.current === null) {
+      brought.current = now.id;
+      setTranscript(now);
+      setOpenSuggestion(null);
+      if (panel === "history") setPanel(null);
+    }
+    api.refreshLibrary().then(setItems).catch(() => undefined);
+  };
+
   const decideSuggestion = async (suggestion: TranscriptSuggestion, accept: boolean) => {
     if (!transcript) return;
+    const id = transcript.id;
     setSuggestBusy(true);
     try {
-      const id = transcript.id;
       const session = current;
       const next = await api.decideSuggestion(id, suggestion.id, accept);
       const open = shownTranscript.current === id;
@@ -1133,6 +1156,7 @@ export function LibraryView({ notify, focus = null, onFocusHandled, openRequest 
       doneNotice(session, open, accept ? `Changed to “${suggestion.to}”` : "Suggestion dismissed",
         (name) => (accept ? `Changed to “${suggestion.to}” in “${name}”` : `Suggestion dismissed in “${name}”`));
     } catch (e) {
+      showNewer(id, e);
       notify(errorMessage(e), true);
     } finally {
       setSuggestBusy(false);
@@ -1141,14 +1165,15 @@ export function LibraryView({ notify, focus = null, onFocusHandled, openRequest 
 
   const replaceAll = async (find: string, replace: string, matchCase: boolean, wholeWord: boolean): Promise<number | null> => {
     if (!transcript) return null;
+    const id = transcript.id;
     try {
-      const id = transcript.id;
       const result = await api.replaceInTranscript(id, find, replace, matchCase, wholeWord);
       // The count is for the transcript the find bar is on; once another recording is open there is none to give.
       if (shownTranscript.current !== id) return null;
       setTranscript(result.transcript);
       return result.replaced;
     } catch (e) {
+      showNewer(id, e);
       notify(errorMessage(e), true);
       return null;
     }
@@ -1156,8 +1181,8 @@ export function LibraryView({ notify, focus = null, onFocusHandled, openRequest 
 
   const restore = async () => {
     if (!transcript) return;
+    const id = transcript.id;
     try {
-      const id = transcript.id;
       const session = current;
       const restored = await api.restoreTranscript(id);
       // Done either way; shown only while that transcript is still open.
@@ -1168,6 +1193,7 @@ export function LibraryView({ notify, focus = null, onFocusHandled, openRequest 
       }
       doneNotice(session, open, "The original transcript is back", (name) => `The original transcript of “${name}” is back`);
     } catch (e) {
+      showNewer(id, e);
       notify(errorMessage(e), true);
     }
   };

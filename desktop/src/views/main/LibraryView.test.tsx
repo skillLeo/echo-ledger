@@ -1769,6 +1769,133 @@ describe("transcript tools in the library (B6-B12)", () => {
     });
   });
 
+  describe("a version that was replaced while its page was open (Improve, an earlier version)", () => {
+    const CLOSED = "That suggestion is no longer open.";
+    const NEWER = "This recording has a newer version of its text now. Nothing was changed.";
+    const line = (text: string) => [{ channel: 1, speaker: "Me", start_ms: 0, end_ms: 4_000, text }];
+    const fix = (from: string, to: string) => [{ id: 0, index: 0, from, to, reason: null, status: "open" }];
+    const better = makeTranscript({ id: "tr-b", segments: line("The price is 14,000 in all, Aly."), suggestions: fix("Aly", "Ali") });
+    const moved = ITEMS.map((i) => (i.id === "a" ? { ...i, transcript: { ...i.transcript!, final_transcript_id: "tr-b" } } : i));
+    /** What the core hands on for a version that the recording does not show any more, once; after that the press is for the one of now. */
+    const refuses = (command: string, message: string, then: (args: Record<string, unknown>) => unknown) => respondWith(command, (args) => {
+      // As the core does: the Library is read again, and names the version of now.
+      respond("library_refresh", moved);
+      return args.id === "tr-b" ? then(args) : Promise.reject({ code: "transcript_replaced", message, text: message, transcript: better });
+    });
+    const shown = () => detail().querySelector<HTMLElement>(".segment")!;
+    const openOld = async () => {
+      TRANSCRIPTS["tr-a"] = makeTranscript({ id: "tr-a", edited_at: "2027-01-01T08:00:00Z", segments: line("The price is 4,000, Ahmd."), suggestions: fix("Ahmd", "Ahmad") });
+      TRANSCRIPTS["tr-b"] = better;
+      respond("transcript_revisions", { data: [] });
+      const { notify } = await renderLibrary();
+      await selectItem("Zoom with Acme");
+      expect(shown()).toHaveTextContent("The price is 4,000, Ahmd.");
+      return notify;
+    };
+
+    it.each(["Accept", "Dismiss"])("%s: the one of now takes its place with its own fixes, none of them open, and it says why", async (button) => {
+      refuses("transcript_suggestion", CLOSED, () => ({ ...better, segments: line("The price is 14,000 in all, Ali."), suggestions: [] }));
+      const notify = await openOld();
+      const synced = callsOf("library_refresh").length;
+      fireEvent.click(within(detail()).getByText("Ahmd"));
+      fireEvent.click(within(detail()).getByRole("button", { name: button }));
+      await flushAsync();
+      await flushAsync();
+      expect(callsOf("library_refresh").length, "the list hears of it").toBeGreaterThan(synced);
+      expect(callsOf("transcript_suggestion")).toEqual([{ id: "tr-a", suggestion: 0, accept: button === "Accept" }]);
+      expect(shown()).toHaveTextContent("The price is 14,000 in all, Aly.");
+      expect(notify.mock.calls.map((c) => c.slice(0, 2))).toEqual([[CLOSED, true]]);
+      expect(within(detail()).queryByRole("group", { name: "Suggested fix" })).toBeNull();
+      fireEvent.click(within(detail()).getByText("Aly"));
+      fireEvent.click(within(detail()).getByRole("button", { name: "Accept" }));
+      await flushAsync();
+      expect(callsOf("transcript_suggestion").at(-1)).toEqual({ id: "tr-b", suggestion: 0, accept: true });
+      expect(shown()).toHaveTextContent("The price is 14,000 in all, Ali.");
+    });
+
+    it("Replace all: what was typed stays in its fields, also once the Library names the one of now, and the next press is for that one", async () => {
+      const notify = await openOld();
+      const read = callsOf("transcript_detail").length;
+      fireEvent.click(within(detail()).getByRole("button", { name: "Find and replace" }));
+      respond("transcript_replace", { replaced: 0, transcript: TRANSCRIPTS["tr-a"] });
+      fireEvent.change(within(detail()).getByLabelText("Find"), { target: { value: "zebra" } });
+      fireEvent.click(within(detail()).getByRole("button", { name: "Replace all" }));
+      await flushAsync();
+      expect(screen.getByText("Nothing matched.")).toBeInTheDocument();
+      refuses("transcript_replace", NEWER, () => ({ replaced: 1, transcript: { ...better, segments: line("The price is 5,000 in all, Aly.") } }));
+      fireEvent.change(within(detail()).getByLabelText("Find"), { target: { value: "4,000" } });
+      fireEvent.change(within(detail()).getByLabelText("Replace with"), { target: { value: "5,000" } });
+      fireEvent.click(within(detail()).getByRole("button", { name: "Replace all" }));
+      await flushAsync();
+      await flushAsync();
+      expect(shown()).toHaveTextContent("The price is 14,000 in all, Aly.");
+      expect(notify.mock.calls.map((c) => c.slice(0, 2))).toEqual([[NEWER, true]]);
+      expect(screen.queryByText(/^Replaced|^Nothing matched/), "not the count of the press before").toBeNull();
+      expect([within(detail()).getByLabelText("Find"), within(detail()).getByLabelText("Replace with")].map((f) => (f as HTMLInputElement).value)).toEqual(["4,000", "5,000"]);
+      expect(callsOf("transcript_detail").length, "it came with the answer").toBe(read);
+      fireEvent.change(within(detail()).getByLabelText("Find"), { target: { value: "14,000" } });
+      fireEvent.click(within(detail()).getByRole("button", { name: "Replace all" }));
+      await flushAsync();
+      expect(callsOf("transcript_replace").at(-1)).toMatchObject({ id: "tr-b", find: "14,000", replace: "5,000" });
+      expect(shown()).toHaveTextContent("The price is 5,000 in all, Aly.");
+      expect(screen.getByText("Replaced 1 time.")).toBeInTheDocument();
+    });
+
+    it("Restore original: the one of now stands there, nothing says that the original is back", async () => {
+      answerConfirm().mockReturnValue(true);
+      refuses("transcript_restore", NEWER, () => better);
+      const notify = await openOld();
+      fireEvent.click(within(detail()).getByRole("button", { name: "History" }));
+      await flushAsync();
+      fireEvent.click(within(detail()).getByRole("button", { name: "Restore original" }));
+      await flushAsync();
+      await flushAsync();
+      expect(callsOf("transcript_restore")).toEqual([{ id: "tr-a" }]);
+      expect(shown()).toHaveTextContent("The price is 14,000 in all, Aly.");
+      expect(notify.mock.calls.map((c) => c.slice(0, 2))).toEqual([[NEWER, true]]);
+      expect(within(detail()).queryByRole("region", { name: "Transcript history" })).toBeNull();
+    });
+
+    it("the answer comes late: a line that has the keyboard is not touched, nor the page of another recording", async () => {
+      let refuse: () => void = () => undefined;
+      TRANSCRIPTS["tr-d"] = makeTranscript({ id: "tr-d", segments: line("Remember to call back.") });
+      const notify = await openOld();
+      respondWith("transcript_suggestion", () => new Promise((_, no) => { refuse = () => no({ code: "transcript_replaced", message: CLOSED, transcript: better }); }));
+      fireEvent.click(within(detail()).getByText("Ahmd"));
+      fireEvent.click(within(detail()).getByRole("button", { name: "Accept" }));
+      fireEvent.click(within(detail()).getByRole("button", { name: "Edit text" }));
+      const field = within(detail()).getAllByRole<HTMLTextAreaElement>("textbox")[0];
+      act(() => field.focus());
+      fireEvent.change(field, { target: { value: "The price is 4,500, Ahmd." } });
+      refuse();
+      await flushAsync();
+      await flushAsync();
+      expect([within(detail()).getAllByRole("textbox")[0] === field, field.value]).toEqual([true, "The price is 4,500, Ahmd."]);
+      expect(notify).toHaveBeenCalledWith(CLOSED, true);
+      fireEvent.change(field, { target: { value: "The price is 4,000, Ahmd." } });
+      act(() => field.blur());
+      fireEvent.click(within(detail()).getByRole("button", { name: "Done editing" }));
+
+      fireEvent.click(within(detail()).getByRole("button", { name: "Accept" }));
+      await selectItem("Voice note from Sam", "Remember to call back.");
+      refuse();
+      await flushAsync();
+      await flushAsync();
+      expect(shown()).toHaveTextContent("Remember to call back.");
+    });
+
+    it("the version before, when somebody looks at it, offers no fix: nothing can be changed there", async () => {
+      TRANSCRIPTS["tr-old"] = makeTranscript({ id: "tr-old", kind: "previous", segments: line("The price is 4,000, Ahmd."), suggestions: fix("Ahmd", "Ahmad") });
+      await renderLibrary(ITEMS.map((i) => (i.id === "a" ? { ...i, transcript: { ...i.transcript!, alternate_transcript_id: "tr-old", alternate_status: "completed" } } : i)));
+      await selectItem("Zoom with Acme", TRANSCRIPTS["tr-a"].segments[0].text);
+      fireEvent.click(within(detail()).getByRole("button", { name: /^Previous/ }));
+      await flushAsync();
+      expect(shown()).toHaveTextContent("The price is 4,000, Ahmd.");
+      expect(within(detail()).queryByText(/suggested fix/)).toBeNull();
+      expect(detail().querySelector(".suggest-mark")).toBeNull();
+    });
+  });
+
   it("finds a moment in any transcript and opens the recording there", async () => {
     respond("search_library", { data: [{ session: ITEMS[2], hit_count: 1,
       hits: [{ transcript_id: "tr-c", kind: "final", segment_index: 0, start_ms: 65_000, end_ms: 66_000, speaker: "Client", snippet: "the invoice is late", highlights: [[4, 7]] }] }], next_page: null });
