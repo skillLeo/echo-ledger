@@ -12,8 +12,13 @@ export type UploadNow = Pick<UploadItem, "id" | "state" | "lastError" | "importe
   left: number | null;
 };
 
-/** What was measured of one upload: the first percent seen and when, the newest and when, and in how many steps. */
-export type Pace = { from: number; since: number; percent: number; at: number; steps: number };
+/** One step of an upload: so many percent more, in so many milliseconds. */
+type Step = { gain: number; ms: number };
+/**
+ * What was measured of one upload: its newest percent and when it came (null: a gap lies there, so the next step can't be
+ * timed), and the newest steps before it, all at about one speed.
+ */
+export type Pace = { percent: number; at: number | null; steps: readonly Step[] };
 
 /** A time left needs this much of the file… */
 const MEASURED_PERCENT = 10;
@@ -21,23 +26,45 @@ const MEASURED_PERCENT = 10;
 const MEASURED_MS = 10_000;
 /** Under a minute the percent says enough, so no time is said. */
 const SAID_FROM_SECONDS = 60;
+/** A step this many times slower or faster than the usual one isn't at the same speed: a sleep, a pause or another network lies between. */
+const APART = 3;
 /** Nothing new for this many steps' time: the speed is not that speed any more, and the time goes. */
 const QUIET_STEPS = 3;
 
-/** Seconds left at the speed so far (pure); null while too little is measured, and when less than a minute is left. */
+const sum = (numbers: readonly number[]) => numbers.reduce((a, b) => a + b, 0);
+/** The usual one: half are less, half are more, so a single slow step changes nothing. */
+const median = (numbers: readonly number[]): number => {
+  const sorted = [...numbers].sort((a, b) => a - b);
+  const half = sorted.length >> 1;
+  return sorted.length % 2 ? sorted[half] : (sorted[half - 1] + sorted[half]) / 2;
+};
+/** Milliseconds for one percent. */
+const speed = (step: Step) => step.ms / step.gain;
+const measured = (steps: readonly Step[]) => steps.length >= 2 && sum(steps.map((s) => s.gain)) >= MEASURED_PERCENT && sum(steps.map((s) => s.ms)) >= MEASURED_MS;
+
+/** Seconds left at the speed of its newest steps (pure); null while too little is measured, and when less than a minute is left. */
 export function secondsLeft(pace: Pace): number | null {
-  const gone = pace.percent - pace.from;
-  const took = pace.at - pace.since;
-  if (pace.steps < 2 || gone < MEASURED_PERCENT || took < MEASURED_MS || pace.percent >= 100) return null;
-  const left = ((100 - pace.percent) * took) / gone / 1000;
+  if (!measured(pace.steps) || pace.percent >= 100) return null;
+  const left = ((100 - pace.percent) * median(pace.steps.map(speed))) / 1000;
   return left >= SAID_FROM_SECONDS ? left : null;
 }
 
-/** The pace with one more percent (pure); a lower one is a file that starts again, measured from there. */
+/**
+ * The pace with one more percent (pure). Only steps of about one speed are measured together: where a sleep, a pause or
+ * another network lies between, it is measured anew from there. A lower percent is a file that starts again.
+ */
 export function nextPace(pace: Pace | null, percent: number | null, at: number): Pace | null {
   if (percent === null) return null;
-  if (!pace || percent < pace.percent) return { from: percent, since: at, percent, at, steps: 0 };
-  return percent === pace.percent ? pace : { ...pace, percent, at, steps: pace.steps + 1 };
+  const anew: Pace = { percent, at, steps: [] };
+  if (!pace || percent < pace.percent) return anew;
+  if (percent === pace.percent) return pace;
+  const step: Step = { gain: percent - pace.percent, ms: pace.at === null ? 0 : at - pace.at };
+  if (step.ms <= 0) return anew;
+  const usual = pace.steps.length ? median(pace.steps.map(speed)) : speed(step);
+  if (speed(step) > usual * APART) return anew;
+  let steps = speed(step) * APART < usual ? [step] : [...pace.steps, step];
+  while (measured(steps.slice(1))) steps = steps.slice(1);
+  return { percent, at, steps };
 }
 
 type Held = { item: UploadItem; now: UploadNow; pace: Pace | null };
@@ -45,16 +72,16 @@ let held = new Map<string, Held>();
 const listeners = new Set<() => void>();
 const tell = () => listeners.forEach((l) => l());
 
-/** Once nothing came for a while, the times left go (the percents stay: they are still true). */
+/** Once nothing came for a while, the times left go (the percents stay: they are still true), until they are measured again. */
 let quiet = 0;
-function watchQuiet() {
+function watchQuiet(at: number) {
   window.clearTimeout(quiet);
-  const waits = [...held.values()].flatMap(({ now, pace }) => (now.left !== null && pace ? [(QUIET_STEPS * (pace.at - pace.since)) / pace.steps] : []));
+  const waits = [...held.values()].flatMap(({ now, pace }) => (now.left !== null && pace?.at != null ? [QUIET_STEPS * median(pace.steps.map((s) => s.ms)) - (at - pace.at)] : []));
   if (waits.length === 0) return;
   quiet = window.setTimeout(() => {
-    for (const [id, h] of held) if (h.now.left !== null) held.set(id, { ...h, now: { ...h.now, left: null } });
+    for (const [id, h] of held) if (h.now.left !== null) held.set(id, { ...h, now: { ...h.now, left: null }, pace: h.pace && { ...h.pace, at: null, steps: [] } });
     tell();
-  }, Math.max(...waits));
+  }, Math.max(0, ...waits));
 }
 
 /**
@@ -104,7 +131,7 @@ export function noteUploads(items: readonly UploadItem[], at: number = Date.now(
     window.setTimeout(() => landed(new Set(through.map((u) => u.id))), LANDING_MS);
   }
   if (!changed) return;
-  watchQuiet();
+  watchQuiet(at);
   tell();
 }
 

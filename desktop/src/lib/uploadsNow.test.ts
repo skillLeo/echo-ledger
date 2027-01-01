@@ -24,31 +24,60 @@ afterEach(() => {
 });
 
 describe("the time left", () => {
-  const pace = (over: Partial<Pace> = {}): Pace => ({ from: 10, since: 0, percent: 40, at: 60_000, steps: 3, ...over });
+  /** An upload as the core tells it: each percent and when it came, in seconds. What is said after the last one. */
+  const after = (...came: [percent: number, seconds: number][]) => secondsLeft(came.reduce<Pace | null>((pace, [percent, seconds]) => nextPace(pace, percent, seconds * 1000), null)!);
+  /** Percents one by one from `from` to `to`, `every` seconds each, the first at `start`. */
+  const steady = (from: number, to: number, every: number, start: number): [number, number][] => Array.from({ length: to - from + 1 }, (_, i) => [from + i, start + i * every]);
+  const HOUR = 3600;
 
   it("is worked out from the speed measured here", () => {
-    // 30 percent in a minute: the other 60 take two.
-    expect(secondsLeft(pace())).toBe(120);
+    // 10 percent in 20 seconds: the other 60 take two minutes.
+    expect(after([10, 0], [20, 20], [30, 40], [40, 60])).toBe(120);
   });
 
   it("is not said before there is a measure: too little of the file, too short a time, or one part alone", () => {
-    expect(secondsLeft(pace({ percent: 15 }))).toBeNull();
-    expect(secondsLeft(pace({ at: 9_000 }))).toBeNull();
-    expect(secondsLeft(pace({ steps: 1 }))).toBeNull();
+    expect(after([10, 0], [12, 20], [15, 50])).toBeNull();
+    expect(after([10, 0], [20, 4], [30, 9])).toBeNull();
+    expect(after([10, 0], [40, 60])).toBeNull();
   });
 
   it("is not said under a minute, nor once all of it is there", () => {
-    expect(secondsLeft(pace({ percent: 90, at: 80_000 }))).toBeNull();
-    expect(secondsLeft(pace({ percent: 100 }))).toBeNull();
+    expect(after([70, 0], [80, 20], [90, 40])).toBeNull();
+    expect(after([60, 0], [80, 60], [100, 120])).toBeNull();
+  });
+
+  it("a sleep or a pause never counts: after the gap it is measured anew", () => {
+    const night = steady(0, 50, 6, 0);
+    const woken = 50 * 6 + HOUR;
+    expect(after(...night)).toBe(50 * 6);
+    expect(after(...night, [51, woken]), "nobody knows yet how fast it goes now").toBeNull();
+    for (let p = 52; p <= 88; p++) {
+      const left = after(...night, ...steady(51, p, 6, woken));
+      if (left !== null) expect(left, `at ${p} percent`).toBe((100 - p) * 6);
+    }
+    expect(after(...night, ...steady(51, 61, 6, woken)), "said again once it is measured again").toBe(39 * 6);
+  });
+
+  it("nor a sleep in its first part, which there is nothing to compare with", () => {
+    expect(after([0, 0], [10, HOUR], [20, HOUR + 20])).toBeNull();
+    expect(after([0, 0], [10, HOUR], [20, HOUR + 20], [30, HOUR + 40])).toBe(140);
+  });
+
+  it("follows the speed of now: another network is measured anew, one slow part among others says nothing", () => {
+    const fast = steady(0, 20, 2, 0);
+    expect(after(...fast, [21, 60]), "twenty times slower: nothing is said").toBeNull();
+    expect(after(...fast, ...steady(21, 31, 20, 60))).toBe(69 * 20);
+    expect(after(...fast, [21, 45], ...steady(22, 24, 2, 47))).toBe(76 * 2);
+  });
+
+  it("a clock set back while it goes up is a gap too", () => {
+    expect(after([10, 100], [20, 120], [30, 50], [40, 60])).toBeNull();
   });
 
   it("measures afresh when a file starts again, and not at all without a percent", () => {
-    const first = nextPace(null, 20, 1_000);
-    expect(first).toEqual({ from: 20, since: 1_000, percent: 20, at: 1_000, steps: 0 });
-    expect(nextPace(first, 25, 3_000)).toEqual({ from: 20, since: 1_000, percent: 25, at: 3_000, steps: 1 });
-    expect(nextPace(first, 20, 9_000)).toBe(first);
-    expect(nextPace(first, 5, 9_000)).toEqual({ from: 5, since: 9_000, percent: 5, at: 9_000, steps: 0 });
-    expect(nextPace(first, null, 9_000)).toBeNull();
+    expect(after([40, 0], [60, 40], [5, 80], [10, 90])).toBeNull();
+    expect(after([40, 0], [60, 40], [0, 80], [10, 100], [20, 120])).toBe(160);
+    expect(nextPace(nextPace(null, 20, 1_000), null, 9_000)).toBeNull();
   });
 });
 
@@ -95,6 +124,47 @@ describe("how far an upload is", () => {
     expect(row.result.current?.left).toBe(140);
     act(() => void vi.advanceTimersByTime(2_000));
     expect(row.result.current).toMatchObject({ percent: 30, left: null });
+  });
+
+  it("a time taken back stays away until it is measured again, whatever else changes in the queue", () => {
+    const row = renderHook(() => useUploadNow("a"));
+    const at = (percent: number, seconds: number, ...others: UploadItem[]) => act(() => noteUploads([file("a", "uploading", percent), ...others], seconds * 1000));
+    at(10, 0);
+    at(20, 20);
+    at(30, 40);
+    act(() => void vi.advanceTimersByTime(61_000));
+    expect(row.result.current?.left).toBeNull();
+    at(30, 600, file("b", "queued"));
+    expect(row.result.current?.left, "another file came").toBeNull();
+    at(40, 620, file("b", "queued"));
+    expect(row.result.current?.left, "the part that took so long says nothing").toBeNull();
+    at(50, 640, file("b", "queued"));
+    at(60, 660, file("b", "queued"));
+    expect(row.result.current?.left).toBe(80);
+  });
+
+  it("another file that comes doesn't keep an old time in sight", () => {
+    const row = renderHook(() => useUploadNow("a"));
+    act(() => noteUploads([file("a", "uploading", 10)], 0));
+    act(() => noteUploads([file("a", "uploading", 20)], 20_000));
+    act(() => noteUploads([file("a", "uploading", 30)], 40_000));
+    act(() => void vi.advanceTimersByTime(50_000));
+    act(() => noteUploads([file("a", "uploading", 30), file("b", "queued")], 90_000));
+    act(() => void vi.advanceTimersByTime(11_000));
+    expect(row.result.current?.left).toBeNull();
+  });
+
+  it("one that waited for an answer in between is measured anew", () => {
+    const row = renderHook(() => useUploadNow("a"));
+    for (const [percent, seconds] of [[10, 0], [20, 20], [30, 40]]) act(() => noteUploads([file("a", "uploading", percent)], seconds * 1000));
+    expect(row.result.current?.left).toBe(140);
+    act(() => noteUploads([file("a", "queued", 30, { lastError: "The server is busy." })], 50_000));
+    expect(row.result.current?.left).toBeNull();
+    act(() => noteUploads([file("a", "uploading", 30)], 300_000));
+    act(() => noteUploads([file("a", "uploading", 40)], 320_000));
+    expect(row.result.current?.left).toBeNull();
+    act(() => noteUploads([file("a", "uploading", 50)], 340_000));
+    expect(row.result.current?.left).toBe(100);
   });
 
   it("another account's upload is none of this window's", () => {
