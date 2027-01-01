@@ -492,7 +492,7 @@ fn each_piece_has_the_time_of_its_own_first_sample_and_nothing_is_lost_at_the_en
 fn packets_that_come_a_little_early_or_late_go_on_and_missing_sound_is_a_hole_between_two_pieces() {
     let (a, b) = (sine(48_000, 440.0, 0.5, 4_800), sine(48_000, 1_000.0, 0.5, 4_800));
     // A clock that trembles: 5.2 ms from packet to packet, and never more than 2.6 ms away from where the sound stands. One sound all the same.
-    let trembling = |k: usize| if k == 0 { 0 } else if k % 2 == 0 { 2_600_000 } else { -2_600_000 };
+    let trembling = |k: usize| if k == 0 { 0 } else if k.is_multiple_of(2) { 2_600_000 } else { -2_600_000 };
     let pieces = in_packets(&mut TimedResampler::new(48_000, 16_000), &a, 48_000, 480, trembling);
     assert!(joined(&pieces) == in_rate(&a, 48_000, 16_000));
     // One that runs 300 parts in a million fast stands 5 ms beside it after 17 s, as for the recorder: one new beginning, and no sample goes.
@@ -515,7 +515,7 @@ fn packets_that_come_a_little_early_or_late_go_on_and_missing_sound_is_a_hole_be
 fn a_clock_that_trembles_within_the_recorder_s_own_limit_makes_it_cut_and_pad_nothing() {
     let sound = sine(48_000, 440.0, 0.5, 48_000 * 20);
     for away_ns in [1_000_000, 2_600_000, 4_000_000, 4_800_000] {
-        let trembling = |k: usize| if k == 0 { 0 } else if k % 2 == 0 { away_ns } else { -away_ns };
+        let trembling = |k: usize| if k == 0 { 0 } else if k.is_multiple_of(2) { away_ns } else { -away_ns };
         let pieces = in_packets(&mut TimedResampler::new(48_000, 16_000), &sound, 48_000, 512, trembling);
         let mut file = Timeline::new(16_000);
         for (begins, samples) in &pieces {
