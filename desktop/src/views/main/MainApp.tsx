@@ -227,19 +227,19 @@ export default function MainApp() {
   }, []);
   // The storage the status carries, for the rows that only need the plan's days (the upload queue's held line).
   useEffect(() => noteStorage(status?.storage), [status?.storage]);
-  // Signed out (or another account next): the warning closed, the full sheet's day, the files on their way and what its
-  // recordings took were the account's before.
-  const pairedNow = status?.paired;
-  const wasPaired = useRef(false);
+  // Signed out, or somebody signed in over the account that was there: the warning closed, the full sheet's day, the files on
+  // their way and what its recordings took were the account's before.
+  const signIn = status ? (status.paired ? status.signIn ?? null : null) : undefined;
+  const lastSignIn = useRef<string | null>(null);
   useEffect(() => {
-    if (pairedNow === undefined) return;
-    if (wasPaired.current && !pairedNow) {
+    if (signIn === undefined) return;
+    if (lastSignIn.current !== null && lastSignIn.current !== signIn) {
       forgetStorageMemory();
       resetUploadsNow();
       forgetTook();
     }
-    wasPaired.current = pairedNow;
-  }, [pairedNow]);
+    lastSignIn.current = signIn;
+  }, [signIn]);
   const [tab, setTabNow] = useState<Tab>("library");
   // Counts every opening of a page, also of the one that is set already: it may stand behind Live, Ask or the assistant
   // (the shell's own pages), which leave for it.
@@ -419,7 +419,6 @@ export default function MainApp() {
   // the copies of a sign-in that is over go, but for what still waits to be sent). The remembered account's views show
   // and change here only; they are sent once account_get confirms the same server, email and workspace.
   const liveViews = viewsAccount(status?.serverUrl, account?.email, account?.workspace?.id);
-  const signIn = status ? (status.paired ? status.signIn ?? null : null) : undefined;
   // The places' memory is one sign-in's: another sign-in (or none) starts every place afresh.
   useEffect(() => {
     // The people's pictures asked for are the last sign-in's too (the core forgets its copies then).

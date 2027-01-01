@@ -5,8 +5,13 @@ import { api, type LibraryItem } from "./ipc";
 import { soundOf } from "./importing";
 import { median } from "./median";
 
-/** Minutes of sound; the seconds until its words were there, and from then until its view was written (0: it needed none). */
-export type Took = { sound: number; words: number; views: number };
+/**
+ * Minutes of sound; the seconds until its words were there, and from then until its view was written (0: it needed none).
+ * `plain`: of a language that has no view, so it says nothing of how long one takes.
+ */
+export type Took = { sound: number; words: number; views: number; plain?: true };
+/** Only an Urdu recording opens in another writing than it was heard in, and one whose language nobody chose may be one. */
+export const isPlain = (language: string | null | undefined) => !!language && language !== "ur";
 type Kept = { at: number; took: readonly Took[] };
 
 const KEY = "echoledger-took";
@@ -25,7 +30,8 @@ const LONGEST_S = 3_600;
 const AS_LONG = 4;
 
 let kept: Kept | null = null;
-let asking = false;
+/** What is being asked now, for the account that is signed in: a sign-out ends it. */
+let asking: object | null = null;
 let failedAt: number | null = null;
 const seen = new Set<string>();
 
@@ -57,7 +63,7 @@ async function ask(item: LibraryItem): Promise<Took | null> {
   const until = seconds(item.processing_since, words.completed_at);
   if (words.edited_at || !(until > 0 && until <= LONGEST_S)) return null;
   const view = item.transcript!.views;
-  if (view?.status !== "ready" || !view.default || view.default === "original") return { sound: minutesOf(item), words: until, views: 0 };
+  if (view?.status !== "ready" || !view.default || view.default === "original") return { sound: minutesOf(item), words: until, views: 0, ...(isPlain(item.language) && { plain: true }) };
   const more = seconds(words.completed_at, (await api.transcriptViews(id)).made_at);
   return more >= 0 && more <= LONGEST_S ? { sound: minutesOf(item), words: until, views: more } : null;
 }
@@ -70,11 +76,13 @@ export async function learnTook(items: readonly LibraryItem[]): Promise<void> {
   const of = items.filter(finished).slice(0, NEWEST).sort((a, b) => nearAnHour(minutesOf(b)) - nearAnHour(minutesOf(a))).slice(0, ASKED);
   // None of them said anything the last time: only another one can.
   if (took.length === 0 && of.every((i) => seen.has(i.id))) return;
-  asking = true;
+  const mine = (asking = {});
   try {
     const found: Took[] = [];
     for (const item of of) {
       const one = await ask(item);
+      // Somebody else is signed in by now, or nobody.
+      if (asking !== mine) return;
       seen.add(item.id);
       if (one) found.push(one);
     }
@@ -82,24 +90,27 @@ export async function learnTook(items: readonly LibraryItem[]): Promise<void> {
     kept = { at: now, took: found.length ? found : took };
     window.localStorage.setItem(KEY, JSON.stringify(kept));
   } catch {
-    failedAt = now;
+    if (asking === mine) failedAt = now;
   } finally {
-    asking = false;
+    if (asking === mine) asking = null;
   }
 }
 
-/** Seconds for a minute of sound, as most like it needed: null while none of them is long enough to tell. */
-export function perMinute(took: readonly Took[], sound: number): { words: number; views: number } | null {
+/**
+ * Seconds for a minute of sound, as most like it needed: null while none of them is long enough to tell. `views` is null
+ * while all of them are of languages that have none: nobody knows how long one takes then.
+ */
+export function perMinute(took: readonly Took[], sound: number): { words: number; views: number | null } | null {
   const like = took.filter((t) => t.sound * AS_LONG >= sound);
   if (like.length === 0) return null;
-  return { words: median(like.map((t) => t.words / t.sound)), views: median(like.filter((t) => t.views > 0).map((t) => t.views / t.sound)) };
+  return { words: median(like.map((t) => t.words / t.sound)), views: like.every((t) => t.plain) ? null : median(like.filter((t) => t.views > 0).map((t) => t.views / t.sound)) };
 }
 
 /** At a sign-out: the next account's recordings may take otherwise. For tests, `restart`: what is kept is read again. */
 export function forgetTook({ restart = false } = {}): void {
   kept = null;
   failedAt = null;
-  asking = false;
+  asking = null;
   seen.clear();
   if (!restart) window.localStorage.removeItem(KEY);
 }

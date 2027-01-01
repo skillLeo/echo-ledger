@@ -7,7 +7,7 @@ import { useCallback, useEffect, useRef, useSyncExternalStore } from "react";
 import { api, listenTo, type LibraryItem, type ViewsSummary } from "../../lib/ipc";
 import { isSent, soundOf, useImporting } from "../../lib/importing";
 import { defaultViewOf } from "../../lib/progress";
-import { learnTook, perMinute, tookNow, type Took } from "../../lib/took";
+import { isPlain, learnTook, perMinute, tookNow, type Took } from "../../lib/took";
 import { hearUploads, openPageNow, uploadOf } from "../../lib/uploadsNow";
 import { t, tc } from "../../i18n";
 import { needsReason } from "./facets";
@@ -44,8 +44,9 @@ const overdue = (left: number): number | null => (left < -OVER_S ? null : Math.m
 export function secondsToReady(k: Known, took: readonly Took[]): number | null {
   const each = k.sound === null ? null : perMinute(took, k.sound);
   if (k.sound === null || !each) return null;
-  const views = k.plain ? 0 : each.views * k.sound;
-  if (k.step === "views") return each.views > 0 ? overdue(each.views * k.sound * (1 - k.done) - k.since) : null;
+  if (k.step === "views") return each.views ? overdue(each.views * k.sound * (1 - k.done) - k.since) : null;
+  if (!k.plain && each.views === null) return null;
+  const views = k.plain ? 0 : each.views! * k.sound;
   const words = overdue(k.step === "words" && k.eta !== null ? k.eta : each.words * k.sound * (1 - k.done) - k.since);
   if (words === null || (k.step === "upload" && k.upload === null)) return null;
   return (k.step === "upload" ? k.upload! : 0) + words + views;
@@ -55,7 +56,7 @@ export function secondsToReady(k: Known, took: readonly Took[]): number | null {
 export function isLong(k: Known, took: readonly Took[]): boolean {
   if (k.ran === undefined) return false;
   const each = k.sound === null ? null : perMinute(took, k.sound);
-  const usual = k.usual ?? (each && (k.step === "views" ? each.views : each.words) * k.sound!);
+  const usual = k.usual ?? (each && ((k.step === "views" ? each.views : each.words) ?? 0) * k.sound!);
   return !!usual && k.ran > 1.5 * usual + OVER_S;
 }
 
@@ -116,8 +117,6 @@ let arrived: ReadonlySet<string> = new Set();
 const sent = new Map<string, number | null>();
 const said = new Map<string, Said>();
 
-/** Only an Urdu recording opens in another writing than it was heard in, and one whose language nobody chose may be one. */
-const isPlain = (language: string | null | undefined) => !!language && language !== "ur";
 const share = (p: { done: number; total: number } | null | undefined, from = 1) => (p && p.total >= from ? Math.min(1, Math.max(0, p.done / p.total)) : 0);
 
 /** The recordings as the list has them now, all of them; true while one of them is transcribed or improved. */

@@ -126,7 +126,10 @@ describe("MainApp start-up and pairing gate", () => {
     expect(await screen.findByRole("heading", { name: "Sign in to EchoLedger" })).toBeInTheDocument();
   });
 
-  it("forgets the files on their way when it is signed out: whoever signs in next reads no name of the account before (DS-11)", async () => {
+  it.each([
+    ["it is signed out", { paired: false }],
+    ["somebody signs in over the account that is there", { signIn: "sign-in-2" }],
+  ])("forgets the files on their way when %s: whoever signs in next reads no name of the account before (DS-11)", async (_, next) => {
     await renderPaired();
     const { result } = renderHook(() => useLanding().map((u) => u.title));
     // Without internet the list can't say that it has it, so it waits.
@@ -137,8 +140,11 @@ describe("MainApp start-up and pairing gate", () => {
     expect(result.current).toEqual(["Interview"]);
     window.localStorage.setItem("echoledger-took", JSON.stringify({ at: Date.now(), took: [{ sound: 10, words: 90, views: 60 }] }));
     forgetTook({ restart: true });
-    await act(() => emitEvent("app:status", makeStatus({ paired: false })));
-    await screen.findByRole("heading", { name: "Sign in to EchoLedger" });
+    // The same sign-in's next status forgets nothing.
+    await act(() => emitEvent("app:status", makeStatus({ pendingUploads: 1 })));
+    expect([result.current, tookNow().length]).toEqual([["Interview"], 1]);
+    await act(() => emitEvent("app:status", makeStatus(next)));
+    await act(flushAsync);
     expect(result.current).toEqual([]);
     expect(tookNow(), "nor what its recordings took").toEqual([]);
   });

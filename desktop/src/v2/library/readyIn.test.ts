@@ -36,6 +36,16 @@ describe("the seconds until it is ready", () => {
     expect(left({ step: "views" }, [{ sound: 10, words: 90, views: 0 }]), "nobody's view was ever written").toBeNull();
   });
 
+  it("of an Urdu one nothing while only English ones were learned: nobody knows how long its Roman Urdu takes", () => {
+    const english: Took[] = [{ sound: 10, words: 90, views: 0, plain: true }];
+    expect(left({ since: 30 }, english)).toBeNull();
+    expect(left({ step: "upload", upload: 120 }, english)).toBeNull();
+    expect(left({ step: "views" }, english)).toBeNull();
+    expect(left({ since: 30, plain: true }, english), "an English one has none").toBe(60);
+    expect(left({ since: 30 }, [...english, ...TOOK]), "one that had it is enough").toBe(60 + 60);
+    expect(isLong(known({ step: "views", ran: 9_000 }), english)).toBe(false);
+  });
+
   it("being transcribed: the server's own time where it has one, else what others took; and its view after that", () => {
     expect(left({ eta: 200, since: 500 })).toBe(260);
     expect(left({ since: 30 })).toBe(60 + 60);

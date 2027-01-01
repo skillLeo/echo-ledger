@@ -57,6 +57,27 @@ describe("what it took", () => {
     expect(asked()).toHaveLength(8);
   });
 
+  it("is nothing of the account before, when somebody signs out while it is still being asked", async () => {
+    let answer = (_: unknown): void => undefined;
+    respondWith("transcript_detail", () => new Promise((resolve) => { answer = resolve; }));
+    const learning = learnTook([finished("a", 10, 90), finished("b", 4, 50)]);
+    await vi.waitFor(() => expect(asked()).toHaveLength(1));
+    forgetTook();
+    respondWith("transcript_detail", ({ id }) => makeTranscript({ id: id as string, completed_at: at(MADE.get(id as string)!.words) }));
+    // The next account's is learned at once, and the late answer changes nothing of it.
+    await learnTook([finished("c", 20, 60)]);
+    answer(makeTranscript({ id: "t-a", completed_at: at(90) }));
+    await learning;
+    expect(tookNow()).toEqual([{ sound: 20, words: 60, views: 0 }]);
+    expect(JSON.parse(window.localStorage.getItem("echoledger-took")!).took).toEqual([{ sound: 20, words: 60, views: 0 }]);
+    expect(asked(), "and nothing more is asked for the one before").toEqual(["t-a", "t-c"]);
+  });
+
+  it("says of a language that has no other writing that it says nothing of one", async () => {
+    await learnTook([finished("a", 10, 90, 0, { language: "en" }), finished("b", 4, 50, 0, { language: "ur" })]);
+    expect(tookNow()).toEqual([{ sound: 10, words: 90, views: 0, plain: true }, { sound: 4, words: 50, views: 0 }]);
+  });
+
   it("keeps numbers only, and has them after a restart", async () => {
     await learnTook([finished("a", 10, 90, 40, { title: "Call with the bank" })]);
     expect(JSON.stringify({ ...window.localStorage })).not.toMatch(/bank|t-a|Haan/);
@@ -111,6 +132,11 @@ describe("seconds for a minute of sound", () => {
   });
   it("of its view: what those needed that had one; none where none had", () => {
     expect(perMinute([took[1]], 10)).toEqual({ words: 9, views: 0 });
+  });
+  it("of its view: nobody knows, while all of them are of languages that have none", () => {
+    const english: Took = { sound: 10, words: 90, views: 0, plain: true };
+    expect(perMinute([english], 10)).toEqual({ words: 9, views: null });
+    expect(perMinute([english, took[0]], 10)).toEqual({ words: 9.5, views: 5 });
   });
   it("aren't said of a recording much longer than any of them: in a short one the waiting counts most", () => {
     expect(perMinute([{ sound: 0.5, words: 20, views: 0 }], 2)).toEqual({ words: 40, views: 0 });
