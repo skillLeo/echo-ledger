@@ -109,6 +109,7 @@ afterEach(async () => {
 
 describe("the Projects page", () => {
   it("lists the projects as a tree and shows a project's folders when it is expanded", async () => {
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date(2026, 9, 24, 12) });
     await renderProjects({ open: null });
     expect(screen.getByRole("heading", { name: "Projects" })).toBeInTheDocument();
     const tree = screen.getByRole("list", { name: "Projects" });

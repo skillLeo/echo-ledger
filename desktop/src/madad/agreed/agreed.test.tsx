@@ -1,12 +1,13 @@
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { onDay } from "../../test/day";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import file from "../../../../tokens/words/call.json";
 import type { CheckCard } from "../store/events";
 import type { Agreed, AgreedItem, CallEvent, CardValue, FinishedLine, Proof, Say } from "../store/events";
-import type { WindowLang } from "../words";
+import { word, type WindowLang } from "../words";
 import { AgreedPanel, BothYes, ClientAnswer, Deal, pointOf, ReadBack, toSend, whyNotAgreed, type CardToSend, type PageAnswer } from ".";
 import { notAgreedText } from "./points";
 
@@ -27,6 +28,8 @@ const item = (more: Partial<AgreedItem>, topic = "Website"): AgreedItem => ({ id
 const old: Proof = { kind: "call", recording_id: "r", start_ms: 1, end_ms: 2, said_by: "them", quote: "Five thousand is fine.", quote_lang: "en", at: "2026-12-01T15:12:00+03:00", playable: true };
 
 describe("the deal so far", () => {
+  onDay(new Date(2026, 11, 28, 12));
+
   it("shortens what was said before a value, never inside of it", () => {
     const css = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "agreed.css"), "utf8");
     const shortened = [...css.matchAll(/^(\.mdg-[\w-]+) \{[^}]*text-overflow: ellipsis/gm)].map(([, name]) => name);
@@ -98,6 +101,12 @@ describe("the deal so far", () => {
   it("gives the day of an older deal, also when its yes was given by hand", () => {
     const at = "2026-12-01T15:20:00+03:00";
     expect(plain(pointOf(item({ deal: { value: sar(5000), proof: [old, { kind: "user", text: "The other side said yes.", at }] } }), "en").parts[0].state)).toBe("Agreed 1 Dec");
+  });
+
+  it("gives the year with the day of a deal of another year, in every language", () => {
+    vi.setSystemTime(new Date(2027, 0, 2, 12));
+    expect(LANGS.map((lang) => plain(pointOf(item({ deal: { value: sar(5000), proof: [old] } }), lang).parts[0].state))).toEqual(
+      ["1 Dec 2026", "1 ديسمبر 2026", "1 دسمبر 2026"].map((day, n) => plain(word("agreed.on", LANGS[n], { day }))));
   });
 
   it("never calls a point agreed while an offer stands beside it, in any state and language", () => {

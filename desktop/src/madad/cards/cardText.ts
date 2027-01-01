@@ -6,7 +6,7 @@ import { proof as places } from "../../../../tokens/words/values.json";
 import type { CardValue, CheckCard, HiddenCard, Names, Proof, Say, Topic } from "../store/events";
 import { word, type WindowLang, type WordKey } from "../words";
 import { soundAlike } from "./readings";
-import { dayText, timeText, valueText } from "./valueText";
+import { dayText, isOtherYear, timeText, valueText } from "./valueText";
 
 export type AnyCard = CheckCard | HiddenCard;
 
@@ -126,7 +126,7 @@ export function sentenceOf(card: AnyCard, lang: WindowLang, { name, readings = [
     }
     case 5: {
       const { by, what, due } = card.vars;
-      const promise = { what: named(what, lang), day: dayText(due, lang) };
+      const promise = { what: named(what, lang), day: dayText(due, lang, { year: isOtherYear(due) }) };
       return by === "me" ? filled("card.youPromised", lang, promise) : filled("card.theyPromised", lang, { ...promise, name: name ? own(name) : word("before.they", lang) });
     }
     case 6: {
@@ -162,7 +162,7 @@ export function noteOf(card: AnyCard, lang: WindowLang, { readings = [], spoken 
   }
   if (card.check !== 5) return undefined;
   const { new_due, times } = card.vars;
-  const parts = [filled("card.newDay", lang, { day: new_due && dayText(new_due, lang) }), times && times > 1 ? word("card.times", lang, { count: times }) : undefined];
+  const parts = [filled("card.newDay", lang, { day: new_due && dayText(new_due, lang, { year: isOtherYear(new_due) }) }), times && times > 1 ? word("card.times", lang, { count: times }) : undefined];
   return parts.filter(Boolean).join(" · ") || undefined;
 }
 
@@ -246,7 +246,7 @@ export function proofText(proof: Proof, lang: WindowLang): ProofText | undefined
     case "voice_note": {
       // "Voice note" has to stay: its minute is no minute of a call.
       const at = proof.kind === "call" && whenText(proof.at, lang, true) ? proof.at.slice(0, 10) : undefined;
-      const day = at && dayText(at, lang, { short: true, weekday: false, year: Number(at.slice(0, 4)) !== new Date().getFullYear() });
+      const day = at && dayText(at, lang, { short: true, weekday: false, year: isOtherYear(at) });
       return { icon: "phone", quote: { text: quoted(proof.quote), lang: proof.quote_lang }, ...from([places[proof.kind][lang], whenText(proof.at, lang, true)], minuteIn(proof.start_ms, lang)), ...(day && { day }) };
     }
     case "document":

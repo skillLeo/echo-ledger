@@ -153,8 +153,7 @@ describe("the Overview and who you are", () => {
     await setup({ e: sampleEntitlements("free"), account: { ...ACCOUNT, deletes_at: "2026-12-09T10:00:00Z" } });
     const row = await screen.findByTestId("state-row");
     expect(row).toHaveAttribute("data-state", "deleting");
-    // A day of another year says the year too.
-    expect(row).toHaveTextContent(`Your account will be deleted on ${new Date().getFullYear() === 2026 ? "9 Dec" : "9 Dec 2026"}.`);
+    expect(row).toHaveTextContent("Your account will be deleted on 9 Dec.");
     fireEvent.click(within(row).getByRole("button", { name: "Cancel deletion" }));
     expect(await screen.findByRole("heading", { name: "Privacy & data", level: 1 })).toBeInTheDocument();
   });

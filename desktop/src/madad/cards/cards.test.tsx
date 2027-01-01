@@ -3,6 +3,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { cleanup, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { onDay } from "../../test/day";
 import type { CheckCard, HiddenCard, Proof, Say } from "../store/events";
 import { word, type WindowLang } from "../words";
 import { CheckCardView, isHidden, SayCard, sentenceOf, titleKeyOf, titleOf, trialOf, type AnyCard, type Missed } from ".";
@@ -22,6 +23,8 @@ const plain = (text: string | null | undefined) => text?.replace(/[\u2068\u2069]
 const said = (c: AnyCard, lang: WindowLang = "en", around?: Parameters<typeof sentenceOf>[2]) => plain(sentenceOf(c, lang, around));
 
 describe("what a card says", () => {
+  onDay(new Date(2026, 11, 18, 12));
+
   it("says one sentence for each of the contract's cards", () => {
     expect(Object.fromEntries(Object.entries(samples).map(([name, c]) => [name, [plain(titleOf(c, "en", "James")), said(c, "en", { name: "James" })]]))).toEqual({
       "1-deal-changed": ["Careful: the deal changed", "If you say yes: 4,000 SAR covers Website and Mobile app."],

@@ -1,6 +1,6 @@
 // The deal so far in small tiles: what it is about, its value, and who said it. At most four; all points stand in the side panel.
 import { langProps } from "../bidi";
-import { dayText, valueText } from "../cards";
+import { dayText, isOtherYear, valueText } from "../cards";
 import { FrameIcon, type FrameIconName } from "../frame/icons";
 import type { AgreedItem, CardValue, Proof } from "../store/events";
 import { word, type WindowLang } from "../words";
@@ -46,7 +46,7 @@ export function tileOf({ deal, offer }: Pick<AgreedItem, "deal" | "offer">, lang
     if (offer && offer.state !== "proposed") return { value, state: word("W.wait", lang), icon: "clock" };
     const [proof] = deal.proof;
     if (isPaper(deal.proof)) return { value, state: word("W.doc", lang), icon: "doc" };
-    const day = proof && "at" in proof && proof.at ? dayText(proof.at.slice(0, 10), lang, { short: true, weekday: false }) : undefined;
+    const day = proof && "at" in proof && proof.at ? dayText(proof.at.slice(0, 10), lang, { short: true, weekday: false, year: isOtherYear(proof.at) }) : undefined;
     return { value, state: day ? word("strip.agreedOn", lang, { date: day }) : word("W.agreed", lang), icon: "check", tone: "good" };
   }
   if (!offer) return { state: word("W.later", lang), icon: "clock" };

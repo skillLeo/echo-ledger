@@ -1,6 +1,6 @@
 // What the window says of each point of the deal. It reads and never decides: a point is agreed only when the message gives it
 // a deal and no open offer beside it (docs/MADAD_CONTRACT.md, 6.3).
-import { dayText, timeText, valueText } from "../cards";
+import { dayText, isOtherYear, timeText, valueText } from "../cards";
 import { proofText, type ProofText } from "../cards/cardText";
 import type { Agreed, AgreedItem, CardValue, FinishedLine, Proof } from "../store/events";
 import { word, type WindowLang } from "../words";
@@ -36,7 +36,7 @@ export const heardByYou = (proofs: readonly Proof[] | undefined) => Boolean(proo
 function dealDay(proofs: readonly Proof[], lang: WindowLang): string | undefined {
   if (proofs.some(({ kind }) => kind === "this_call")) return undefined;
   const at = proofs.flatMap((proof) => ("at" in proof && proof.at ? [proof.at] : [])).sort().pop();
-  return at && dayText(at.slice(0, 10), lang, { short: true, weekday: false });
+  return at && dayText(at.slice(0, 10), lang, { short: true, weekday: false, year: isOtherYear(at) });
 }
 
 /** A value, and a whole date always with its weekday: "Thu 14 Jan" in the lists of the window, "Thursday 14 January 2027" for the client
