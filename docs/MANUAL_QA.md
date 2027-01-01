@@ -752,7 +752,7 @@ screens and the requests with fakes; these rows prove the system around them.
 
 | # | Check | Expected |
 |---|---|---|
-| 16-S1 | Sign out. Look at the first screen. | Only **Email** and **Continue**, **Continue with Google** (when the server has it), a small **Sign in with QR / code**, **Advanced**, and "Your data is encrypted on this computer." No server field, no "token" or "keychain". |
+| 16-S1 | Sign out. Look at the first screen. | Only **Email** and **Continue**, **Continue with Google** (when the server has it), a small **Sign in with QR / code**, **Advanced**, and "Your sign-in is kept encrypted on this computer." No server field, no "token" or "keychain". |
 | 16-S2 | Type a new email, **Continue**. | An email with a 6-digit code arrives; the app says where it sent it; **Send a new code** counts down from 60 s. |
 | 16-S3 | Type the code, then your name; open **Terms** and **Privacy**; tick the box; **Create account**. | Both pages open in the browser on the server; the account is made on Free; Home opens with the Ready check; the device list shows this computer as "Windows 11 PC" / "MacBook Pro" (or "Mac", "iMac"). |
 | 16-S4 | Sign out; sign in with the same email and **Email me a code instead**; then with the password; then on an account with two-step sign-in. | Each reaches the Library; the two-step code is asked after the password or the emailed code. |
