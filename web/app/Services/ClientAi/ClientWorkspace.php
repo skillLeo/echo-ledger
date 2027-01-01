@@ -7,6 +7,7 @@ namespace App\Services\ClientAi;
 use App\Enums\TranscriptKind;
 use App\Enums\TranscriptStatus;
 use App\Exceptions\ApiError;
+use App\Http\Resources\TranscriptResource;
 use App\Jobs\ExtractClientFileJob;
 use App\Jobs\MakeCallNotesJob;
 use App\Jobs\MakeSuggestedFixesJob;
@@ -698,7 +699,8 @@ final class ClientWorkspace
 
     /**
      * Accepts (the words are changed in that line, as an edit) or dismisses one suggestion. One that cannot be made, because
-     * its words are gone from the line or it was cut, is put aside instead: it is no longer open.
+     * its words are gone from the line or it was cut, is put aside instead: it is no longer open. Nor is one of a version that
+     * the recording does not show any more: each version counts its own.
      */
     public function decideFix(Transcript $transcript, int $id, bool $accept, ?string $author = null): Transcript
     {
@@ -707,6 +709,10 @@ final class ClientWorkspace
         return DB::transaction(function () use ($transcript, $id, $accept, $author, $gone): ?Transcript {
             $fixed = [];
             $transcript->changeMeta(function (array $meta, Transcript $now) use ($id, $accept, $gone, &$fixed): array {
+                $newer = TranscriptEditor::replacedBy($now);
+                if ($newer !== null) {
+                    throw new ApiError(409, 'transcript_replaced', 'That suggestion is no longer open.', ['transcript' => new TranscriptResource($newer)]);
+                }
                 $fix = $meta['suggestions'][$id] ?? null;
                 if (! is_array($fix) || ($fix['status'] ?? 'open') !== 'open') {
                     throw $gone();

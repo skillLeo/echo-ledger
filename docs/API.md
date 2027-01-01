@@ -4,6 +4,7 @@ Server: `web/` (Laravel). Clients: `desktop/` (Tauri, all HTTP in Rust) and `mob
 If implementation and this file disagree, fix one of them in the same change — never leave drift.
 
 **Contract revision: 2.0.0-dm (2027-01-01; accepted when merged)** — bumped whenever a section below changes; briefs name the revision they build on. After the freeze, only its owner changes this file, always with a bump.
+2.0.0-TBD (proposed 2027-01-01, accepted when merged; built on 2.0.0-dm; see "`POST /api/transcripts/{id}/suggestions/{suggestion}`", "`POST /api/transcripts/{id}/replace`", "`POST /api/transcripts/{id}/restore`" and the error table): a suggested fix that is accepted or dismissed, Find and replace and Restore never change a version that the recording does not show any more. When an Improve or "Use this version" made another one its transcript, the three answer `409 transcript_replaced`, with the `transcript` of now and no `index`, and nothing is saved. The address says which version the app shows, so this is so for every app. No request changes and no code is new. **Clients** (Mac, Windows and Android): show the `transcript` of the answer in the place of the old one, with its own suggested fixes, and say why nothing was changed; what the person typed into Find and replace stays in its fields.
 2.0.0-dm (proposed 2027-01-01, accepted when merged; built on 2.0.0-dl; see "`PATCH /api/clients/{id}/memory/{item}`", "`POST /api/transcripts/{id}/replace`" and "`POST /api/transcripts/{id}/suggestions/{suggestion}`"): a memory line whose words a person changed stays when the notes of its call are written again, as a pinned one always did. Its words are not added a second time, and everything else the notes say stands there too, marked "(verify)" at the moment of a changed line. A transcript's line longer than 5000 characters keeps all its words when some of them are replaced, by Find and replace, a suggested fix or a text replacement of the vocabulary; before, it ended there. `replace` answers with the additional field `left` when lines stay as they are because they would get too long. A suggested fix is never cut, and one that cannot be made any more is `404 suggestion_not_found`. No code is new and no request changes. The apps need no change.
 2.0.0-dl (proposed 2027-01-01, accepted when merged; built on 2.0.0-dk; see "Sending to a teammate (since v1.5)"): a recording that was sent gives its sound, never the file of a film somebody imported. For the person it was sent to, `playback_url` (`GET /api/sessions/{id}`) is `null` when the file is not proven to hold sound only, as a share link gives no audio then; its transcript, bookmarks and screens are as before. `POST /api/shared-with-me/{id}/save` copies such a recording without its audio and counts no storage for it; while it has no finished transcript a project's copy leaves it out, and the answer's new `left_out` is how many were; `409 nothing_to_export` when there is nothing else to copy, of a recording or of a project. Your own recordings answer as before, and so does every sound that was sent. No request changes and no code is new. **Clients**: say what `left_out` counts when it is above 0, and show no player where `playback_url` is `null`.
 2.0.0-dk (proposed 2027-01-01, accepted when merged; built on 2.0.0-dj; see "`PATCH /api/transcripts/{id}`" and the error table): an edit of a line never goes over newer words without a question. Each edit may carry `was`, the words that stood in that line in front of the person. When the line says something else by now, on another device or after Find and replace, the answer is the new `409 line_changed`; when an Improve or "Use this version" made another version the recording's transcript, it is the new `409 transcript_replaced`. Both have the line's `index` and the `transcript` of now, and nothing of the request is saved. An app that does not send `was` gets every answer as before. **Clients** (the web console, Mac, Windows and Android): send `was`, show the newer words and keep what the person typed.
@@ -225,7 +226,7 @@ Every addition below is marked **(since v1.1)**.
 | 409 | `nothing_to_export` | `sessions/export`: none of the chosen recordings has a finished transcript. Since 2.0.0-dl also `shared-with-me/{id}/save` of a film without one, or of a project that holds nothing else | Permanent for those recordings until they have one |
 | 409 | `duplicate_recording` | `POST /api/sessions` with `skip_duplicate`: the same file (by SHA-256) is already a live recording of this workspace; `session_id` names it (since v1.4) | Mark the import as skipped (already in the Library); do not retry |
 | 409 | `line_changed` | Since 2.0.0-dk: `PATCH transcripts/{id}` with `was`: the line says something else by now. Nothing of the request was saved; `index` names the line, `transcript` is the transcript as it is now | Show the newer words in the line and keep what was typed beside it; when the person asks for it, send it again with the newer words as `was` |
-| 409 | `transcript_replaced` | Since 2.0.0-dk: `PATCH transcripts/{id}` with `was`: the recording shows another version by now (an Improve, "Use this version"). Nothing was saved; `index` as above, `transcript` is that version, with its own `id` | Show that version and keep what was typed beside its line at the same moment of the recording (the last one that starts at or before the middle of the old line); send it to that `id` only when the person asks for it, never by the old line number, which can be another sentence there |
+| 409 | `transcript_replaced` | Since 2.0.0-dk: `PATCH transcripts/{id}` with `was`: the recording shows another version by now (an Improve, "Use this version"). Nothing was saved; `index` as above, `transcript` is that version, with its own `id`. Since 2.0.0-TBD also `transcripts/{id}/suggestions/{suggestion}`, `/replace` and `/restore`, without `index` | Show that version and keep what was typed beside its line at the same moment of the recording (the last one that starts at or before the middle of the old line); send it to that `id` only when the person asks for it, never by the old line number, which can be another sentence there. For the other three show it with its own suggested fixes, say why nothing was changed, and never send the same again by yourself |
 | 409 | `views_unavailable` | `transcripts/{id}/views`: the transcript is not finished, or no Anthropic key is set (since v1.2); since 2.0.0-bf also the server's AI paused, the workspace's views budget for the month used up, or a transcript too long for views (the `message` says which) | Add the key, or wait for the transcript; otherwise show the `message` |
 | 409 | `audio_in_trash` | Since 2.0.0-al: `sessions/{id}/retranscribe`, Transcribe or a copy of a recording whose audio is in the Trash (`audio_deleted_at`) | Offer Restore audio (`POST /api/sessions/{id}/audio/restore`) |
 | 409 | `audio_gone` | Since 2.0.0-al: `sessions/{id}/audio/restore` after the Trash let go of the audio | Permanent: the audio is erased; the transcript stays |
@@ -3197,6 +3198,11 @@ segment keeps `start_ms` / `end_ms` and loses its `words` (their timings no long
 provider's text as the `original` revision; every change adds a revision (the newest 50 are kept besides the
 original). Each change bumps the session's `updated_at`, so other devices sync it.
 
+Since 2.0.0-TBD a suggested fix, Find and replace and Restore are only for the version that the recording shows now: its final
+transcript, or its live captions while that one has no words yet. When an Improve replaced the one in the address, or another
+version was chosen, they answer `409 transcript_replaced` with `{"code", "message", "transcript": {…}}`, the transcript the
+recording shows now, and nothing is saved. `message` says it to the person.
+
 Speaker names are per session, keyed by the speaker label used in the segments (`"Me"`, `"Client"`,
 `"Speaker B"`…). Clients show `speaker_names[segment.speaker] ?? segment.speaker`. A session of a client starts with
 the names remembered for that client; the session's own names win.
@@ -3235,7 +3241,8 @@ the open ones as `"suggestions": [{"id": 0, "index": 1, "from": "la ravel", "to"
 "status": "open"}]` (`index` = the segment). Nothing changes until a person decides: `{"accept": true}` replaces the
 words in that segment (an edit, with a revision); `{"accept": false}` dismisses it. `200` transcript;
 `404 suggestion_not_found` when it is unknown or already decided, and since 2.0.0-dm when it cannot be made any more because
-its words are gone from the line: nothing changes then, and it is not listed any more.
+its words are gone from the line: nothing changes then, and it is not listed any more. Each version counts its own from 0: for
+one that the recording does not show any more the answer is `409 transcript_replaced` (above), whatever the number.
 
 ### `POST /api/transcripts/{id}/replace` — `sessions:write` (since v1.1)
 `{"find": "acme", "replace": "Acme Ltd", "match_case": false, "whole_word": false}` → `200 {"replaced": 3,
@@ -3244,11 +3251,11 @@ than the 5000 characters of an edit (an engine writes them so), and since 2.0.0-
 no line longer than 100,000 characters and all lines of a transcript together no longer than 1,000,000 (or than they are): a
 line that would get too long stays as it is and is not in `replaced`. `left` is then the number of such lines; without one the
 field is not there. When the words stand only in such lines, nothing is saved: `422 validation_failed`, with a `message` to
-show. The text replacements of the vocabulary keep the same bounds.
+show. The text replacements of the vocabulary keep the same bounds. `409 transcript_replaced` as above.
 
 ### `POST /api/transcripts/{id}/restore` — `sessions:write` (since v1.1)
 Puts the provider's original text back (`edited_at` becomes `null`) and records a `restore` revision. A transcript
-that was never edited is returned unchanged.
+that was never edited is returned unchanged. `409 transcript_replaced` as above.
 
 ### `GET /api/transcripts/{id}/revisions` — `library:read` (since v1.1)
 `200 {"data": [{"id","source","author","created_at"}]}`, newest first; `source` is `original`, `edit`, `replace` or

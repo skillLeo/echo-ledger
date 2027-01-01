@@ -71,9 +71,8 @@ final class TranscriptEditor
 
     /**
      * Refuses an edit made over other words than those that stand there now (docs/API.md "Editing transcripts"), with the
-     * transcript the recording shows now. Asked under the row's lock: whoever makes another version the recording's transcript
-     * locks the row of this one too. Empty words count as not sent, unless the line is empty; a line that says the new words
-     * already is no clash.
+     * transcript the recording shows now ([replacedBy]). Empty words count as not sent, unless the line is empty; a line that
+     * says the new words already is no clash.
      *
      * @param  list<array<string, mixed>>  $lines  as they are now
      * @param  list<array<string, mixed>>  $edited
@@ -86,16 +85,37 @@ final class TranscriptEditor
         if ($seen === []) {
             return;
         }
-        $shown = $now->kind === TranscriptKind::Final ? $now : self::shownBy($now->captureSession) ?? $now;
-        if (! $shown->is($now)) {
+        $newer = self::replacedBy($now);
+        if ($newer !== null) {
             throw new ApiError(409, 'transcript_replaced', "This recording has a newer version of its text now. What you typed wasn't saved.",
-                ['index' => array_key_first($seen), 'transcript' => new TranscriptResource($shown)]);
+                ['index' => array_key_first($seen), 'transcript' => new TranscriptResource($newer)]);
         }
         foreach ($seen as $index => $words) {
             if ($words !== $says($lines[$index]) && $says($edited[$index]) !== $says($lines[$index])) {
                 throw new ApiError(409, 'line_changed', "This line has a newer text now. What you typed wasn't saved.",
                     ['index' => $index, 'transcript' => new TranscriptResource($now)]);
             }
+        }
+    }
+
+    /**
+     * The version that the recording shows now instead of [$now] (an Improve or "Use this version" made it its transcript); null
+     * while it is this one. Asked under the row's lock: whoever makes another version the recording's transcript locks the row
+     * of this one too.
+     */
+    public static function replacedBy(Transcript $now): ?Transcript
+    {
+        $shown = $now->kind === TranscriptKind::Final ? $now : self::shownBy($now->captureSession);
+
+        return $shown === null || $shown->is($now) ? null : $shown;
+    }
+
+    /** Refuses a change of a version that nobody sees any more: the person would read that it is done, and the recording would show the old words. */
+    private static function assertShown(Transcript $now): void
+    {
+        $newer = self::replacedBy($now);
+        if ($newer !== null) {
+            throw new ApiError(409, 'transcript_replaced', 'This recording has a newer version of its text now. Nothing was changed.', ['transcript' => new TranscriptResource($newer)]);
         }
     }
 
@@ -157,7 +177,8 @@ final class TranscriptEditor
         }
         $pattern = self::pattern($find, $matchCase, $wholeWord);
         $count = $left = 0;
-        $changed = $this->change($transcript, TranscriptRevision::REPLACE, $author, function (array $segments) use ($pattern, $find, $replace, &$count, &$left): array {
+        $changed = $this->change($transcript, TranscriptRevision::REPLACE, $author, function (array $segments, Transcript $now) use ($pattern, $find, $replace, &$count, &$left): array {
+            self::assertShown($now);
             $edits = [];
             $count = $left = 0;
             $room = self::roomIn($segments);
@@ -271,6 +292,7 @@ final class TranscriptEditor
     {
         $isRestored = DB::transaction(function () use ($transcript, $author): bool {
             $now = $transcript->newQueryWithoutScopes()->whereKey($transcript->getKey())->lockForUpdate()->firstOrFail();
+            self::assertShown($now);
             $original = self::originalOf($now);
             if ($original === null) {
                 return false;

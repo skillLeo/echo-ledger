@@ -442,8 +442,8 @@ class ViewCaptureSession extends ViewRecord
         try {
             app(ClientWorkspace::class)->decideFix($final, $suggestion, $accept, $this->author());
         } catch (ApiError $e) {
-            // One that is no longer open goes from the page too.
-            return ($e->apiCode() === 'suggestion_not_found' ? TranscriptPlayerEntry::payload($this->session()->refresh()) : []) + ['error' => $e->said()];
+            // One that is no longer open goes from the page too, and a version that was replaced meanwhile with all of its own.
+            return (in_array($e->apiCode(), ['suggestion_not_found', 'transcript_replaced'], true) ? TranscriptPlayerEntry::payload($this->session()->refresh()) : []) + ['error' => $e->said()];
         }
 
         return TranscriptPlayerEntry::payload($this->session()->refresh());
@@ -1143,7 +1143,7 @@ class ViewCaptureSession extends ViewRecord
                 Checkbox::make('match_case')->label(__('Match case')),
                 Checkbox::make('whole_word')->label(__('Whole words only'))->default(true),
             ])
-            ->action(function (array $data): void {
+            ->action(function (array $data, Action $action): void {
                 $final = $this->editableTranscript();
                 if ($final === null) {
                     return;
@@ -1153,6 +1153,10 @@ class ViewCaptureSession extends ViewRecord
                         (bool) ($data['match_case'] ?? false), (bool) ($data['whole_word'] ?? true), $this->author());
                 } catch (ApiError $e) {
                     Refusal::notice($e)->warning()->send();
+                    if ($e->apiCode() === 'transcript_replaced') {
+                        $this->pushPlayer();
+                        $action->halt(); // what was typed stays there, for the version of now
+                    }
 
                     return;
                 }
@@ -1178,9 +1182,13 @@ class ViewCaptureSession extends ViewRecord
             ->action(function (): void {
                 $final = $this->editableTranscript();
                 if ($final !== null) {
-                    app(TranscriptEditor::class)->restoreOriginal($final, $this->author());
+                    try {
+                        app(TranscriptEditor::class)->restoreOriginal($final, $this->author());
+                        Notification::make()->title(__('The original transcript is back'))->success()->send();
+                    } catch (ApiError $e) {
+                        Refusal::notice($e)->warning()->send();
+                    }
                     $this->pushPlayer();
-                    Notification::make()->title(__('The original transcript is back'))->success()->send();
                 }
             });
     }
