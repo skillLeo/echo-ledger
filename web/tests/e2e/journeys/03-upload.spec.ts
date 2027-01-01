@@ -76,10 +76,33 @@ test('says what is true when the tab of an upload is closed, and goes on with th
     const row = other.locator('[data-way]').filter({ hasText: title });
     await expect(row).toHaveAttribute('data-way', 'up');
     await page.close();
-    // Nobody sends it any more: it says so, with its one Try again, which asks for the same file.
+    // Nobody sends it any more: it says so, with its one button, which asks for the same file, and Needs you has it.
     await expect(row).toHaveAttribute('data-way', 'stopped', { timeout: 20_000 });
-    const [picker] = await Promise.all([other.waitForEvent('filechooser'), row.locator('[data-way-again]').click()]);
-    await picker.setFiles(file);
+    const needs = await context.newPage();
+    await expect(async () => {
+        await needs.goto('/app/sessions?tab=needs_you');
+        await expect(needs.locator('[data-way="stopped"]').filter({ hasText: title })).toBeVisible({ timeout: 3_000 });
+    }).toPass({ timeout: 20_000 });
+    await needs.close();
+
+    // Another sound under the same name and as large: nothing of it is sent, it is ready to upload beside the stopped one.
+    const sent: string[] = [];
+    other.on('request', (r) => r.method() === 'POST' && r.url().includes('/admin-upload/recordings') && sent.push(r.url()));
+    const choose = async (buffer: Buffer) => {
+        const [picker] = await Promise.all([other.waitForEvent('filechooser'), row.and(other.locator('[data-way="stopped"]')).locator('[data-way-again]').click()]);
+        await picker.setFiles({ ...file, buffer });
+    };
+    const another = Buffer.from(file.buffer);
+    another[another.length - 1] ^= 1;
+    await choose(another);
+    await expect(row.and(other.locator('[data-way="chosen"]'))).toHaveCount(1);
+    await expect(row.and(other.locator('[data-way="stopped"]'))).toHaveCount(1);
+    expect(sent).toEqual([]);
+    await row.and(other.locator('[data-way="chosen"]')).locator('[data-way-cancel]').click({ force: true });
+    await expect(row).toHaveCount(1);
+
+    // The same one goes on by itself.
+    await choose(file.buffer);
     await expect(row).toHaveCount(1);
     await expect(row).not.toHaveAttribute('data-way', 'stopped');
     await expect(row.or(other.locator('.v2-lib-row').filter({ hasText: title })).first()).toBeVisible();
