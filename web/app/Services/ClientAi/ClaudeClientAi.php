@@ -10,9 +10,12 @@ use App\Services\CredentialVault;
 use App\Services\Madad\CompanyRoom;
 use App\Services\NumberChecks;
 use App\Services\Usage\AiResting;
+use App\Services\Usage\Deadline;
 use App\Services\Usage\PaidCall;
 use App\Services\Usage\UnusableAnswer;
 use App\Services\Views\TranscriptViews;
+use GuzzleHttp\Client as Http;
+use Http\Discovery\Psr18ClientDiscovery;
 use Illuminate\Support\Facades\Log;
 use JsonException;
 use RuntimeException;
@@ -163,9 +166,6 @@ class ClaudeClientAi implements ClientAi, LineFinder
         matter all the same.
         TXT;
 
-    /** How long a reading of a recording may take: an app waits a minute for its answer, and there is another way to one. */
-    private const READ_SECONDS = 40.0;
-
     private const FIXES = <<<'TXT'
         You check a call transcript for words the speech engine most likely misheard. The input is JSON: the client's
         name, the client's vocabulary (names, products, technical terms) and the transcript lines, each with an index
@@ -312,7 +312,7 @@ class ClaudeClientAi implements ClientAi, LineFinder
         ['system' => $system, 'content' => $content] = self::askRequest($clientName, $brief, $memory, $passages, $question, $language, $scope, NumberChecks::on());
 
         $message = $scope === self::ASK_WHOLE
-            ? $this->send(self::CHEAP_MODEL, $system, [['role' => 'user', 'content' => $content]], ['effort' => 'low'], purpose: 'ask', maxTokens: self::MAX_OUTPUT['ask'], fallback: false, seconds: self::READ_SECONDS)
+            ? $this->send(self::CHEAP_MODEL, $system, [['role' => 'user', 'content' => $content]], ['effort' => 'low'], purpose: 'ask', maxTokens: self::MAX_OUTPUT['ask'], fallback: false)
             : $this->send(self::MODEL, $system, [['role' => 'user', 'content' => $content]], ['effort' => 'low'], purpose: 'ask', maxTokens: self::MAX_OUTPUT['ask']);
         // An answer cut at the limit would read as whole: it is not given.
         if ($message->stopReason === 'max_tokens') {
@@ -353,7 +353,7 @@ class ClaudeClientAi implements ClientAi, LineFinder
         $schema = ['type' => 'object', 'properties' => ['found' => ['type' => 'boolean'], 'lines' => ['type' => 'array', 'items' => ['type' => 'integer']]],
             'required' => ['found', 'lines'], 'additionalProperties' => false];
         $message = $this->send(self::CHEAP_MODEL, self::FIND, [['role' => 'user', 'content' => [['type' => 'text', 'text' => $numbered], ['type' => 'text', 'text' => 'The question: '.$question]]]],
-            ['effort' => 'low', 'format' => ['type' => 'json_schema', 'schema' => $schema]], purpose: 'ask_find', maxTokens: self::MAX_OUTPUT['ask_find'], fallback: false, seconds: self::READ_SECONDS);
+            ['effort' => 'low', 'format' => ['type' => 'json_schema', 'schema' => $schema]], purpose: 'ask_find', maxTokens: self::MAX_OUTPUT['ask_find'], fallback: false);
         $data = json_decode(self::text($message), true);
         if ($message->stopReason === 'max_tokens' || ! is_array($data) || ! is_bool($data['found'] ?? null) || ! is_array($data['lines'] ?? null)) {
             throw new UnusableAnswer('The AI did not return the lines in the expected form.', self::usage($message));
@@ -455,9 +455,8 @@ class ClaudeClientAi implements ClientAi, LineFinder
      * @param  array<string, mixed>  $outputConfig
      * @param  string  $purpose  the ledger's `client_<purpose>`, as ClientWorkspace bills it
      * @param  int  $maxTokens  the purpose's output limit (MAX_OUTPUT)
-     * @param  float  $seconds  how long it may take
      */
-    private function send(string $model, string $system, array $messages, array $outputConfig, string $purpose, int $maxTokens, bool $fallback = true, float $seconds = 300.0): object
+    private function send(string $model, string $system, array $messages, array $outputConfig, string $purpose, int $maxTokens, bool $fallback = true): object
     {
         $key = $this->vault->get('anthropic', 'api_key');
         if ($key === null || $key === '') {
@@ -469,8 +468,6 @@ class ClaudeClientAi implements ClientAi, LineFinder
             'system' => [['type' => 'text', 'text' => $system, 'cacheControl' => ['type' => 'ephemeral']]],
             'messages' => $messages,
             'outputConfig' => $outputConfig,
-            // Sent once (PaidCall): a timed-out request may already be billed.
-            'requestOptions' => ['timeout' => $seconds, 'maxRetries' => 0],
         ];
         // A refusal is retried server-side on another model (Sonnet 5.5 supports the default list; Haiku has none).
         if ($fallback && $model === self::MODEL) {
@@ -480,7 +477,8 @@ class ClaudeClientAi implements ClientAi, LineFinder
         try {
             $input = PaidCall::tokensOf($system, json_encode($messages, JSON_UNESCAPED_UNICODE) ?: '');
             $message = PaidCall::send(
-                fn () => $this->client($key)->beta->messages->create(...$arguments),
+                // Sent once (PaidCall): a timed-out request may already be billed.
+                fn () => $this->client($key)->beta->messages->create(...$arguments, requestOptions: self::limits()),
                 'client_'.$purpose, 'claude', $model, self::price($model, $input), $input, $arguments['maxTokens'],
             );
         } catch (AiResting $e) {
@@ -497,6 +495,26 @@ class ClaudeClientAi implements ClientAi, LineFinder
         }
 
         return $message;
+    }
+
+    /**
+     * How long a request may take: what is left for the answer it is for (Deadline). The package only carries its `timeout`
+     * along, so the limit is the transport's.
+     *
+     * @return array<string, mixed>
+     */
+    private static function limits(): array
+    {
+        $left = Deadline::left();
+        if ($left === null) {
+            return ['timeout' => 300.0, 'maxRetries' => 0];
+        }
+        $left = max(1.0, $left);
+        // The transport the package finds by itself, with the limit; any other one that was put in its place stays.
+        $transport = Psr18ClientDiscovery::find();
+
+        return ['timeout' => $left, 'maxRetries' => 0,
+            'transporter' => $transport instanceof Http ? new Http(['timeout' => $left, 'connect_timeout' => min(10.0, $left)]) : $transport];
     }
 
     private static function text(object $message): string

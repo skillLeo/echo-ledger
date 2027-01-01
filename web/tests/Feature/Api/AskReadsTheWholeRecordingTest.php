@@ -18,6 +18,7 @@ use App\Services\ClientAi\WholeRecording;
 use App\Services\CredentialVault;
 use App\Services\SettingsRepository;
 use App\Services\Usage\AiResting;
+use App\Services\Usage\Deadline;
 use App\Services\Usage\UnusableAnswer;
 use App\Support\LikelyTokens;
 use GuzzleHttp\Psr7\Response;
@@ -36,6 +37,7 @@ require_once __DIR__.'/../Assist/Support/long_call_helpers.php';
  */
 
 beforeEach(function () {
+    $this->freezeTime();
     app(CredentialVault::class)->put('anthropic', 'api_key', 'sk-ant-test-1234567890');
     $this->me = Fx::user();
     $this->device = Fx::device($this->me);
@@ -68,6 +70,11 @@ function wholeCallAi(string $language, array $fails = []): object
 
         public string $says = 'They agreed on 4,700 dollars.';
 
+        /** @var list<float|null> how much time was left when it was asked */
+        public array $left = [];
+
+        public int $takes = 0;
+
         /** @param  array<string, Throwable>  $fails */
         public function __construct(private readonly ClientAi $other, private readonly string $language, private readonly array $fails) {}
 
@@ -99,6 +106,8 @@ function wholeCallAi(string $language, array $fails = []): object
         public function ask(string $clientName, array $brief, array $memory, array $passages, string $question, string $language, string $scope = ClientAi::ASK_PROJECT): array
         {
             $this->asked[] = ['passages' => $passages, 'question' => $question, 'scope' => $scope];
+            $this->left[] = Deadline::left();
+            test()->travel($this->takes)->seconds();
             if (isset($this->fails[$scope])) {
                 throw $this->fails[$scope];
             }
@@ -378,6 +387,67 @@ describe('when the month\'s money ends on the way', function () {
         $data = $this->api($this->token)->postJson("/api/sessions/{$call->id}/ask", ['question' => 'Did we agree on dollars?'])->assertOk()->json('data');
         expect(end($ai->asked)['scope'])->toBe(ClientAi::ASK_RECORDING)->and($data['answer'])->toStartWith('They agreed on 4,700 dollars.')->toContain('were not read.');
     })->with(['in one reading' => 60, 'in parts' => 360]);
+});
+
+describe('the minute that an app waits', function () {
+    it('begins no part that would not come in time, answers from the others, and names the minutes', function () {
+        $ai = wholeCallAi('ur');
+        // Each part takes twelve seconds: after two of them there is time for the answer, not for a third part.
+        $finder = wholeCallFinder(function (string $part): array {
+            $this->travel(12)->seconds();
+
+            return ['found' => true, 'lines' => [(int) (preg_match('/^(\d+) /m', $part, $m) === 1 ? $m[1] : 0)]];
+        });
+        $call = wholeCall($this, 'ur', 480);
+
+        $data = $this->api($this->token)->postJson("/api/sessions/{$call->id}/ask", ['question' => 'What did we agree on?'])->assertOk()->json('data');
+
+        expect($finder->parts)->toHaveCount(2)->and($ai->left)->toBe([26.0])
+            ->and($data['not_read']['parts'])->toHaveCount(1)->and($data['answer'])->toEndWith(' to 479 were not read.')
+            ->and($ai->asked[0]['question'])->toContain('You were given parts only.');
+    });
+
+    it('leaves time for the answer from the best pieces when one reading hangs', function () {
+        $ai = wholeCallAi('en', [ClientAi::ASK_WHOLE => new RuntimeException('timed out')]);
+        $ai->takes = 28;
+        $call = wholeCall($this, 'en', 60);
+
+        $this->api($this->token)->postJson("/api/sessions/{$call->id}/ask", ['question' => 'Did we agree on dollars?'])->assertOk();
+        // The reading had 28 seconds, and the answer after it what is left of 50.
+        expect($ai->left)->toBe([28.0, 22.0]);
+    });
+
+    it('is the limit of every Ask', function (string $uri) {
+        $ai = wholeCallAi('en');
+        $project = Fx::client($this->me, 'Acme');
+        wholeCall($this, 'en', 5)->forceFill(['client_id' => $project->id])->save();
+
+        $this->api($this->token)->postJson(str_replace('{id}', $project->id, $uri), ['question' => 'Did we agree on dollars?'])->assertOk();
+        expect($ai->left)->toBe([50.0]);
+    })->with(['a project' => '/api/clients/{id}/ask', 'all recordings' => '/api/ask']);
+
+    it('ends a request that hangs, for real', function () {
+        // A server that takes the request and never answers.
+        $server = stream_socket_server('tcp://127.0.0.1:0');
+        $ai = new class(app(CredentialVault::class), (string) stream_socket_get_name($server, false)) extends ClaudeClientAi
+        {
+            public function __construct(CredentialVault $vault, private readonly string $address)
+            {
+                parent::__construct($vault);
+            }
+
+            protected function client(string $key): Client
+            {
+                return new Client(apiKey: $key, baseUrl: "http://{$this->address}");
+            }
+        };
+        $this->travelBack();
+        $began = microtime(true);
+
+        expect(fn () => Deadline::within(1.5, fn () => $ai->ask('Call', [], [], [['title' => 'Call', 'blocks' => ['x']]], 'When?', 'en', ClientAi::ASK_WHOLE)))->toThrow(RuntimeException::class)
+            ->and(microtime(true) - $began)->toBeGreaterThan(1.0)->toBeLessThan(4.0);
+        fclose($server);
+    });
 });
 
 it('asks the quick model for a whole recording and for its parts, and the other one as before', function () {

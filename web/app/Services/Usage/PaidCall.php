@@ -135,7 +135,8 @@ final class PaidCall
             try {
                 return AiRest::ask($call);
             } catch (Throwable $e) {
-                if ($try < self::RETRIES && self::unworked($e) && ! $e instanceof AiResting) {
+                // Waiting is no use when nothing would be left of the time for the answer (Deadline).
+                if ($try < self::RETRIES && self::unworked($e) && ! $e instanceof AiResting && Deadline::allows(self::wait($e, $try) + 1)) {
                     Sleep::for(self::wait($e, $try))->seconds();
 
                     continue;

@@ -41,6 +41,7 @@ use App\Services\Usage\AiOff;
 use App\Services\Usage\AiPause;
 use App\Services\Usage\AiRest;
 use App\Services\Usage\AiResting;
+use App\Services\Usage\Deadline;
 use App\Services\Usage\PaidCall;
 use App\Services\Usage\UnusableAnswer;
 use App\Services\Views\SaidNumbers;
@@ -139,8 +140,14 @@ final class ClientWorkspace
     /** A recording longer than one reading is read in at most so many parts (about 15 hours), */
     private const MOST_PARTS = 8;
 
-    /** and no further part is begun after so many seconds: the apps wait a minute for an answer. */
-    private const READ_PARTS_SECONDS = 30;
+    /** and only while the time lasts. An app waits a minute for an answer: all of an Ask has so many seconds, */
+    private const ASK_SECONDS = 50.0;
+
+    /** the reading of a recording so many of them, so that an answer can still be made, */
+    private const READING_SECONDS = 28.0;
+
+    /** and a part is begun only when it has so many left. */
+    private const PART_SECONDS = 5.0;
 
     /** How many lines of a project's memory one question carries. */
     private const MEMORY_LINES = 200;
@@ -1086,6 +1093,12 @@ final class ClientWorkspace
      */
     public function ask(Client $client, string $question, string $language): array
     {
+        return Deadline::within(self::ASK_SECONDS, fn (): array => $this->answerForProject($client, $question, $language));
+    }
+
+    /** @return array{answer: string, citations: list<array<string, mixed>>, not_read?: array<string, mixed>} */
+    private function answerForProject(Client $client, string $question, string $language): array
+    {
         $this->assertCanWriteNotes($client->workspace_id);
         $search = new PassageSearch($this->settings);
         $passages = $search->top($client, $question, self::PASSAGES);
@@ -1131,6 +1144,12 @@ final class ClientWorkspace
      */
     public function askRecording(CaptureSession $session, string $question, string $language): array
     {
+        return Deadline::within(self::ASK_SECONDS, fn (): array => $this->answerForRecording($session, $question, $language));
+    }
+
+    /** @return array{answer: string, citations: list<array<string, mixed>>, not_read?: array<string, mixed>} */
+    private function answerForRecording(CaptureSession $session, string $question, string $language): array
+    {
         $this->assertCanWriteNotes($session->workspace_id);
         $session->loadMissing('finalTranscript');
         $search = new PassageSearch($this->settings);
@@ -1153,7 +1172,7 @@ final class ClientWorkspace
                 LanguageChoice::normalize($session->finalTranscript?->language));
             if ($recording->isOneRead()) {
                 try {
-                    return $answer([$recording->passage()], ClientAi::ASK_WHOLE);
+                    return Deadline::within(self::READING_SECONDS, fn (): array => $answer([$recording->passage()], ClientAi::ASK_WHOLE));
                 } catch (ApiError $e) {
                     // The quick model gave no answer. Every other refusal (the plan, the month's money, a pause) stands.
                     if ($e->apiCode() !== 'provider_error') {
@@ -1162,7 +1181,7 @@ final class ClientWorkspace
                 }
                 $isUnderWay = true;
             } else {
-                [$lines, $read, $isMore] = $this->linesThatMatter($payer, $recording, $question);
+                [$lines, $read, $isMore] = Deadline::within(self::READING_SECONDS, fn (): array => $this->linesThatMatter($payer, $recording, $question));
                 $isUnderWay = true;
                 if (in_array(true, $read, true)) {
                     // The places with the same words go along: a line that the quick reading missed is no "not said".
@@ -1194,9 +1213,8 @@ final class ClientWorkspace
         $read = array_fill(0, count($recording->times()), false);
         $found = [];
         $isMore = false;
-        $until = microtime(true) + self::READ_PARTS_SECONDS;
         foreach ($recording->parts() as $n => [$from, $to]) {
-            if ($n >= self::MOST_PARTS || microtime(true) > $until) {
+            if ($n >= self::MOST_PARTS || ! Deadline::allows(self::PART_SECONDS)) {
                 break;
             }
             $part = $recording->numbered($from, $to);
@@ -1242,6 +1260,12 @@ final class ClientWorkspace
      * @return array{answer: string, citations: list<array<string, mixed>>, not_read?: array<string, mixed>}
      */
     public function askAll(int $workspaceId, int $userId, string $question, string $language): array
+    {
+        return Deadline::within(self::ASK_SECONDS, fn (): array => $this->answerForAll($workspaceId, $userId, $question, $language));
+    }
+
+    /** @return array{answer: string, citations: list<array<string, mixed>>, not_read?: array<string, mixed>} */
+    private function answerForAll(int $workspaceId, int $userId, string $question, string $language): array
     {
         $this->assertCanWriteNotes($workspaceId);
         $mine = fn (): Builder => CaptureSession::query()->withoutGlobalScopes([WorkspaceScope::class, OwnerScope::class])
