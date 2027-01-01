@@ -241,11 +241,12 @@ export function RecordingPage({ item, startAt = null, onBack, onMessage, menu, o
   const [version, setVersion] = useState<"final" | "alternate">("final");
   useEffect(() => setVersion("final"), [item.id]);
   const alternateId = item.transcript?.alternate_status === "completed" ? item.transcript?.alternate_transcript_id ?? null : null;
-  /** The line that has the keyboard: no other version of the text comes under the person's hands, it waits until they leave it. */
+  /** The line that has the keyboard: no other version of the text comes under the person's hands, it waits until they leave it
+   * (or Find and replace, whose fields would be empty again). */
   const [typing, setTyping] = useState<number | null>(null);
   const typingNow = useRef(typing);
   typingNow.current = typing;
-  const transcriptId = useHeld((version === "alternate" && alternateId) || (item.transcript?.final_transcript_id ?? item.transcript?.live_transcript_id ?? null), typing !== null, item.id);
+  const transcriptId = useHeld((version === "alternate" && alternateId) || (item.transcript?.final_transcript_id ?? item.transcript?.live_transcript_id ?? null), typing !== null || tool === "replace", item.id);
   // After an edit: "Always write X as Y for Acme?" (one at a time), else the new words to add to the vocabulary.
   const [learn, setLearn] = useState<LearnOffer[]>([]);
   const [vocabTerms, setVocabTerms] = useState<string[]>([]);
@@ -287,13 +288,15 @@ export function RecordingPage({ item, startAt = null, onBack, onMessage, menu, o
   // The transcript; read again when the recording's transcript changes state under the same id (Try again: failed →
   // processing → completed), so the lines show without a floating message.
   const finalStatus = item.transcript?.final_status ?? null;
-  /** Another version that a refused line brought with it (`saveLine`): it is on screen, the Library names it a moment later. */
+  /** Another version that a refusal brought with it (`saveLine`, `showNewer`): it is on screen, the Library names it a moment later. */
   const brought = useRef<string | null>(null);
   useEffect(() => {
     const here = transcriptId !== null && brought.current === transcriptId;
     brought.current = null;
     if (here) return;
     let live = true;
+    // Each version counts its own suggested fixes from 0: the one that is open is another one there.
+    setOpenFix(null);
     setTranscript(transcriptId ? { state: "loading" } : { state: "ready", value: null });
     if (transcriptId) {
       api.transcript(transcriptId).then((t) => {
@@ -445,6 +448,19 @@ export function RecordingPage({ item, startAt = null, onBack, onMessage, menu, o
   const showTranscript = (t: TranscriptDetail) => {
     if (stillShown(t.id)) setTranscript({ state: "ready", value: t });
   };
+  /**
+   * Nothing was changed in version `id`, because the recording has another one by now, which came with the refusal: it takes that
+   * one's place, with its own suggested fixes. Not while a line has the keyboard; it comes from the Library then, as always.
+   */
+  const showNewer = (id: string, now: TranscriptDetail) => {
+    if (stillShown(id) && typingNow.current === null) {
+      brought.current = now.id;
+      setTranscript({ state: "ready", value: now });
+      setOpenFix(null);
+    }
+    // The Library still opens the version before.
+    void api.refreshLibrary().catch(() => undefined);
+  };
   // Lines whose typed words the server doesn't have: on their way, or not saved. Those stay open until they are.
   const unsaved = useUnsavedLines(tDetail?.id ?? null);
   // Whenever the transcript is another one (read again, Find and replace, Undo, History, a line saved): what stands in it
@@ -535,7 +551,7 @@ export function RecordingPage({ item, startAt = null, onBack, onMessage, menu, o
     }
   };
   // Suggested fixes (since v1.4): open ones are marked in their line; one at a time opens with Accept and Dismiss. They
-  // are decided only in the words as heard, never in a Show as view or while editing.
+  // are decided only in the words as heard, never in a Show as view, while editing or in a version that is only looked at.
   const [openFix, setOpenFix] = useState<number | null>(null);
   const reviewButton = useRef<HTMLButtonElement>(null);
   const focusFix = useRef(false);
@@ -563,7 +579,7 @@ export function RecordingPage({ item, startAt = null, onBack, onMessage, menu, o
   });
   const [fixBusy, setFixBusy] = useState(false);
   const openFixes = useMemo(() => (tDetail?.suggestions ?? []).filter((f) => f.status === "open"), [tDetail]);
-  const fixesShown = useMemo(() => (showAs === "original" && !editing ? openFixes : []), [showAs, editing, openFixes]);
+  const fixesShown = useMemo(() => (showAs === "original" && !editing && canEdit ? openFixes : []), [showAs, editing, canEdit, openFixes]);
   const pendingFix = fixesShown.find((f) => f.id === openFix) ?? null;
   const decideFix = async (fix: TranscriptSuggestion, accept: boolean) => {
     const id = shownTranscript.current;
@@ -584,6 +600,12 @@ export function RecordingPage({ item, startAt = null, onBack, onMessage, menu, o
       }
       onMessage(accept ? t("Changed to “:to”", { to: fix.to }) : t("Suggestion dismissed"));
     } catch (e) {
+      const now = newerTranscript(e);
+      if (now) {
+        // Accept goes with that version: the keyboard is on Review, or on the title, as after the last fix.
+        focusReview.current = stillShown(id) && typingNow.current === null;
+        showNewer(id, now);
+      }
       sayProblem(onMessage, errorMessage(e));
     } finally {
       if (mounted.current) setFixBusy(false);
@@ -1497,7 +1519,7 @@ export function RecordingPage({ item, startAt = null, onBack, onMessage, menu, o
         text={lines.length ? copiedTranscript(lines, viewText, false, unsure, false, undefined, (i) => checkText(checks(i))) : null} hasAudio={detail.state === "ready" && !!detail.value.url} />}
       {tool === "replace" && transcript.state === "ready" && transcript.value && (
         <ReplaceDialog transcriptId={transcript.value.id} segments={transcript.value.segments} onClose={() => setTool(null)} say={onMessage}
-          onReplaced={showTranscript} />
+          onReplaced={showTranscript} onNewer={showNewer} />
       )}
       {pageMenu && <ContextMenu label={pageMenu.label} items={pageMenu.items} at={pageMenu.at} onClose={() => setPageMenu(null)} />}
       {tool === "speakers" && transcript.state === "ready" && transcript.value && (
@@ -1508,7 +1530,7 @@ export function RecordingPage({ item, startAt = null, onBack, onMessage, menu, o
       )}
       {tool === "history" && transcript.state === "ready" && transcript.value && (
         <HistoryDialog transcriptId={transcript.value.id} edited={!!transcript.value.edited_at} onClose={() => setTool(null)} say={onMessage}
-          onRestored={showTranscript} />
+          onRestored={showTranscript} onNewer={showNewer} />
       )}
       {sharing && (
         <ShareDialog target={{ kind: "session", id: item.id, title: item.title ?? null, hasAudio: detail.state === "ready" && !!detail.value.url }}

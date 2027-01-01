@@ -4544,6 +4544,8 @@
   "Esc puts the old text back.": "Esc دبانے سے پرانا متن واپس آ جائے گا۔",
   "This line has a newer text now. What you typed wasn't saved:": "اس لائن میں اب نیا متن ہے۔ آپ کا لکھا ہوا محفوظ نہیں ہوا:",
   "This line has a newer text now. What you typed may not be saved:": "اس لائن میں اب نیا متن ہے۔ شاید آپ کا لکھا ہوا محفوظ نہیں ہوا:",
+  "That suggestion is no longer open.": "یہ تجویز اب کھلی نہیں ہے۔",
+  "This recording has a newer version of its text now. Nothing was changed.": "اس ریکارڈنگ کے متن کا اب نیا ورژن ہے۔ کچھ نہیں بدلا۔",
   "Your changes to :name may not be saved: :why": "شاید :name میں آپ کی تبدیلیاں محفوظ نہیں ہوئیں: :why",
   "What you typed stays in its line until you close this window.": "آپ کا لکھا ہوا اپنی لائن میں رہے گا، جب تک آپ یہ ونڈو بند نہ کریں۔",
   "The server doesn't have all of its audio. Press Try again to upload it.": "سرور پر اس کی پوری آڈیو نہیں۔ “دوبارہ کوشش کریں” دبائیں۔",
