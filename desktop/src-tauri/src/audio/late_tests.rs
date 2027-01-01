@@ -1206,6 +1206,114 @@ fn a_recording_ends_with_its_marker_and_loses_nothing_that_was_captured() {
     assert!(!is_pause_marker(&end_marker()) && !is_resume_marker(&end_marker()) && quiet_from(&end_marker()).is_none());
 }
 
+/// A device that says itself which frames it gave at each opening: from the first one to the last one it had when it was closed.
+struct Counted {
+    stop: Arc<AtomicBool>,
+    thread: Option<JoinHandle<()>>,
+}
+
+impl Counted {
+    /// Packets of `frames` frames, the same on every side that is wanted, each about 30 ms late, as on a busy computer: what it still
+    /// holds comes when it is closed. What it gave is in `given`, from its first frame up to the one after its last, as soon as it is closed.
+    fn opens(streams: Streams, tx: Sender<AudioChunk>, frames: u64, given: &Arc<Mutex<Vec<(u64, u64)>>>) -> Result<Box<dyn CaptureBackend>, CaptureError> {
+        let (stop, given) = (Arc::new(AtomicBool::new(false)), given.clone());
+        let stopping = stop.clone();
+        let sides: Vec<Channel> = [(streams.mic, Channel::Mic), (streams.system, Channel::System)].into_iter().filter_map(|(is_on, side)| is_on.then_some(side)).collect();
+        let thread = std::thread::spawn(move || {
+            let first = frame_now();
+            let (mut next, mut goes_on) = (first, true);
+            while goes_on {
+                // Once more after the end, as Windows and the Mac do: what was captured until then belongs to the recording.
+                goes_on = !stopping.load(Ordering::SeqCst);
+                let holds = if goes_on { 480 } else { 0 };
+                while next + frames + holds <= frame_now() {
+                    for side in &sides {
+                        let _ = tx.send(AudioChunk { channel: *side, samples: (next..next + frames).map(sound).collect(), ts_ns: Some(next * 62_500), discontinuity: false });
+                    }
+                    next += frames;
+                }
+                std::thread::sleep(Duration::from_millis(1));
+            }
+            given.lock().unwrap().push((first, next));
+        });
+        Ok(Box::new(Counted { stop, thread: Some(thread) }))
+    }
+}
+
+impl CaptureBackend for Counted {
+    fn kind(&self) -> BackendKind {
+        BackendKind::ProcessLoopback
+    }
+    fn stop(&mut self) {
+        self.stop.store(true, Ordering::SeqCst);
+        ends_within(self.thread.take(), AT_LAST);
+    }
+}
+
+/// Each stretch stands in the file whole, from the device's first frame to its last, and nothing but silence beside it.
+fn holds(file: &[i16], given: &[(u64, u64)], side: &str) {
+    let is = |at: usize, frame: u64| file.get(at) == Some(&dsp::f32_to_i16(sound(frame)));
+    let mut at = 0;
+    for (n, &(first, end)) in given.iter().enumerate() {
+        let begins = (at..at + 3_200).find(|&i| (0..400).all(|k| is(i + k as usize, first + k))).unwrap_or_else(|| panic!("{side}: the first frame of stretch {n} is in the file"));
+        assert!(n > 0 || begins == 0, "{side}: the recording begins with the first frame, not {begins} later");
+        assert!(file[at..begins].iter().all(|s| *s == 0), "{side}: only silence before stretch {n}");
+        for frame in first..end {
+            let i = begins + (frame - first) as usize;
+            assert!(is(i, frame), "{side}: frame {} of {} in stretch {n} ({} ms before its end)", frame - first, end - first, (end - frame) / 16);
+        }
+        at = begins + (end - first) as usize;
+    }
+    assert!(file[at..].iter().all(|s| *s == 0), "{side}: nothing comes after the last frame");
+}
+
+/// From the device to the file that is uploaded: the first frame it gave and the last one are there, in a call and in a voice note,
+/// with the packets of Windows (10 ms) and of a Mac (512 frames at 48 kHz), and at each pause. A phone lost a third of a second here.
+#[test]
+fn the_first_and_the_last_frame_of_the_device_are_in_the_recording() {
+    for (mode, frames, pauses) in [(RecordingMode::Call, PIECE, 0), (RecordingMode::MicNote, PIECE, 0), (RecordingMode::Call, 171, 2), (RecordingMode::MicNote, 171, 2), (RecordingMode::Call, 1_365, 1)] {
+        let (dir, capture, given) = (tempfile::tempdir().unwrap(), CaptureController::default(), Arc::new(Mutex::new(Vec::new())));
+        let what = format!("{mode:?}, packets of {frames}, {pauses} pauses");
+        capture.start_on(dir.path(), mode, "test", None, |streams, tx| Counted::opens(streams, tx, frames, &given)).unwrap();
+        for _ in 0..pauses {
+            wait_ms(170);
+            capture.pause().unwrap();
+            wait_ms(60);
+            capture.resume_on(|streams, tx| Counted::opens(streams, tx, frames, &given)).unwrap();
+        }
+        wait_ms(230);
+        let done = capture.stop().unwrap().unwrap();
+        let given = given.lock().unwrap().clone();
+        assert_eq!(given.len(), pauses + 1, "{what}");
+        let mic = frames_of(&done.output.mic_wav);
+        holds(&mic, &given, &format!("{what}, microphone"));
+        if mode == RecordingMode::Call {
+            holds(&frames_of(&done.output.system_wav), &given, &format!("{what}, other side"));
+        }
+        // The file that goes up is made of these: as long as they are, and loud up to its last 5 ms.
+        let sent = crate::audio::opus::decode_ogg_opus_mono(&std::fs::read(&done.output.primary).unwrap()).unwrap();
+        assert_eq!(sent.len(), mic.len(), "{what}: the uploaded file");
+        let loud = |part: &[i16]| dsp::rms(&part.iter().map(|s| f32::from(*s) / 32_768.0).collect::<Vec<_>>());
+        let last = mic.iter().rposition(|s| *s != 0).unwrap() + 1;
+        let all = loud(&sent[..last]);
+        assert!(loud(&sent[..80]) > all / 2.0 && loud(&sent[last - 80..last]) > all / 2.0, "{what}: its first and its last 5 ms");
+    }
+}
+
+/// A Mac gives its own rate and ours makes 16 kHz of it: what the conversion holds back at the end is less than one frame.
+#[test]
+fn the_conversion_to_16_khz_keeps_nothing_back_but_a_part_of_one_frame() {
+    for rate in [8_000_u32, 22_050, 24_000, 44_100, 48_000, 88_200, 96_000] {
+        for frames in [1_usize, 441, 512, 4_096] {
+            let mut resampler = dsp::Resampler::new(rate, 16_000);
+            let packets = (rate as usize / 2).div_ceil(frames);
+            let out: usize = (0..packets).map(|_| resampler.process(&vec![0.25; frames]).len()).sum();
+            let given = (packets * frames) as f64 * 16_000.0 / f64::from(rate);
+            assert!((given - out as f64).abs() <= (16_000.0 / f64::from(rate)).max(1.0) + 1.0, "{rate} Hz in packets of {frames}: {out} of {given:.1} frames");
+        }
+    }
+}
+
 #[test]
 fn a_computer_that_has_not_answered_is_no_missing_permission_and_the_line_goes_with_the_first_frames() {
     assert!(!SystemProblem::NotYet.names_permission());
