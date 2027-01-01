@@ -6,6 +6,7 @@ import { useEffect, useSyncExternalStore } from "react";
 import { api, listenTo, type LibraryItem, type UploadItem } from "./ipc";
 import { keepFilms } from "./films";
 import { importsSent, isSent, keepImporting } from "./importing";
+import { median } from "./median";
 
 export type UploadNow = Pick<UploadItem, "id" | "lastError" | "imported"> & {
   /** As the core says it; `sent`: a file this computer has sent as a whole, of which the list of recordings doesn't know that yet. */
@@ -28,29 +29,22 @@ export type Pace = { percent: number; at: number | null; steps: readonly Step[] 
 const MEASURED_PERCENT = 10;
 /** …over this long, in two steps or more: one fast part says nothing about the rest. */
 const MEASURED_MS = 10_000;
-/** In its last seconds it is gone before the time is read, so none is said. */
-const SAID_FROM_SECONDS = 10;
+/** The newest so much of the file says how fast it goes: less of it, and the time left would go up and down with each wave of the network. */
+const NEWEST_PERCENT = 40;
 /** A step this many times slower or faster than the usual one isn't at the same speed: a sleep, a pause or another network lies between. */
 const APART = 3;
 /** Nothing new for this many steps' time: the speed is not that speed any more, and the time goes. */
 const QUIET_STEPS = 3;
 
 const sum = (numbers: readonly number[]) => numbers.reduce((a, b) => a + b, 0);
-/** The usual one: half are less, half are more, so a single slow step changes nothing. */
-const median = (numbers: readonly number[]): number => {
-  const sorted = [...numbers].sort((a, b) => a - b);
-  const half = sorted.length >> 1;
-  return sorted.length % 2 ? sorted[half] : (sorted[half - 1] + sorted[half]) / 2;
-};
 /** Milliseconds for one percent. */
 const speed = (step: Step) => step.ms / step.gain;
 const measured = (steps: readonly Step[]) => steps.length >= 2 && sum(steps.map((s) => s.gain)) >= MEASURED_PERCENT && sum(steps.map((s) => s.ms)) >= MEASURED_MS;
 
-/** Seconds left at the speed of its newest steps (pure); null while too little is measured, and for its last seconds. */
+/** Seconds left at the speed of its newest steps (pure); null while too little is measured. */
 export function secondsLeft(pace: Pace): number | null {
-  if (!measured(pace.steps) || pace.percent >= 100) return null;
-  const left = ((100 - pace.percent) * median(pace.steps.map(speed))) / 1000;
-  return left >= SAID_FROM_SECONDS ? left : null;
+  if (pace.percent >= 100) return 0;
+  return measured(pace.steps) ? ((100 - pace.percent) * median(pace.steps.map(speed))) / 1000 : null;
 }
 
 /**
@@ -67,7 +61,7 @@ export function nextPace(pace: Pace | null, percent: number | null, at: number):
   const usual = pace.steps.length ? median(pace.steps.map(speed)) : speed(step);
   if (speed(step) > usual * APART) return anew;
   let steps = speed(step) * APART < usual ? [step] : [...pace.steps, step];
-  while (measured(steps.slice(1))) steps = steps.slice(1);
+  while (measured(steps.slice(1)) && sum(steps.slice(1).map((s) => s.gain)) >= NEWEST_PERCENT) steps = steps.slice(1);
   return { percent, at, steps };
 }
 
@@ -220,11 +214,15 @@ const subscribe = (l: () => void) => {
 };
 /** All of it is at the server. */
 const SENT: UploadNow = { id: "", state: "sent", lastError: null, imported: true, percent: 100, left: null };
-const ofSession = (session: string | null | undefined): UploadNow | null => {
-  if (!session) return null;
-  for (const h of held.values()) if (h.item.sessionId === session && !h.item.heldFor) return h.now;
-  return isSent(session) ? SENT : null;
-};
+const ofSession = (session: string | null | undefined): UploadNow | null => (session && uploadOf(session)?.now) || null;
+/** An upload of this computer by its recording's id on the server, else by its own in the queue (`item`: what the core says of it, while it is there). */
+export function uploadOf(key: string): { now: UploadNow; item: UploadItem | null } | null {
+  for (const h of held.values()) if ((h.item.sessionId === key || h.item.id === key) && !h.item.heldFor) return h;
+  return isSent(key) ? { now: SENT, item: null } : null;
+}
+/** Hears each change of the queue, until the call it gives back. */
+export const hearUploads = subscribe;
+
 /** The recording whose own page is open: that page says how far it is, and the window's status line doesn't say it again. */
 let openPage: string | null = null;
 export function useOpenPage(session: string): void {

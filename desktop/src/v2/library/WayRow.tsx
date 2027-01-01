@@ -1,17 +1,18 @@
 // A file that is still on this computer, as a row of the Library: the list's own mark, name and line, so nothing changes
 // its place when the server has it and the recording's row takes over. Its mark is its kind (a film, a sound) with no
 // colour yet; while it goes up the ring goes round it; once the recording is ready the circle is filled (RecordingRow).
-// One line says how it stands, and at the row's end, where the others have their time, how long it still takes. Cancel
-// comes there with the pointer or the keyboard; what needs the person stays in sight.
+// One line says how it stands, and at the row's end, where the others have their time, when it will be ready. Cancel comes
+// there with the pointer or the keyboard; what needs the person stays in sight.
 import { useId, useLayoutEffect, useRef, type ReactNode, type Ref } from "react";
 import type { UploadItem } from "../../lib/ipc";
 import { kindOfUpload } from "../../lib/films";
 import { uploadTitle } from "../../lib/pending";
-import { etaText, stoppedLine, uploadLine } from "../../lib/progress";
+import { stoppedLine, uploadLine } from "../../lib/progress";
 import { useUploadNow } from "../../lib/uploadsNow";
 import { hasSourceLogo, SourceLogo } from "../../components/SourceLogos";
 import { Icon, Icons, Ring } from "../components";
 import { rowWhen } from "./model";
+import { useReadyIn } from "./readyIn";
 import { piecesDir, t } from "../../i18n";
 
 /**
@@ -54,15 +55,15 @@ export function TryAgain({ busy, onClick }: { busy: boolean; onClick: (keys: boo
 
 /**
  * The row: `line` under the name (the reason it waits for the person may take two lines; one that stopped is in the red of
- * every failure, `stopped`), with `acts` at its end: what helps, always in sight. At the name's end, where the other rows have their time, stands how long it still takes (`left`, once that is
- * known), or when a recording made here was made; `quiet`, the way out of it, comes to the same place with the pointer or
- * the keyboard. `ring`: how far it is, round its mark (left out: nothing goes on). `onOpen`: the recording's own page,
- * once there is one.
+ * every failure, `stopped`), with `acts` at its end: what helps, always in sight. At the name's end, where the other rows
+ * have their time, stands when it will be ready (`soon`, once that is known), or when a recording made here was made;
+ * `quiet`, the way out of it, comes to the same place with the pointer or the keyboard. `ring`: how far it is, round its
+ * mark (left out: nothing goes on). `onOpen`: the recording's own page, once there is one.
  */
-export function WayRow({ item, line, left = null, acts, quiet, ring, compact = false, reason = false, stopped = false, next = false, onOpen }: {
+export function WayRow({ item, line, soon = null, acts, quiet, ring, compact = false, reason = false, stopped = false, next = false, onOpen }: {
   item: UploadItem;
   line: ReactNode;
-  left?: string | null;
+  soon?: string | null;
   acts?: ReactNode;
   quiet?: ReactNode;
   ring?: { value: number | null; still?: boolean };
@@ -76,7 +77,7 @@ export function WayRow({ item, line, left = null, acts, quiet, ring, compact = f
   const id = useId();
   const title = uploadTitle(item);
   // A recording made here says when, as its row will; a file's own day nobody knows before the server has read it.
-  const end = left ?? (item.imported ? null : rowWhen(item.startedAt));
+  const end = soon ?? (item.imported ? null : rowWhen(item.startedAt));
   const cls = ["el-rec", "el-way", compact && "el-rec--compact", (reason || stopped) && "el-way--reason", next && "el-way--next"].filter(Boolean).join(" ");
   return (
     <li className={cls} data-way-id={item.sessionId ?? item.id}>
@@ -121,6 +122,7 @@ export function FileRow({ item, land = false, many = false, compact, busy, onOpe
   onRetry: (keys: boolean) => void;
 }) {
   const now = useUploadNow(item.id);
+  const soon = useReadyIn(item.sessionId ?? item.id);
   const percent = land ? 100 : now ? now.percent : item.progress;
   const why = item.lastError;
   const stopped = item.state === "failed" ? stoppedLine(item) : null;
@@ -129,7 +131,7 @@ export function FileRow({ item, land = false, many = false, compact, busy, onOpe
   return (
     <WayRow item={item} compact={compact} onOpen={onOpen} stopped={!!stopped} next={many && item.state === "queued" && !why}
       line={paused ? <span title={why ?? undefined}>{line}</span> : line}
-      left={land ? null : etaText(now?.left)}
+      soon={soon}
       ring={land || item.state === "uploading" || item.state === "verifying" ? { value: item.state === "verifying" ? 100 : percent } : paused && percent ? { value: percent, still: true } : undefined}
       quiet={land || item.state === "verifying" ? undefined : <WayAct quiet disabled={busy} onClick={onCancel}>{t("Cancel")}</WayAct>}
       acts={stopped?.again && <TryAgain busy={busy} onClick={onRetry} />} />

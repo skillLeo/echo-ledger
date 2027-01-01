@@ -3086,8 +3086,11 @@ body.dragging-views, body.dragging-views * { cursor: grabbing !important; user-s
 .el-recording__locked:empty { display: none; }
 
 /* The recording page's progress steps (Upload · Transcribe · Improve) and Notify me when ready. */
-.el-rec-steps-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--el-space-8) var(--el-space-16); margin-block: var(--el-space-8); }
+.el-rec-steps-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--el-space-4) var(--el-space-16); margin-block: var(--el-space-8); }
 .el-rec-steps { display: flex; flex-wrap: wrap; align-items: center; gap: var(--el-space-16); margin: 0; padding: 0; list-style: none; }
+/* When it will be ready, and to be told then: a line of their own, in one place and as high through every step. */
+.el-rec-steps__next { flex-basis: 100%; display: flex; flex-wrap: wrap; align-items: center; gap: var(--el-space-8); min-block-size: calc(var(--el-space-24) + var(--el-space-4)); font-variant-numeric: tabular-nums; }
+.el-rec-steps__next > .el-button:first-child { margin-inline-start: calc(-1 * var(--el-space-8)); }
 .el-rec-step { display: inline-flex; align-items: center; gap: var(--el-space-8); color: var(--el-role-text-secondary); }
 .el-rec-step > .el-icon { inline-size: var(--el-space-16); }
 .el-rec-step--active, .el-rec-step--active > .el-caption { color: var(--el-role-text-primary); font-variant-numeric: tabular-nums; }

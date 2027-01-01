@@ -14,7 +14,9 @@ import { answerConfirmForTests } from "../../lib/confirm";
 import { makeItem, makePendingItem, makeScreen, makeSkippedItem, makeTranscript, makeUploadItem } from "../../test/fixtures";
 import { forgetPictures } from "../../lib/screens";
 import { formatWhen, whenParts } from "../../lib/format";
+import { forgetTook } from "../../lib/took";
 import { LibraryV2 } from "./LibraryV2";
+import { resetReadyIn } from "./readyIn";
 import { LabelDialog, MoveDialog, RenameDialog, TranscribeDialog, WhatsAppDialog } from "./organise";
 import { ImproveDialog } from "./improve";
 import { failureLine, languageChip, languageLabel, partsText, retryLine, transcribedIn } from "../../lib/languages";
@@ -55,6 +57,8 @@ const toast = () => document.querySelector(".el-toast-region") as HTMLElement;
 
 beforeEach(async () => {
   resetTauriMock();
+  forgetTook();
+  resetReadyIn();
   resetLanguageForTests();
   window.localStorage.clear();
   vi.useFakeTimers({ toFake: ["Date"] });
@@ -196,12 +200,15 @@ describe("the recording page in Urdu", () => {
     expect(cell("دورانیہ").querySelector(".el-num")).toHaveTextContent("1:02:10");
   });
 
-  it("transcribing: the steps (done said too) with the parts and the time left, and Notify me when ready; the transcript's place says that it comes", async () => {
+  it("transcribing: the steps (done said too) with the parts, when it will be ready, and Notify me when ready; the transcript's place says that it comes", async () => {
     respond("notify_when_ready", null);
+    window.localStorage.setItem("echoledger-took", JSON.stringify({ at: Date.now(), took: [{ sound: 30, words: 270, views: 180 }] }));
+    forgetTook({ restart: true });
     await open(call({ status: "processing" }, { final_status: "processing", final_progress: { done: 1, total: 3, eta_seconds: 40 } }),
       makeTranscript({ id: "tr-bilal", status: "processing", segments: [] }));
     const steps = within(screen.getByRole("list", { name: "پیش رفت" }));
-    const line = `ٹرانسکرپٹ بن رہا ہے… ${iso(3)} میں سے حصہ ${iso(2)} · تقریباً ${iso(`${iso(40)} سیکنڈ`)} باقی`;
+    const line = `ٹرانسکرپٹ بن رہا ہے… ${iso(3)} میں سے حصہ ${iso(2)}`;
+    expect(screen.getByTestId("ready-in").textContent).toBe(`تقریباً ${iso(`${iso(7)} منٹ`)} میں تیار`);
     expect(steps.getAllByRole("listitem").map((li) => li.textContent)).toEqual(["اپ لوڈ ہو گئی (مکمل)", line, "بہتر بنائیں"]);
     // The steps say it; no chip beside the facts and no headline says it again.
     expect(document.querySelector("[data-v2=library]")!.textContent!.match(/ٹرانسکرپٹ بن رہا ہے/g)).toHaveLength(1);

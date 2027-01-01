@@ -11,6 +11,7 @@ import { resetLanguageForTests, setLanguage, stripIsolates } from "../../i18n";
 import { speak } from "../../lib/speak";
 import { oldNameNow, runHas } from "../../test/caFlags";
 import { FLAGS_WAIT_MS } from "../../v2/flags";
+import { forgetTook, tookNow } from "../../lib/took";
 import { noteUploads, useLanding } from "../../lib/uploadsNow";
 
 vi.mock("@tauri-apps/api/core", async () => (await import("../../test/tauri")).coreModule);
@@ -134,9 +135,12 @@ describe("MainApp start-up and pairing gate", () => {
     act(() => noteUploads([]));
     await act(flushAsync);
     expect(result.current).toEqual(["Interview"]);
+    window.localStorage.setItem("echoledger-took", JSON.stringify({ at: Date.now(), took: [{ sound: 10, words: 90, views: 60 }] }));
+    forgetTook({ restart: true });
     await act(() => emitEvent("app:status", makeStatus({ paired: false })));
     await screen.findByRole("heading", { name: "Sign in to EchoLedger" });
     expect(result.current).toEqual([]);
+    expect(tookNow(), "nor what its recordings took").toEqual([]);
   });
 
   // A6.DU1: the 401 "signed out on the server" error arrives together with the status that shows the sign-in form.

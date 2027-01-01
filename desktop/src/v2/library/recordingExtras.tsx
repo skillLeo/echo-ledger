@@ -4,7 +4,7 @@
 // a word this way for the project, add new words to the vocabulary). Same commands as classic. In the account's language.
 import { useEffect, useState } from "react";
 import { api, errorMessage, type FilingRule, type LearnOffer, type LibraryItem, type TranscriptProgress } from "../../lib/ipc";
-import { etaText, stepOf, stepStates, stoppedLine, transcribingLine, type Step } from "../../lib/progress";
+import { stepOf, stepStates, stoppedLine, transcribingLine, type Step } from "../../lib/progress";
 import { openFreeUp } from "../../lib/storage";
 import { useSessionUpload, type UploadNow } from "../../lib/uploadsNow";
 import { itemState } from "../../lib/library";
@@ -12,6 +12,7 @@ import { peopleNames } from "../../lib/placeNames";
 import { filedByRuleText } from "../../lib/sharing";
 import { Button, EmptyState, Icon, Icons, Ring } from "../components";
 import { sayProblem, type Say } from "./organise";
+import { useReadyIn } from "./readyIn";
 import { lineDir, useT, wordsIn, withParts, type Lang } from "../../i18n";
 
 /** The steps' words: what each is called before, while and after it runs. */
@@ -46,7 +47,7 @@ export function RecordingStepsV2({ item, improving, making, percent = null, prog
   /** Which one, for a screen reader at the ring ("Converting to Roman Urdu…"), and how far it is in percent, once its first lines are written. */
   making?: string;
   percent?: number | null;
-  /** The newest word of its transcription: the parts done and the time left. */
+  /** The newest word of its transcription: the parts done. */
   progress?: TranscriptProgress | null;
   say: Say;
 }) {
@@ -57,6 +58,8 @@ export function RecordingStepsV2({ item, improving, making, percent = null, prog
   // An upload from this computer says how far it is; one from another device that it is on its way.
   const now = useSessionUpload(item.id);
   const { step, line } = stepOf(item, item.status === "uploading" && now ? { ...now, progress: now.percent } : null);
+  // One time for the whole way, the same as at its row.
+  const soon = useReadyIn(item.id);
   const failed = itemState(item) === "failed";
   // An upload that stopped, or waits for space: no step runs, and the transcript's place says why (UploadPlace).
   if ((!step && !improving) || (step === "upload" && now && standsStill(now))) return null;
@@ -65,8 +68,8 @@ export function RecordingStepsV2({ item, improving, making, percent = null, prog
   const far = improving ? percent : step === "upload" ? now?.percent ?? null : parts && parts.total >= 2 ? (parts.done / parts.total) * 100 : null;
   const words = (s: Step) => {
     const state = states[s];
-    if (state === "active" && s === "upload" && line) return [line, etaText(now?.left)].filter(Boolean).join(" · ");
-    if (state === "active" && s === "transcribe") return transcribingLine(parts);
+    if (state === "active" && s === "upload" && line) return line;
+    if (state === "active" && s === "transcribe") return transcribingLine(parts && { ...parts, eta_seconds: null });
     return stepWords(s, state === "failed" ? "waiting" : state, t);
   };
   const ask = async () => {
@@ -92,9 +95,15 @@ export function RecordingStepsV2({ item, improving, making, percent = null, prog
           </li>
         ))}
       </ol>
-      {step && (asked
-        ? <span className="el-caption el-secondary" role="status">{notifyAsked()}</span>
-        : <Button size="sm" variant="quiet" icon={Icons.BellIcon} loading={asking} loadingLabel={t("Asking…")} onClick={() => void ask()}>{t("Notify me when ready")}</Button>)}
+      {(soon || step) && (
+        // A line of its own, so it keeps its place while the words of the steps change.
+        <div className="el-rec-steps__next">
+          {soon && <span className="el-caption" data-testid="ready-in">{soon}</span>}
+          {step && (asked
+            ? <span className="el-caption el-secondary" role="status">{notifyAsked()}</span>
+            : <Button size="sm" variant="quiet" icon={Icons.BellIcon} loading={asking} loadingLabel={t("Asking…")} onClick={() => void ask()}>{t("Notify me when ready")}</Button>)}
+        </div>
+      )}
     </div>
   );
 }

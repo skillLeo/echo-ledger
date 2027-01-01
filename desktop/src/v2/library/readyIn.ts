@@ -1,0 +1,235 @@
+// When a recording on its way will be ready: "Ready in about 6 min", in one place from the first measured percent of its
+// upload to the end. It is what is left of the upload at the speed measured here, and then what transcribing and improving
+// take: by the server's own word, and by what the person's newest recordings really needed for a minute of sound
+// (lib/took.ts). While one of the numbers isn't known nothing stands there. It is rounded up, and what stands there changes
+// once a minute at most, and never for a moment only.
+import { useCallback, useEffect, useSyncExternalStore } from "react";
+import type { LibraryItem, ViewsSummary } from "../../lib/ipc";
+import { soundOf, useImporting } from "../../lib/importing";
+import { defaultViewOf } from "../../lib/progress";
+import { learnTook, perMinute, tookNow, type Took } from "../../lib/took";
+import { hearUploads, uploadOf } from "../../lib/uploadsNow";
+import { t, tc } from "../../i18n";
+import { rowState, wayOf } from "./model";
+import { syncedNow } from "./syncClock";
+
+/** What is known of a recording on its way: its step, and of that step. */
+export type Known = {
+  /** It goes up, or all of it is there; its words are made; its view is. */
+  step: "upload" | "words" | "views";
+  /** Seconds left of its upload, 0 once all of it is there; null while nobody has measured it. */
+  upload: number | null;
+  /** How long its sound is, in minutes. */
+  sound: number | null;
+  /** What the server said is left of its words, less the seconds since. */
+  eta: number | null;
+  /** How much of the step is done (0 to 1), and for how many seconds it has been so far. */
+  done: number;
+  since: number;
+  /** Its language needs no view. */
+  plain?: boolean;
+};
+
+/** Over its time by more than this, nobody knows when it will be ready. */
+const OVER_S = 60;
+/** `left` seconds, or none left for a moment; null once it is long over. */
+const overdue = (left: number): number | null => (left < -OVER_S ? null : Math.max(0, left));
+
+/** Seconds until it is ready (pure); null while one of the numbers isn't known. */
+export function secondsToReady(k: Known, took: readonly Took[]): number | null {
+  const each = k.sound === null ? null : perMinute(took, k.sound);
+  if (k.sound === null || !each) return null;
+  const views = k.plain ? 0 : each.views * k.sound;
+  if (k.step === "views") return each.views > 0 ? overdue(each.views * k.sound * (1 - k.done) - k.since) : null;
+  const words = overdue(k.step === "words" && k.eta !== null ? k.eta : each.words * k.sound * (1 - k.done) - k.since);
+  if (words === null || (k.step === "upload" && k.upload === null)) return null;
+  return (k.step === "upload" ? k.upload! : 0) + words + views;
+}
+
+/** The minutes that stand there, since when, and where the numbers have leaned to since. */
+export type Said = { minutes: number; at: number; lean: { up: boolean; since: number; to: number } | null };
+const MINUTE = 60_000;
+/** So long the numbers must say something else before it stands there… */
+const HOLDS_MS = 30_000;
+/** …and where it is far off, the longer the more minutes are left: a part that was slow or fast is soon made up for. */
+const FAR_HOLDS_MS = 10_000;
+const LONGEST_HOLD_MS = 180_000;
+/** Over an hour a minute more or less says nothing. */
+const rounded = (minutes: number) => (minutes > 60 ? Math.ceil(minutes / 10) * 10 : Math.max(1, minutes));
+
+/**
+ * What stands there when the numbers say `seconds` at `now` (pure). Another number comes a minute after the last one at
+ * the earliest, and only once they have said so for a while: on the way down the most of that while, on the way up the
+ * least. A little later than it says it stays, as a slow part makes up for itself.
+ */
+export function nextSaid(said: Said | null, seconds: number, now: number): Said {
+  const minutes = rounded(Math.ceil(seconds / 60));
+  if (!said) return { minutes, at: now, lean: null };
+  const up = minutes > said.minutes;
+  const far = Math.max(2, said.minutes / 4);
+  if (minutes === said.minutes || (up && minutes < said.minutes + far)) return said.lean ? { ...said, lean: null } : said;
+  const lean = said.lean?.up === up ? { ...said.lean, to: up ? Math.min(said.lean.to, minutes) : Math.max(said.lean.to, minutes) } : { up, since: now, to: minutes };
+  const holds = Math.abs(lean.to - said.minutes) >= far ? Math.min(LONGEST_HOLD_MS, Math.max(HOLDS_MS, said.minutes * FAR_HOLDS_MS)) : HOLDS_MS;
+  return now - lean.since < holds || now - said.at < MINUTE ? { ...said, lean } : { minutes: lean.to, at: now, lean: null };
+}
+
+/** "Ready in about 6 min", "… 1 h 20 min". */
+export function soonWords(minutes: number): string {
+  const [h, m] = [Math.floor(minutes / 60), minutes % 60];
+  return t("Ready in about :time", { time: h === 0 ? tc(":count min", m) : m ? tc(":count h :m min", h, { m }) : tc(":count hour|:count hours", h) });
+}
+
+/** One step of a recording at the server, as the lists told it. */
+type Step = {
+  step: "words" | "views";
+  done: number;
+  /** Since when it has been so far, by this computer's clock; and how long the step had run by then, by the server's. */
+  since: number;
+  ran: number;
+  /** The server's own seconds left, and when they came: a list keeps its old word until there is another. */
+  eta: { left: number; at: number; of: string } | null;
+  sound: number | null;
+  plain: boolean;
+};
+const steps = new Map<string, Step>();
+/** The files that went up under these eyes and that the lists say nothing of yet: since when all of each is there (null: it still goes up). */
+const sent = new Map<string, number | null>();
+const said = new Map<string, Said>();
+
+/** In these its words are its view. */
+const PLAIN: readonly (string | null | undefined)[] = ["en", "ar"];
+const share = (p: { done: number; total: number } | null | undefined, from = 1) => (p && p.total >= from ? Math.min(1, Math.max(0, p.done / p.total)) : 0);
+
+/** The recordings as a list has them now; true while one of them is transcribed or improved. */
+export function noteRecordings(items: readonly LibraryItem[], viewsOf: (item: LibraryItem) => ViewsSummary | null | undefined = (i) => i.transcript?.views, now: number = Date.now()): boolean {
+  let going = false;
+  for (const item of items) {
+    const views = viewsOf(item);
+    const way = item.deleted ? null : wayOf(item, rowState(item), views);
+    if (!way || way.step === "upload") {
+      // Ready, or stopped: another try is another matter.
+      if (steps.delete(item.id) || !way) said.delete(item.id);
+      if (!way) sent.delete(item.id);
+      continue;
+    }
+    going = true;
+    sent.delete(item.id);
+    const step = way.step === "improve" ? "views" : "words";
+    const before = steps.get(item.id);
+    const was = before?.step === step ? before : null;
+    const parts = item.transcript?.final_progress;
+    const view = defaultViewOf(views);
+    const done = step === "words" ? share(parts, 2) : share(view && views?.progress?.[view]);
+    const left = step === "words" ? parts?.eta_seconds ?? null : null;
+    steps.set(item.id, {
+      step, done,
+      since: was?.done === done ? was.since : now,
+      ran: was ? was.ran : step === "words" ? Math.max(0, (Date.parse(item.updated_at) - Date.parse(item.processing_since ?? "")) / 1000) || 0 : 0,
+      eta: left === null ? null : was?.eta?.left === left && was.eta.of === item.updated_at ? was.eta : { left, at: now, of: item.updated_at },
+      sound: (item.duration_ms || soundOf(item.id) || 0) / MINUTE || null,
+      plain: PLAIN.includes(item.language),
+    });
+  }
+  refresh(now);
+  return going;
+}
+
+/** The list says nothing new for so long, or couldn't be asked: what it said of a recording is old. */
+const NEWS_MS = 150_000;
+/** A file that was sent shows in the list within moments; after this long its news doesn't come. */
+const SENT_MS = 90_000;
+
+function known(key: string, now: number): Known | null {
+  const upload = uploadOf(key);
+  if (upload && upload.now.state !== "sent") {
+    sent.set(key, null);
+    const { state, percent, left } = upload.now;
+    const there = state === "verifying" || percent === 100;
+    if (!there && state !== "uploading") return null;
+    return { step: "upload", upload: there ? 0 : left, sound: (upload.item?.durationMs ?? 0) / MINUTE || null, eta: null, done: 0, since: 0 };
+  }
+  const at = steps.get(key);
+  if (at) {
+    const { at: synced, error } = syncedNow();
+    if (error || (synced !== null && now - synced > NEWS_MS)) return null;
+    const so = (now - at.since) / 1000;
+    return { step: at.step, upload: 0, sound: at.sound, eta: at.eta && at.eta.left - (now - at.eta.at) / 1000, done: at.done, since: at.done === 0 ? at.ran + so : so, plain: at.plain };
+  }
+  const since = sent.get(key);
+  if (!upload || since === undefined) return null;
+  if (since === null) sent.set(key, now);
+  const ago = now - (since ?? now);
+  return ago > SENT_MS ? null : { step: "upload", upload: 0, sound: (soundOf(key) ?? 0) / MINUTE || null, eta: null, done: 0, since: ago / 1000 };
+}
+
+const lines = new Map<string, number>();
+const watched = new Map<string, number>();
+const listeners = new Set<() => void>();
+let timer = 0;
+/** How often what stands there is looked at again. */
+const LOOK_MS = 5_000;
+
+/** Works out again what stands at the rows in sight. */
+function refresh(now: number = Date.now()): void {
+  let changed = false;
+  for (const key of watched.keys()) {
+    const k = known(key, now);
+    const seconds = k && secondsToReady(k, tookNow());
+    if (seconds !== null) said.set(key, nextSaid(said.get(key) ?? null, seconds, now));
+    const minutes = seconds === null ? undefined : said.get(key)!.minutes;
+    if (lines.get(key) === minutes) continue;
+    changed = true;
+    if (minutes === undefined) lines.delete(key);
+    else lines.set(key, minutes);
+  }
+  if (changed) listeners.forEach((l) => l());
+}
+let stop = () => undefined as void;
+function watch(key: string, listener: () => void): () => void {
+  listeners.add(listener);
+  watched.set(key, (watched.get(key) ?? 0) + 1);
+  if (watched.size === 1 && !timer) {
+    timer = window.setInterval(refresh, LOOK_MS);
+    stop = hearUploads(refresh);
+  }
+  refresh();
+  return () => {
+    listeners.delete(listener);
+    const left = watched.get(key)! - 1;
+    if (left > 0) watched.set(key, left);
+    else watched.delete(key);
+    if (watched.size > 0) return;
+    window.clearInterval(timer);
+    timer = 0;
+    stop();
+  };
+}
+
+/**
+ * When it will be ready, in words: of a recording by its id on the server, of a file that has none yet by its id in the
+ * queue; null while nobody knows.
+ */
+export function useReadyIn(key: string | null | undefined): string | null {
+  const subscribe = useCallback((listener: () => void) => (key ? watch(key, listener) : () => undefined), [key]);
+  const read = () => (key ? lines.get(key) ?? null : null);
+  const minutes = useSyncExternalStore(subscribe, read, read);
+  return minutes === null ? null : soonWords(minutes);
+}
+
+/** A page that shows recordings tells here what it has of them; while one is on its way, what the newest took is learned. */
+export function useReadyTimes(items: readonly LibraryItem[] | null, viewsOf?: (item: LibraryItem) => ViewsSummary | null | undefined): void {
+  const importing = useImporting().length > 0;
+  useEffect(() => {
+    if (!items) return;
+    const going = noteRecordings(items, viewsOf);
+    if (going || importing) void learnTook(items).then(() => refresh());
+  }, [items, viewsOf, importing]);
+}
+
+/** For tests: nothing is on its way, and nobody looks. */
+export function resetReadyIn(): void {
+  steps.clear();
+  sent.clear();
+  said.clear();
+  lines.clear();
+}

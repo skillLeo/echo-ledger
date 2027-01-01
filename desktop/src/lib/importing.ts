@@ -15,10 +15,18 @@ const keep = (next: readonly string[]) => {
 
 /** The files among the core's uploads that the server has an id for, from now on. */
 export function keepImporting(uploads: readonly UploadItem[]): void {
+  const mine = uploads.filter((u) => u.imported && u.sessionId && !u.heldFor);
   const known = new Set(kept.all());
-  const found = uploads.filter((u) => u.imported && u.sessionId && !u.heldFor && !known.has(u.sessionId)).map((u) => u.sessionId!);
+  const found = mine.filter((u) => !known.has(u.sessionId!)).map((u) => u.sessionId!);
   if (found.length) keep([...kept.all(), ...new Set(found)]);
+  const read = mine.filter((u) => u.durationMs > 0 && soundOf(u.sessionId!) === null).map((u) => `${u.sessionId} ${u.durationMs}`);
+  if (read.length) sounds.keep([...sounds.all(), ...read]);
 }
+
+/** How long the sound of each is, as this computer read it from the file ("id ms"): the server doesn't know it of a film. */
+const sounds = keptIds("echoledger-imported-sound");
+/** In ms; null where nobody has measured it. */
+export const soundOf = (id: string): number | null => Number(sounds.all().find((s) => s.startsWith(`${id} `))?.split(" ")[1]) || null;
 
 /**
  * Those of them the server has as a whole: this computer saw them go. The list of recordings saved here may not know it
@@ -66,5 +74,6 @@ export const useImportsSent = (): readonly string[] => useSyncExternalStore(subs
 export const resetImporting = () => {
   kept.forget();
   sent.forget();
+  sounds.forget();
   unopened.clear();
 };

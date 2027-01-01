@@ -2,7 +2,7 @@
 // without the list and without Back (the window's own close); the window's title is the recording's. It follows the Library (a rename, a
 // transcript that finishes) and says so when the recording is no longer on this computer. The core builds it through
 // the privacy service as the main window's kind and closes it when EchoLedger locks or signs out (recording_window.rs).
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { api, listenTo, type LibraryItem } from "../../lib/ipc";
 import { useKeptLanguage } from "../../i18n/language";
@@ -10,6 +10,7 @@ import { t } from "../../i18n";
 import { Button, EmptyState, Loading, SkeletonRow, Toast, ToastRegion } from "../../v2/components";
 import { useDesignMark } from "../../v2/components/designMark";
 import { RecordingPage } from "../../v2/library/RecordingPage";
+import { useReadyTimes } from "../../v2/library/readyIn";
 import type { RecordingMenuParts } from "../../v2/library/recordingMenuParts";
 import type { MenuItem } from "../../v2/components/Menu";
 import "../../v2/styles/v2.css";
@@ -49,6 +50,8 @@ export default function RecordingWindowApp() {
     const un = listenTo("library:updated", () => void read());
     return () => void un.then((f) => f());
   }, [read]);
+  // Its page says when it will be ready, as in the main window.
+  useReadyTimes(useMemo(() => (item ? [item] : null), [item]));
   const title = item?.title?.trim() || t("Recording");
   useEffect(() => {
     void getCurrentWebviewWindow().setTitle(item === null ? "EchoLedger" : `${title} — EchoLedger`).catch(() => undefined);

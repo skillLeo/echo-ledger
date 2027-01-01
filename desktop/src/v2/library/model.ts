@@ -1,7 +1,7 @@
 // What the v2 Library shows of the core's recordings (api.library(), the same list today's Library uses): the saved
 // views, the WhatsApp-style row and the day groups. Pure functions, so the rules are tested without a window.
 import type { BinItem, LibraryItem, ViewsSummary } from "../../lib/ipc";
-import { convertingText, etaText, rowViewsLine, transcribingLine, type Step } from "../../lib/progress";
+import { convertingText, rowViewsLine, transcribingLine, type Step } from "../../lib/progress";
 import { TRASH_KEEP_HOURS_FALLBACK, hoursWords } from "../../lib/trash";
 import { inSmartView, isWaiting } from "../../lib/organise";
 import { dayGroup, itemState, recordingName, searchItems, sortItems } from "../../lib/library";
@@ -263,8 +263,10 @@ export function rowModel(item: LibraryItem, now: Date = new Date(), views: Views
   // A ready transcript whose default view is still written says "Converting to Roman Urdu… 60%" in place of its first
   // words (they come in Urdu script until then); one that could not be written says so before them.
   const converting = state === null ? rowViewsLine(views) : null;
-  // Transcribing says which part it is on and how long it still takes, in the recording page's words (one line for both).
-  const transcribing = state?.key === "transcribing" ? transcribingLine(item.transcript?.final_progress) : null;
+  // Transcribing says which part it is on, in the recording page's words (one line for both). When it will be ready stands
+  // at the row's end (readyIn.ts): the time of this step alone would be another number for the same thing.
+  const parts = item.transcript?.final_progress;
+  const transcribing = state?.key === "transcribing" ? transcribingLine(parts && { ...parts, eta_seconds: null }) : null;
   // Retention moved its audio to Trash (STO-A): said before its first words; the transcript stays.
   const audioGone = item.audio_deleted_at ? t("Audio in Trash") : null;
   const file = state === null && converting === null ? fileOf(item) : null;
@@ -291,15 +293,14 @@ const namedByPerson = (item: LibraryItem): boolean => (item.title_source ? item.
 
 /**
  * A file this computer brought in, as the group Importing shows it: until it is ready under its file's name, though the
- * server may have named it by now (a name the person gives it stands there at once), and with the time it still takes
- * where the other rows have theirs, not in its words too. Once it is ready it is a row like any other.
+ * server may have named it by now (a name the person gives it stands there at once), and with no time: nobody knows when
+ * it was made. Once it is ready it is a row like any other.
  */
 export function comingModel(item: LibraryItem, views: ViewsSummary | null | undefined): RowModel {
-  const parts = item.transcript?.final_progress;
-  const r = rowModel(parts ? { ...item, transcript: { ...item.transcript!, final_progress: { ...parts, eta_seconds: null } } } : item, undefined, views);
+  const r = rowModel(item, undefined, views);
   // Ready this moment: nobody has opened it since, whoever looked at it before.
   if (!r.way) return rowModel({ ...item, opened: false }, undefined, views);
-  return { ...r, title: (!namedByPerson(item) && item.file_name?.trim()) || r.title, when: (r.way.step === "transcribe" && etaText(parts?.eta_seconds)) || "", duration: "" };
+  return { ...r, title: (!namedByPerson(item) && item.file_name?.trim()) || r.title, when: "", duration: "" };
 }
 
 /** The server's default for how long a deleted recording is kept (lib/trash.ts has the fallback). */

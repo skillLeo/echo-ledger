@@ -5,7 +5,8 @@
 // the Table's, the recording's and the filters'). On hover or keyboard focus the end side shows the row's actions
 // (Transcribe for Audio only · Pin · Label · ⋯) in place of when and how long; the row's height doesn't change.
 // On its way (uploading, transcribed, improved) its mark is an outline without a colour, the ring round it as far as the app
-// knows, and line 2 says what goes on; the moment it is ready the circle is filled and its first words stand there.
+// knows, line 2 says what goes on, and when it will be ready stands where its time does; the moment it is ready the circle
+// is filled and its first words stand there.
 // With row_menu_v2 (ROW_MENU.md) it is a chat app's row instead: no hover buttons and no hover box (the box shows only
 // in selection mode); one chevron at the end of line 2, under the time, shown on hover or keyboard focus in room kept
 // for it, opening the row's one menu; and its state drawn on it: a pin and a star by the time, an unread row's title in
@@ -19,6 +20,7 @@ import { useSessionUpload } from "../../lib/uploadsNow";
 import { hasSourceLogo, SourceLogo } from "../../components/SourceLogos";
 import { Badge, Icon, Icons, LabelDot, LabelMark, PickBox, Ring } from "../components";
 import type { RowModel } from "./model";
+import { useReadyIn } from "./readyIn";
 import { sourceWords } from "./SourceAvatar";
 import { lineDir, t } from "../../i18n";
 import { ScreensMark } from "./screens";
@@ -47,9 +49,15 @@ export function RowWords({ item, r }: { item: Pick<LibraryItem, "id">; r: RowMod
   return r.way?.step === "upload" ? <UploadWords item={item} r={r} /> : <RowMetaText r={r} />;
 }
 
-/** The same in a line of its own (the table's Status): the ring before the words. */
+/** The same in a line of its own (the table's Status): the ring before the words, and after them when it will be ready. */
 export function WayLine({ item, r }: { item: Pick<LibraryItem, "id">; r: RowModel }) {
-  return <span className="el-converting">{r.way && <WayRing item={item} r={r} size="line" />}<RowWords item={item} r={r} /></span>;
+  const soon = useReadyIn(r.way && item.id);
+  return <span className="el-converting">{r.way && <WayRing item={item} r={r} size="line" />}<RowWords item={item} r={r} />{soon && <span className="el-secondary">{soon}</span>}</span>;
+}
+
+/** At the end of line 1, while it is on its way: when it will be ready, once that is known; until then when it was. */
+function Soon({ item, r }: { item: Pick<LibraryItem, "id">; r: Pick<RowModel, "when"> }) {
+  return useReadyIn(item.id) ?? r.when;
 }
 
 /** A recording that goes up: one from another device only waits. */
@@ -188,7 +196,7 @@ export function RecordingRow({ item, r, compact, choosing, picked, labels, onLab
               {item.pinned && <span className="el-rec__state-mark" data-mark="pinned"><Icon icon={Icons.PinIcon} /></span>}
             </span>
           )}
-          <span className="el-rec__end" id={`${id}-when`}><bdi>{r.when}</bdi></span>
+          <span className="el-rec__end" id={`${id}-when`}><bdi>{r.way ? <Soon item={item} r={r} /> : r.when}</bdi></span>
         </span>
         <span className="el-rec__line el-rec__line--2 el-caption">
           <span className="el-rec__meta" id={`${id}-meta`}>{r.screens > 0 && <><ScreensMark count={r.screens} />{" "}</>}<RowWords item={item} r={r} />

@@ -51,6 +51,7 @@ import { RecordingPage, type PaneHandle } from "./RecordingPage";
 import { asNew, importOpened } from "../../lib/importing";
 import { useRowViews } from "../../lib/rowViews";
 import { LibraryTop, type LibraryTopProps } from "./LibraryTop";
+import { useReadyTimes } from "./readyIn";
 import { useTranscribeAgain } from "./tryAgain";
 import { filesOf, QueueV2, queueNeedsCount, queueNotice, useComing, useNotUploaded } from "./QueueV2";
 import { Glide } from "./Glide";
@@ -515,6 +516,7 @@ export function LibraryV2({ onImport, onRecord, openRequest, viewRequest, review
   // Library syncs, for the title the server may have written in Roman Urdu meanwhile. (`synced`: the server's list has
   // come at least once, the local list being empty on a new computer until then; the first day, PR-H06, waits for it.)
   const rowViews = useRowViews(items, quietSync);
+  useReadyTimes(items, rowViews.summaryFor);
   // Which recordings it imported and the projects: read at the start and with each change of the library.
   libraryChanged.current = loadImported;
   useEffect(() => loadImported(), [loadImported]);

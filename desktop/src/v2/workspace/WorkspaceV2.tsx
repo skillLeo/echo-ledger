@@ -41,6 +41,7 @@ import { RecordingsTab } from "./RecordingsTab";
 import { useFrontRefresh, useLiveLibrary } from "../library/liveLibrary";
 import { Glide } from "../library/Glide";
 import { filesOf, QueueV2, queueFor, queueNotice, useComing, useNotUploaded } from "../library/QueueV2";
+import { useReadyTimes } from "../library/readyIn";
 import { useTranscribeAgain } from "../library/tryAgain";
 import { useLibraryQueue } from "../../views/main/LibraryQueue";
 import { useRowViews } from "../../lib/rowViews";
@@ -262,6 +263,8 @@ export function WorkspaceV2({
   const ownCount = own ? own.length : null;
   // Its rows' "Converting to Roman Urdu… 60%", as the Library's rows say it.
   const rowViews = useRowViews(own, live.quietSync);
+  // From all of the person's recordings, not this project's alone: what they took is learned from the newest.
+  useReadyTimes(items, rowViews.summaryFor);
   // A file brought into it stands with those that still go up until its recording is ready, as in the Library.
   const coming = useComing(own, rowViews.summaryFor);
   const again = useTranscribeAgain(say);

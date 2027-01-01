@@ -7,7 +7,9 @@ import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import type { LibraryItem, TranscriptDetail, TranscriptViewsState } from "../../lib/ipc";
 import { callsOf, emitEvent, fail, flushAsync, resetTauriMock, respond, respondWith } from "../../test/tauri";
 import { makeItem, makeTranscript, makeUploadItem } from "../../test/fixtures";
+import { forgetTook } from "../../lib/took";
 import { LibraryV2 } from "./LibraryV2";
+import { resetReadyIn } from "./readyIn";
 import { NOTIFY_ASKED } from "./recordingExtras";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -41,6 +43,8 @@ const lines = () => [...screen.getByRole("list", { name: "Transcript" }).querySe
 
 beforeEach(() => {
   resetTauriMock();
+  forgetTook();
+  resetReadyIn();
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(NOW);
   Object.assign(HTMLMediaElement.prototype, { play: vi.fn(() => Promise.resolve()), pause: vi.fn() });
@@ -51,7 +55,7 @@ describe("the recording page's progress", () => {
     await open(call({ status: "processing" }, { final_status: "processing", final_progress: { done: 1, total: 3, eta_seconds: 40 } }),
       makeTranscript({ id: "tr-bilal", status: "processing", segments: [] }));
     const steps = within(screen.getByRole("list", { name: "Progress" }));
-    expect(steps.getAllByRole("listitem").map((li) => li.textContent)).toEqual(["Uploaded (done)", "Transcribing… part 2 of 3 · about 40 s left", "Improve"]);
+    expect(steps.getAllByRole("listitem").map((li) => li.textContent)).toEqual(["Uploaded (done)", "Transcribing… part 2 of 3", "Improve"]);
     expect(steps.getByText(/^Transcribing…/).closest("li")).toHaveAttribute("aria-current", "step");
     expect(steps.getByText("Uploaded").closest("li")).toHaveClass("el-rec-step--done");
   });
@@ -124,10 +128,15 @@ describe("the recording page's progress", () => {
     expect(screen.getByRole("button", { name: "Play" })).toBeInTheDocument();
   });
 
-  it("DS-11: transcribing is said once too, with its parts and its time left; the transcript's place says only that it comes", async () => {
+  it("DS-11: transcribing is said once too, with its parts, and when it will be ready as at its row; the transcript's place says only that it comes", async () => {
+    window.localStorage.setItem("echoledger-took", JSON.stringify({ at: NOW.getTime(), took: [{ sound: 30, words: 270, views: 180 }] }));
+    forgetTook({ restart: true });
     await open(call({ status: "processing" }, { final_status: "processing", final_progress: { done: 1, total: 4, eta_seconds: 40 } }),
       makeTranscript({ id: "tr-bilal", status: "processing", segments: [] }));
-    expect(within(screen.getByRole("list", { name: "Progress" })).getAllByRole("listitem")[1]).toHaveTextContent(/^Transcribing… part 2 of 4 · about 40 s left$/);
+    expect(within(screen.getByRole("list", { name: "Progress" })).getAllByRole("listitem")[1]).toHaveTextContent(/^Transcribing… part 2 of 4$/);
+    // The server's 40 seconds, and 62 minutes of sound at six seconds each for its Roman Urdu.
+    expect(screen.getByTestId("ready-in")).toHaveTextContent(/^Ready in about 7 min$/);
+    expect(pageText()).not.toMatch(/left/);
     expect(pageText().match(/Transcribing/g)).toHaveLength(1);
     expect(screen.getByText("The transcript appears here when it is ready. You can keep working meanwhile.")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Play" }), "its sound is there").toBeInTheDocument();

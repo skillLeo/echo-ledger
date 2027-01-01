@@ -81,6 +81,8 @@ const subscribe = (l: () => void) => {
   return () => listeners.delete(l);
 };
 const snapshot = () => clock;
+/** When the list last came, and what kept it from coming since. */
+export const syncedNow = (): Pick<Clock, "at" | "error"> => clock;
 
 /** The line's words: "Syncing…", "Synced just now", "Synced 5 min ago", "Synced at 9:40", "Not synced". */
 export function syncWords(state: Clock, now: number): string {

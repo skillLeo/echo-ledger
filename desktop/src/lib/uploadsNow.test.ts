@@ -44,11 +44,16 @@ describe("the time left", () => {
     expect(after([10, 0], [40, 60])).toBeNull();
   });
 
-  it("is not said for its last seconds, nor once all of it is there", () => {
+  it("is measured to its last seconds, and none are left once all of it is there", () => {
     expect(after([50, 0], [60, 20], [70, 40])).toBe(60);
-    expect(after([70, 0], [80, 20], [90, 40])).toBe(20);
-    expect(after([75, 0], [85, 10], [95, 20]), "five seconds").toBeNull();
-    expect(after([60, 0], [80, 60], [100, 120])).toBeNull();
+    expect(after([75, 0], [85, 10], [95, 20])).toBe(5);
+    expect(after([60, 0], [80, 60], [100, 120])).toBe(0);
+  });
+
+  it("is the newest parts' usual speed: one wave of the network changes little, a speed that stays is followed", () => {
+    const even = steady(0, 30, 6, 0);
+    expect(after(...even, ...steady(31, 36, 3, 30 * 6 + 3)), "six fast ones of thirty-six").toBe(64 * 6);
+    expect(after(...even, ...steady(31, 75, 3, 30 * 6 + 3)), "the newest forty").toBe(25 * 3);
   });
 
   it("a sleep or a pause never counts: after the gap it is measured anew", () => {

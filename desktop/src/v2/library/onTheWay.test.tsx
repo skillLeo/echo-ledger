@@ -12,9 +12,11 @@ import { answerConfirmForTests } from "../../lib/confirm";
 import { kindOfUpload, rememberFiles, resetFilms } from "../../lib/films";
 import { Icons } from "../components";
 import { resetImporting } from "../../lib/importing";
+import { forgetTook, type Took } from "../../lib/took";
 import { MISSING_MS, resetUploadsNow } from "../../lib/uploadsNow";
 import { ImportSheetV2 } from "./ImportSheetV2";
 import { LibraryV2 } from "./LibraryV2";
+import { resetReadyIn } from "./readyIn";
 import { resetSyncClock, syncLibrary } from "./syncClock";
 import { filesOf, foldedFiles, inTheirOrder, READY_MS } from "./QueueV2";
 import * as model from "./model";
@@ -64,6 +66,11 @@ const library = async (items: LibraryItem[]) => {
   await act(() => emitEvent("library:updated", null));
   await act(flushAsync);
 };
+/** What the newest recordings took. */
+const took = (given: readonly Took[]) => {
+  window.localStorage.setItem("echoledger-took", JSON.stringify({ at: NOW.getTime(), took: given }));
+  forgetTook({ restart: true });
+};
 const files = () => screen.queryByRole("list", { name: "Importing" });
 const rowOf = (title: string) => screen.getByText(title).closest("li") as HTMLElement;
 const ring = (title: string) => within(rowOf(title)).queryByRole("progressbar");
@@ -75,6 +82,8 @@ beforeEach(() => {
   resetFilms();
   resetImporting();
   resetSyncClock();
+  resetReadyIn();
+  forgetTook();
   answerConfirmForTests(null);
   vi.useFakeTimers({ toFake: ["Date"], now: NOW });
   vi.mocked(model.rowModel).mockClear();
@@ -149,18 +158,21 @@ describe("a file on its way is a row of the list", () => {
     expect(rowOf("Interview").textContent).not.toMatch(/0:00|AM|PM|Today/);
   });
 
-  it("the time left stands where the other rows have their time, once it is measured; Cancel has the same place", async () => {
-    const going = file("u1", "Site visit", { state: "uploading", progress: 10 });
-    await show([going, file("u2", "Price list")]);
+  it("when it will be ready stands where the other rows have their time, once each number is known; Cancel has the same place", async () => {
+    took([{ sound: 10, words: 90, views: 60 }]);
+    const going = file("u1", "Site visit", { state: "uploading", progress: 10, durationMs: 600_000 });
+    await show([going, file("u2", "Price list", { durationMs: 600_000 })]);
     const place = () => rowOf("Site visit").querySelector(".el-rec__line:first-child > .el-rec__end") as HTMLElement;
     expect(within(place()).getByRole("button", { name: "Cancel" })).toBeInTheDocument();
     expect(place(), "nothing is known yet, and nothing is said").toHaveTextContent(/^Cancel$/);
     for (const [progress, seconds] of [[20, 20], [30, 40]]) {
       vi.setSystemTime(NOW.getTime() + seconds * 1000);
-      await queue([{ ...going, progress }, file("u2", "Price list")]);
+      await queue([{ ...going, progress }, file("u2", "Price list", { durationMs: 600_000 })]);
     }
-    expect(place()).toHaveTextContent(/^about 2 min leftCancel$/);
-    expect(rowOf("Price list"), "one that only waits").not.toHaveTextContent("left");
+    // 140 seconds to go up, 90 for its words, 60 for its Roman Urdu.
+    expect(place()).toHaveTextContent(/^Ready in about 5 minCancel$/);
+    expect(rowOf("Site visit")).toHaveTextContent("Uploading… 30%");
+    expect(rowOf("Price list"), "one that only waits").not.toHaveTextContent("Ready");
   });
 
   it("Cancel is a button of each row, off while it runs, and the file goes without a question", async () => {
@@ -549,14 +561,17 @@ describe("the whole way in one group", () => {
   beforeEach(() => void vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"], now: NOW }));
 
   it("a file stays in Importing while it is transcribed and improved, and goes to its day when it is ready", async () => {
+    took([{ sound: 10, words: 90, views: 60 }]);
     await sent([s1({ status: "processing", transcript: words({ final_progress: { done: 1, total: 4, eta_seconds: 170 } }) }), OLD], [file("u2", "Site visit", { state: "uploading", progress: 5 })]);
     expect(screen.getByRole("heading", { name: "Importing · 2" })).toBeInTheDocument();
     expect(titles(files())).toEqual(["Interview", "Site visit"]);
     expect(titles(day())).toEqual(["Zoom with Acme"]);
-    // Its time left stands at the row's end, where the others have their time, and not in its words too.
+    // When it will be ready stands at the row's end, where the others have their time, and not in its words too.
     expect(rowOf("Interview").querySelector(".el-rec__meta")).toHaveTextContent(/^Transcribing… part 2 of 4$/);
-    expect(rowOf("Interview").querySelector(".el-rec__line:first-child > .el-rec__end")).toHaveTextContent(/^about 3 min left$/);
+    const end = () => rowOf("Interview").querySelector(".el-rec__line:first-child > .el-rec__end");
+    expect(end(), "the server's 170 seconds for its words, and 12 for its Roman Urdu").toHaveTextContent(/^Ready in about 4 min$/);
     await library([s1({ status: "completed", transcript: making(6) }), OLD]);
+    expect(end(), "the same line through every step").toHaveTextContent(/^Ready in about \d min$/);
     expect(titles(files())).toEqual(["Interview", "Site visit"]);
     expect(rowOf("Interview")).toHaveTextContent("Converting to Roman Urdu… 60%");
     await library([s1({ status: "completed", transcript: ready }), OLD]);
@@ -827,12 +842,39 @@ describe("the recording's own row, until it is ready", () => {
   const at = (over: Partial<LibraryItem>) => recording("s1", "Interview", { opened: false, ...over });
   const mark = () => rowOf("Interview").querySelector(".el-rec-avatar")!;
 
-  it("transcribed: an outline without a colour, its parts round it, and the time left the server measured", async () => {
+  it("transcribed: an outline without a colour, its parts round it, and where its time was when it will be ready", async () => {
     await show([], [at({ status: "processing", transcript: words({ final_progress: { done: 1, total: 4, eta_seconds: 170 } }) }), OLD]);
-    expect(rowOf("Interview")).toHaveTextContent("Transcribing… part 2 of 4 · about 3 min left");
+    expect(rowOf("Interview").querySelector(".el-rec__meta")).toHaveTextContent(/^Transcribing… part 2 of 4$/);
     expect(within(rowOf("Interview")).getByRole("progressbar", { name: "Transcribing…" })).toHaveAttribute("aria-valuenow", "25");
     expect(mark()).toHaveClass("el-rec-avatar--way");
     expect(mark().className).not.toMatch(/--tint-/);
+    const end = () => rowOf("Interview").querySelector(".el-rec__line:first-child > .el-rec__end");
+    expect(end(), "nobody knows how long its Roman Urdu takes here: its time stays").toHaveTextContent("12:00 PM");
+    cleanup();
+    took([{ sound: 10, words: 90, views: 60 }]);
+    await show([], [at({ status: "processing", transcript: words({ final_progress: { done: 1, total: 4, eta_seconds: 170 } }) }), OLD]);
+    expect(end()).toHaveTextContent(/^Ready in about 4 min$/);
+    await library([at({ status: "completed", transcript: words({ final_status: "completed", final_transcript_id: "t1", preview: "Haan ji, Thursday." }) }), OLD]);
+    expect(end(), "ready, its time is back").toHaveTextContent("12:00 PM");
+  });
+
+  it("the table says it after its words, in its Status", async () => {
+    window.localStorage.setItem("echoledger-v2-library-layout", "table");
+    took([{ sound: 10, words: 90, views: 60 }]);
+    await show([], [at({ status: "processing", transcript: words({ final_progress: { done: 1, total: 4, eta_seconds: 170 } }) }), OLD]);
+    const row = screen.getByRole("button", { name: "Interview" }).closest("tr") as HTMLElement;
+    expect(within(row).getByText("Transcribing… part 2 of 4").closest(".el-converting")).toHaveTextContent(/^Transcribing… part 2 of 4Ready in about 4 min$/);
+  });
+
+  it("what the newest recordings took is asked for while something is on its way, and only then", async () => {
+    const ready = makeItem("old", { title: "Zoom with Acme", duration_ms: 600_000, processing_since: "2026-10-23T09:00:00Z", transcript: words({ final_status: "completed", final_transcript_id: "t-old", preview: "Hello." }) });
+    respond("transcript_detail", makeTranscript({ id: "t-old", completed_at: "2026-10-23T09:01:30Z" }));
+    await show([], [ready]);
+    expect(callsOf("transcript_detail")).toEqual([]);
+    await library([at({ status: "processing", language: "en", transcript: words() }), ready]);
+    expect(callsOf("transcript_detail")).toEqual([{ id: "t-old" }]);
+    // Two minutes of sound at nine seconds each.
+    expect(rowOf("Interview").querySelector(".el-rec__line:first-child > .el-rec__end")).toHaveTextContent(/^Ready in about 1 min$/);
   });
 
   it("the app's badge lies on the ring, as it lies on the circle; a voice note's comes with the colour", async () => {
