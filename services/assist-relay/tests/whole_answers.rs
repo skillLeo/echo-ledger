@@ -604,3 +604,65 @@ async fn the_room_to_think_is_in_the_request_of_a_model_that_may_think_and_in_th
     s.until("practice_question").await;
     assert_eq!(h.mock(ProviderKind::Anthropic).outputs().last(), Some(&1120));
 }
+
+/// Two models race for an answer, and then something ends it. What an output token costs here (a tenth of a cent) and that
+/// the input is free makes the spend tell how many tokens were counted.
+fn race_config(input: f64, output: f64) -> RelayConfig {
+    let mut config = quiet();
+    config.speculative.repeat_window_ms = 0;
+    for spec in config.models.values_mut() {
+        (spec.price.input, spec.price.cache_read, spec.price.cache_write, spec.price.output) = (input, 0.0, 0.0, output);
+        spec.long_context = None;
+    }
+    config
+}
+
+/// The spend, the answers without a word and the harness after `question`s whose two models do as they are told.
+async fn race(config: RelayConfig, times: usize, first: fn() -> MockBehavior, second: fn() -> MockBehavior, stop: bool) -> (u64, usize, Harness, Driver) {
+    let h = harness(config);
+    let mut token = claims("s-race");
+    token.budget.cents_left = 1_000_000;
+    let mut s = h.connect(token);
+    assert_eq!(s.next().await["type"], "ready");
+    s.drain(Duration::from_millis(300)).await;
+    let before = h.state.registry.spent("s-race");
+    for turn in 0..times {
+        h.mock(ProviderKind::Anthropic).push(first());
+        h.mock(ProviderKind::Groq).push(second());
+        s.send(final_turn(&format!("o-{turn}"), "other", &format!("Question number {turn}, what do you think?"))).await;
+        if stop {
+            tokio::time::sleep(Duration::from_millis(2000)).await;
+            s.send(json!({"type": "cancel"})).await;
+        }
+        s.until(if stop { "suggestion_end" } else { "error" }).await;
+    }
+    (h.state.registry.spent("s-race") - before, empties(&h).len(), h, s)
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_second_model_that_turned_the_request_away_is_on_nobodys_bill() {
+    let never = || MockBehavior::Stall;
+    let turned_away = || MockBehavior::Fail(ProviderError::RateLimited);
+    for stop in [false, true] {
+        let (one, _, h, _) = race(race_config(1.0, 0.0), 1, never, turned_away, stop).await;
+        let (both, ..) = race(race_config(1.0, 0.0), 1, never, never, stop).await;
+        assert!(one > 0 && 2 * one == both, "the first model's request alone, not both (stopped: {stop}): {one} of {both}");
+        assert_eq!(paid(&h), one, "on his bill too");
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_model_that_ends_without_a_word_in_the_race_is_counted_whatever_ends_the_answer() {
+    let long = || MockBehavior::OnlyThinks(Duration::from_millis(1200), 1120);
+    let short = || MockBehavior::OnlyThinks(Duration::from_millis(300), 500);
+    let never = || MockBehavior::Stall;
+    // The first one, then the time is up, or the person stops. The second one, and the first never speaks.
+    for (first, second, stop, tokens) in [(long as fn() -> MockBehavior, never as fn() -> MockBehavior, false, 1120), (long, never, true, 1120), (never, short, false, 500)] {
+        let (spent, empty, h, mut s) = race(race_config(0.0, 1000.0), 2, first, second, stop).await;
+        assert_eq!((spent, empty), (2 * tokens * 1000, 2), "counted as the provider counted them (stopped: {stop})");
+        tokio::time::sleep(Duration::from_secs(50)).await;
+        s.send(final_turn("o-ok", "other", QUESTION)).await;
+        s.until("suggestion_end").await;
+        assert!(!h.reports.reports().iter().any(|r| matches!(r, Report::Uncharged(_))), "no outage");
+    }
+}

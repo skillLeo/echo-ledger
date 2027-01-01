@@ -2056,9 +2056,11 @@ impl Engine {
                         let _ = feed.send(Feed::Stream { id: id.clone(), attempt, at: started_at, item: Item::HedgeStarted { model: hedge_model.clone() } }).await;
                         let mut second = worded(hedge_provider.stream(hedge_request));
                         let left = patience.saturating_sub(started.elapsed());
+                        let mut primary_items = Vec::new();
+                        let mut second_items = Vec::new();
+                        // Who goes on (true: the second), its first word, and why the other one can't: a model that fails is
+                        // booked at once, and the one that is left goes on alone below.
                         let race = async {
-                            let mut primary_items = Vec::new();
-                            let mut second_items = Vec::new();
                             loop {
                                 tokio::select! {
                                     item = stream.next() => match item {
@@ -2068,35 +2070,16 @@ impl Engine {
                                                 let _ = feed.send(thinking()).await;
                                             }
                                         }
-                                        // The first model failed: the hedge already running answers (no new attempt).
-                                        Some(Err(_)) | None => {
-                                            let failed = match item {
-                                                Some(Err(error)) => error,
-                                                _ => ProviderError::Unavailable,
-                                            };
-                                            loop {
-                                                match second.next().await {
-                                                    Some(Ok(event @ (StreamEvent::Usage(_) | StreamEvent::Refusal(_) | StreamEvent::Handoff(_)))) => second_items.push(Item::Event(event)),
-                                                    Some(Ok(StreamEvent::Thinking)) => {}
-                                                    other => return (true, other, primary_items, second_items, Some(failed), None),
-                                                }
-                                            }
-                                        }
-                                        other => return (false, other, primary_items, second_items, None, None),
+                                        Some(Err(error)) => return (true, None, Some(error)),
+                                        None => return (true, None, Some(ProviderError::Unavailable)),
+                                        word => return (false, Some(word), None),
                                     },
                                     item = second.next() => match item {
                                         Some(Ok(event @ (StreamEvent::Usage(_) | StreamEvent::Refusal(_) | StreamEvent::Handoff(_)))) => second_items.push(Item::Event(event)),
                                         Some(Ok(StreamEvent::Thinking)) => {}
-                                        // The hedge failed: the first model goes on alone.
-                                        Some(Err(_)) | None => {
-                                            let failed = match item {
-                                                Some(Err(error)) => error,
-                                                _ => ProviderError::Unavailable,
-                                            };
-                                            let next = stream.next().await;
-                                            return (false, next, primary_items, second_items, None, Some(failed));
-                                        }
-                                        other => return (true, other, primary_items, second_items, None, None),
+                                        Some(Err(error)) => return (false, None, Some(error)),
+                                        None => return (false, None, Some(ProviderError::Unavailable)),
+                                        word => return (true, Some(word), None),
                                     },
                                 }
                             }
@@ -2110,21 +2093,22 @@ impl Engine {
                         match tokio::time::timeout(left, race).await {
                             Err(_) => {
                                 // Neither spoke in time: the fallback was asked already, so the answer ends here.
+                                early.extend(primary_items);
                                 early.push(Item::HedgeLost { model: hedge_model.clone(), spent: true, failed: None, usage: None });
                                 Some(Some(Err(ProviderError::Timeout)))
                             }
-                            Ok((false, item, primary_items, second_items, _, hedge_failed)) => {
+                            Ok((false, word, failed)) => {
                                 early.extend(primary_items);
                                 early.push(Item::HedgeLost {
                                     model: hedge_model.clone(),
-                                    spent: hedge_failed.is_some(),
-                                    failed: hedge_failed,
+                                    spent: failed.is_some(),
+                                    failed,
                                     usage: counted(&second_items),
                                 });
                                 drop(second);
-                                Some(item)
+                                word
                             }
-                            Ok((true, item, primary_items, second_items, first_failed, _)) => {
+                            Ok((true, word, failed)) => {
                                 let abandoned = counted(&primary_items).or_else(|| counted(&early));
                                 early.clear();
                                 let refusal = primary_items
@@ -2134,17 +2118,16 @@ impl Engine {
                                         Item::Event(StreamEvent::Refusal(category)) => Some(category.clone()),
                                         _ => None,
                                     })
-                                    .or_else(|| (first_failed == Some(ProviderError::Declined)).then(|| crate::provider::anthropic::refusal_category(None)));
-                                early.push(Item::Hedged { model: hedge_model.clone(), abandoned, failed: first_failed, refusal });
+                                    .or_else(|| (failed == Some(ProviderError::Declined)).then(|| crate::provider::anthropic::refusal_category(None)));
+                                early.push(Item::Hedged { model: hedge_model.clone(), abandoned, failed, refusal });
                                 early.extend(second_items);
                                 stream = second;
-                                Some(item)
+                                word
                             }
                         }
                     }
                 };
                 if let Some(item) = item {
-                    let at = Instant::now();
                     let item = match item {
                         None => Item::End,
                         Some(Ok(event)) => {
@@ -2154,14 +2137,14 @@ impl Engine {
                         Some(Err(error)) => Item::Error(error),
                     };
                     early.push(item);
-                    for item in early.drain(..) {
-                        let last = matches!(item, Item::End | Item::Error(_));
-                        if last {
-                            guard.id = None;
-                        }
-                        if feed.send(Feed::Stream { id: id.clone(), attempt, at, item }).await.is_err() || last {
-                            return;
-                        }
+                }
+                for item in early.drain(..) {
+                    let last = matches!(item, Item::End | Item::Error(_));
+                    if last {
+                        guard.id = None;
+                    }
+                    if feed.send(Feed::Stream { id: id.clone(), attempt, at: Instant::now(), item }).await.is_err() || last {
+                        return;
                     }
                 }
             }
