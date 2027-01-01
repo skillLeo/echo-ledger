@@ -436,7 +436,8 @@ class ViewCaptureSession extends ViewRecord
         try {
             app(ClientWorkspace::class)->decideFix($final, $suggestion, $accept, $this->author());
         } catch (ApiError $e) {
-            return ['error' => $e->said()];
+            // One that is no longer open goes from the page too.
+            return ($e->apiCode() === 'suggestion_not_found' ? TranscriptPlayerEntry::payload($this->session()->refresh()) : []) + ['error' => $e->said()];
         }
 
         return TranscriptPlayerEntry::payload($this->session()->refresh());

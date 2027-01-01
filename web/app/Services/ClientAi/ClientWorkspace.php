@@ -652,10 +652,11 @@ final class ClientWorkspace
             $from = trim($fix['from']);
             $to = trim($fix['to']);
             // Only a fix whose words really are in that line, and that changes something, is kept.
-            if (! isset($segments[$line]) || $from === '' || $to === '' || $from === $to || ! str_contains((string) ($segments[$line]['text'] ?? ''), $from)) {
+            if (! isset($segments[$line]) || $from === '' || $to === '' || $from === $to || ! str_contains((string) ($segments[$line]['text'] ?? ''), $from)
+                || ! TranscriptEditor::isWholeFix($from, $to)) {
                 continue;
             }
-            $fixes[] = ['line' => $line, 'from' => mb_substr($from, 0, 100), 'to' => mb_substr($to, 0, 100), 'reason' => mb_substr(trim($fix['reason']), 0, 120), 'status' => 'open'];
+            $fixes[] = ['line' => $line, 'from' => $from, 'to' => $to, 'reason' => mb_substr(trim($fix['reason']), 0, 120), 'status' => 'open'];
         }
         // Since v1.5 (Phase 1C) the views add their own ("view_check"): those stay, with their ids; this run's earlier
         // fixes still open are put aside for the new ones.
@@ -671,32 +672,37 @@ final class ClientWorkspace
         });
     }
 
-    /** Accepts (the words are changed in that line, as an edit) or dismisses one suggestion. */
+    /**
+     * Accepts (the words are changed in that line, as an edit) or dismisses one suggestion. One that cannot be made, because
+     * its words are gone from the line or it was cut, is put aside instead: it is no longer open.
+     */
     public function decideFix(Transcript $transcript, int $id, bool $accept, ?string $author = null): Transcript
     {
-        return DB::transaction(function () use ($transcript, $id, $accept, $author): Transcript {
-            $fix = null;
-            $transcript->changeMeta(function (array $meta) use ($id, $accept, &$fix): array {
+        $gone = static fn (): ApiError => new ApiError(404, 'suggestion_not_found', 'That suggestion is no longer open.');
+
+        return DB::transaction(function () use ($transcript, $id, $accept, $author, $gone): ?Transcript {
+            $fixed = [];
+            $transcript->changeMeta(function (array $meta, Transcript $now) use ($id, $accept, $gone, &$fixed): array {
                 $fix = $meta['suggestions'][$id] ?? null;
                 if (! is_array($fix) || ($fix['status'] ?? 'open') !== 'open') {
-                    throw new ApiError(404, 'suggestion_not_found', 'That suggestion is no longer open.');
+                    throw $gone();
                 }
-                $meta['suggestions'][$id]['status'] = $accept ? 'accepted' : 'dismissed';
+                [$line, $from, $to] = [(int) $fix['line'], (string) $fix['from'], (string) $fix['to']];
+                $text = (string) (($now->segments ?? [])[$line]['text'] ?? '');
+                $pos = mb_strpos($text, $from);
+                if ($accept && $pos !== false && TranscriptEditor::isWholeFix($from, $to)) {
+                    $fixed = [$line => mb_substr($text, 0, $pos).$to.mb_substr($text, $pos + mb_strlen($from))];
+                }
+                $meta['suggestions'][$id]['status'] = $accept ? ($fixed === [] ? 'stale' : 'accepted') : 'dismissed';
 
                 return $meta;
             });
             if (! $accept) {
                 return $transcript;
             }
-            $text = (string) (($transcript->segments ?? [])[(int) $fix['line']]['text'] ?? '');
-            $pos = mb_strpos($text, (string) $fix['from']);
-            if ($pos === false) {
-                return $transcript;
-            }
-            $fixed = mb_substr($text, 0, $pos).$fix['to'].mb_substr($text, $pos + mb_strlen((string) $fix['from']));
 
-            return app(TranscriptEditor::class)->edit($transcript, [(int) $fix['line'] => $fixed], $author);
-        });
+            return $fixed === [] ? null : app(TranscriptEditor::class)->edit($transcript, $fixed, $author);
+        }) ?? throw $gone();
     }
 
     // ---- Brief -----------------------------------------------------------------------------------------------------

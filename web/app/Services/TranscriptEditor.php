@@ -37,6 +37,9 @@ final class TranscriptEditor
     /** The same for all lines of a call together when words in them are replaced: about 18 hours of talk, and still saved in one piece. */
     public const MAX_CALL_CHARS = 1_000_000;
 
+    /** A suggested fix has less on each side. Up to 2.4.0 a longer one was cut to this, and would take letters out of its line. */
+    private const MAX_FIX_CHARS = 100;
+
     /** What a person reads when words were not replaced in a line, or in none ([replace]). */
     public const STAYS = 'A line stays as it is when the text would get too long.';
 
@@ -145,6 +148,12 @@ final class TranscriptEditor
         $room -= $more;
 
         return [$matches === 0 ? $text : preg_replace_callback($pattern, static fn (): string => $replace, $text) ?? $text, $matches];
+    }
+
+    /** Whether a suggested fix is whole: one that had to be cut is never offered, and never made. */
+    public static function isWholeFix(string $from, string $to): bool
+    {
+        return max(mb_strlen($from), mb_strlen($to)) < self::MAX_FIX_CHARS;
     }
 
     /**
