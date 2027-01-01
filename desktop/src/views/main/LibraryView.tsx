@@ -16,8 +16,8 @@ import { SharedWithMe, sentLine } from "./SharedWithMe";
 import { MoveRecordingsDialog, moveRecordings, movedText } from "./ProjectDialogs";
 import { playerLength, activeIndex, activeWord, continuesTurn, findMatches, hasUncertainWords, KEY_SECONDS, newTerms, playerKey, skipTarget, snippetParts, speakerLabels, speakerName, uncertainWord } from "../../lib/player";
 import { fixPlaces, heardLine, piecesOf, viewLine, type Place } from "../../lib/lineMarks";
-import { ExportMenu, FindBar, HistoryPanel, LearnOfferBar, PlayerControls, PlayerDock, ReplaceBar, SpeakersPanel, SuggestionPop, VocabularyHint, WaitingLine, Waveform } from "./TranscriptTools";
-import { bringLines, giveUpLine, hasNewerText, lineBack, lineOutdated, lineRefused, lineSaved, momentOf, sendingLine, settleLines, useUnsavedLines, type UnsavedLine } from "../../v2/library/unsavedLines";
+import { ExportMenu, FindBar, HistoryPanel, LearnOfferBar, LineField, PlayerControls, PlayerDock, ReplaceBar, SpeakersPanel, SuggestionPop, VocabularyHint, WaitingLine, Waveform } from "./TranscriptTools";
+import { bringLines, giveUpLine, hasNewerText, lineOutdated, lineRefused, lineSaved, momentOf, sendingLine, settleLines, useUnsavedLines, type UnsavedLine } from "../../v2/library/unsavedLines";
 import { ShareDialog } from "./ShareDialog";
 import { copiedTranscript, DEFAULT_UNSURE, formatDuration, formatWhen, timestamp, whenPart, whenParts, type UnsureMarkers } from "../../lib/format";
 import { bookmarksOf, namesOf, filterByTag, itemState, LIVE_STATUS_MS, libraryTags, needsLiveStatus, recordingName, searchItems, SORT_LABELS, sortItems, type Bookmark, type SortKey } from "../../lib/library";
@@ -478,8 +478,10 @@ export function LibraryView({ notify, focus = null, onFocusHandled, openRequest 
   const [version, setVersion] = useState<"final" | "alternate">("final");
   const alternateId = current?.transcript?.alternate_status === "completed" ? current?.transcript?.alternate_transcript_id ?? null : null;
   /** A line being edited has the keyboard: a better version of the text waits until the person has left it. */
-  const [typing, setTyping] = useState(false);
-  const finalId = useHeld(version === "alternate" && alternateId ? alternateId : current?.transcript?.final_transcript_id ?? null, typing && editing, current?.id ?? null);
+  const [typing, setTyping] = useState<number | null>(null);
+  const typingNow = useRef(typing);
+  typingNow.current = typing;
+  const finalId = useHeld(version === "alternate" && alternateId ? alternateId : current?.transcript?.final_transcript_id ?? null, typing !== null, current?.id ?? null);
   const liveId = current?.transcript?.live_transcript_id ?? null;
   const [retranscribeLanguage, setRetranscribeLanguage] = useState<string>("");
   // "English only" on a recording with Urdu in it is said once (the engine would translate the Urdu).
@@ -1030,8 +1032,8 @@ export function LibraryView({ notify, focus = null, onFocusHandled, openRequest 
     setSelected(id);
   };
 
-  // Words typed in a line that has a newer text by now (another device, a better version) wait under it, also when the
-  // recording was left meanwhile. Nothing of them goes out by itself.
+  // Words typed in a line that were not saved (no connection, or the line has a newer text by now: another device, a better
+  // version) wait under it, also when the recording was left meanwhile. Nothing of them goes out by itself.
   const waitingLines = useUnsavedLines(transcriptId);
   useLayoutEffect(() => {
     if (!transcript || !current || transcript.kind !== "final") return;
@@ -1039,14 +1041,13 @@ export function LibraryView({ notify, focus = null, onFocusHandled, openRequest 
     settleLines(transcript.id, transcript.segments.map((s) => s.text));
   }, [transcript]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  /** `waited`: words that waited under a newer text go over the one that stands there now ("Try again"). */
-  const saveLine = async (index: number, text: string, waited?: UnsavedLine) => {
-    if (!transcript || !current || text.trim() === transcript.segments[index].text) return;
-    const before = transcript.segments[index].text;
+  /** Words typed over `base` go to the server. `waited`: they waited under the line, and go over what stands there now ("Try again"). */
+  const saveLine = async (index: number, text: string, base: string, waited?: UnsavedLine) => {
+    if (!transcript || !current) return;
+    const before = waited ? transcript.segments[index].text : base;
     const id = transcript.id;
     const session = current;
-    const words = { text, base: waited?.base ?? before, recording: session.id, moment: waited?.moment ?? momentOf(transcript.segments[index]) };
-    const line = sendingLine(id, index, words, waited);
+    const line = sendingLine(id, index, { text, base, recording: session.id, moment: waited?.moment ?? momentOf(transcript.segments[index]) }, waited);
     try {
       const { learn: offers, ...edited } = await api.editTranscript(id, index, text, before);
       lineSaved(id, index, line, edited);
@@ -1062,12 +1063,13 @@ export function LibraryView({ notify, focus = null, onFocusHandled, openRequest 
       if (now?.segments.length) {
         // Another sign-in meanwhile: its window has none of these words, and hears nothing of them.
         if (!lineOutdated(id, index, line, now)) return;
-        if (shownTranscript.current === id) setTranscript(now);
+        // Another version waits while a line has the keyboard (`finalId`); the same one leaves what is typed there alone.
+        if (shownTranscript.current === id && !(now.id !== id && typingNow.current !== null)) setTranscript(now);
         else notify(`Your changes to ${recordingName(session.title)} weren't saved: What you typed stays in its line until you close this window.`, true, { kind: "recording", id: session.id });
         if (now.id !== id) api.refreshLibrary().then(setItems).catch(() => undefined);
         return;
       }
-      if (waited ? lineRefused(id, index, line, errorMessage(e)) : lineBack(id, index, line)) notify(errorMessage(e), true);
+      if (lineRefused(id, index, line, errorMessage(e))) notify(errorMessage(e), true);
     }
   };
 
@@ -1778,17 +1780,16 @@ export function LibraryView({ notify, focus = null, onFocusHandled, openRequest 
                             <SuggestionPop key={`fix-${i}`} suggestion={pendingFix} busy={suggestBusy} onDecide={(accept) => void decideSuggestion(pendingFix, accept)} onClose={() => setOpenSuggestion(null)} />
                           ) : null;
                           const waits = (waitingLines[i] ?? []).filter((l) => !l.saving || l.why !== null).map((l, k) => (
-                            <WaitingLine key={`waits-${i}-${k}`} line={l} newer={hasNewerText(l, s.text)} onSend={() => void saveLine(i, l.text, l)} onDrop={() => giveUpLine(transcript.id, i, l)} />
+                            <WaitingLine key={`waits-${i}-${k}`} line={l} newer={hasNewerText(l, s.text)} onSend={() => void saveLine(i, l.text, l.base, l)} onDrop={() => giveUpLine(transcript.id, i, l)} />
                           ));
                           if (editing) {
                             const line = (
-                              <div key={`${i}-${s.text}`} className={`${className} editing`} data-seg={i}>
+                              <div key={`${transcript.id}-${i}`} className={`${className} editing`} data-seg={i}>
                                 <SpeakerAvatar name={name} />
                                 <span className="seg-time">{timestamp(s.start_ms)}</span>
                                 <span className={`seg-spk spk-${s.channel === 2 ? 2 : 1}`} dir="auto">{name}</span>
-                                <textarea className="input seg-edit" dir="auto" rows={2} defaultValue={s.text} aria-label={`Line at ${timestamp(s.start_ms)}`}
-                                  onFocus={() => setTyping(true)} onBlur={(e) => { setTyping(false); void saveLine(i, e.target.value); }}
-                                  onKeyDown={(e) => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) (e.target as HTMLTextAreaElement).blur(); }} />
+                                <LineField text={s.text} sending={waitingLines[i]?.find((l) => l.saving && l.why === null)?.text} label={`Line at ${timestamp(s.start_ms)}`}
+                                  onTyping={(on) => setTyping((l) => (on ? i : l === i ? null : l))} onSave={(words, base) => void saveLine(i, words, base)} />
                               </div>
                             );
                             return waits.length ? [line, waits] : line;

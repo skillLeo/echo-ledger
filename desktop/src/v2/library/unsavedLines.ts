@@ -57,16 +57,15 @@ const later = new WeakMap<UnsavedLine, { transcript: string; index: number }>();
 export function bringLines(recording: string, now: Version): void {
   if (!now.segments.length) return;
   for (const [transcript, lines] of Object.entries(kept)) {
-    for (const [index, all] of transcript === now.id ? [] : Object.entries(lines)) {
+    for (const [index, all] of Object.entries(lines)) {
       for (const line of all) {
         if (line.recording !== recording) continue;
-        const there = lineAt(now, line.moment);
-        if (line.saving) {
-          later.set(line, { transcript: now.id, index: there });
-          continue;
+        const there = transcript === now.id ? Number(index) : lineAt(now, line.moment);
+        if (line.saving) later.set(line, { transcript: now.id, index: there });
+        else if (transcript !== now.id) {
+          put(transcript, Number(index), line, null);
+          put(now.id, there, undefined, line);
         }
-        put(transcript, Number(index), line, null);
-        put(now.id, there, undefined, line);
       }
     }
   }
@@ -88,15 +87,9 @@ export function keepLine(transcript: string, index: number, words: TypedLine, wa
 export function lineRefused(transcript: string, index: number, line: UnsavedLine, why: string): boolean {
   if (!isKept(transcript, index, line)) return false;
   const there = later.get(line);
-  put(transcript, index, line, there ? null : { ...line, saving: false, why });
-  if (there) put(there.transcript, there.index, undefined, { ...line, saving: false, why });
-  return true;
-}
-
-/** That try didn't save it, and its words still stand in the field they were typed in (the older page). False as above. */
-export function lineBack(transcript: string, index: number, line: UnsavedLine): boolean {
-  if (!isKept(transcript, index, line)) return false;
-  put(transcript, index, line, null);
+  const moved = !!there && there.transcript !== transcript;
+  put(transcript, index, line, moved ? null : { ...line, saving: false, why });
+  if (moved) put(there.transcript, there.index, undefined, { ...line, saving: false, why });
   return true;
 }
 

@@ -1458,6 +1458,61 @@ describe("transcript tools in the library (B6-B12)", () => {
       expect(field(1)).toHaveValue("Another text.");
     });
 
+    it.each(["line_changed", "transcript_replaced", "saved"])("the answer to one line comes (%s) while the next one is typed in: that one keeps its words and the keyboard", async (answer) => {
+      await renderLibrary();
+      const t = TRANSCRIPTS["tr-a"];
+      await selectItem("Zoom with Acme", t.segments[0].text);
+      fireEvent.click(within(detail()).getByRole("button", { name: "Edit text" }));
+      let done: () => void = () => undefined;
+      // Meanwhile the next line has another text on the server too.
+      const now = answer === "transcript_replaced" ? betterVersion() : withLine(withLine(t, 0, answer === "saved" ? "Hello, this is Farah." : "Hello, this is Tom."), 1, "Another text.");
+      respondWith("transcript_edit", () => new Promise((yes, no) => { done = () => (answer === "saved" ? yes(now) : no({ code: answer, message: "x", transcript: now })); }));
+      await type(0, "Hello, this is Farah.");
+      const next = field(1);
+      act(() => next.focus());
+      fireEvent.change(next, { target: { value: "Hi Sam, thanks" } });
+      done();
+      await flushAsync();
+      expect(field(1)).toBe(next);
+      expect([next.value, document.activeElement === next]).toEqual(["Hi Sam, thanks", true]);
+      fireEvent.change(next, { target: { value: "Hi Sam, thanks a lot." } });
+      // It is sent with the words it was typed over, so the other text there is found.
+      serve(() => now);
+      act(() => next.blur());
+      await flushAsync();
+      await flushAsync();
+      expect(callsOf("transcript_edit").at(-1)).toEqual({ id: "tr-a", index: 1, text: "Hi Sam, thanks a lot.", was: t.segments[1].text });
+      const boxes = [...detail().querySelectorAll(".seg-waiting-words")].map((b) => b.textContent);
+      expect(boxes).toEqual(answer === "saved" ? ["Hi Sam, thanks a lot."] : ["Hello, this is Farah.", "Hi Sam, thanks a lot."]);
+    });
+
+    it("no connection: the words wait under their line, also when the recording is left, and on their way the old ones never show", async () => {
+      const NOT_SAVED = "What you typed wasn't saved:";
+      const offline = "You're offline. Check your internet connection and try again.";
+      const { notify } = await renderLibrary();
+      const t = TRANSCRIPTS["tr-a"];
+      await selectItem("Zoom with Acme", t.segments[0].text);
+      fireEvent.click(within(detail()).getByRole("button", { name: "Edit text" }));
+      let refuse: () => void = () => undefined;
+      respondWith("transcript_edit", () => new Promise((_, no) => { refuse = () => no(offline); }));
+      await type(0, "Hello, this is Farah.");
+      expect(field(0)).toHaveValue("Hello, this is Farah.");
+      refuse();
+      await flushAsync();
+      expect(notify).toHaveBeenCalledWith(offline, true);
+      expect(field(0)).toHaveValue(t.segments[0].text);
+      expect(box(NOT_SAVED)).toHaveTextContent("Hello, this is Farah.");
+      expect(box(NOT_SAVED)).toHaveTextContent(offline);
+      await selectItem("Voice note from Sam", "Remember to call back.");
+      await selectItem("Zoom with Acme", t.segments[0].text);
+      expect(box(NOT_SAVED)).toHaveTextContent("Hello, this is Farah.");
+      serve(() => t);
+      fireEvent.click(within(box(NOT_SAVED)!).getByRole("button", { name: "Try again" }));
+      await flushAsync();
+      expect(row(0)).toHaveTextContent("Hello, this is Farah.");
+      expect(box(NOT_SAVED)).toBeNull();
+    });
+
     it("another sign-in before the answer comes: nothing of the words is kept, said or read again", async () => {
       const { notify } = await renderLibrary();
       const t = TRANSCRIPTS["tr-a"];
@@ -1473,7 +1528,7 @@ describe("transcript tools in the library (B6-B12)", () => {
         refuse(answer);
         await flushAsync();
         expect([box(), notify.mock.calls.length, callsOf("library_refresh").length]).toEqual([null, 0, read]);
-        expect(row(0).querySelector("textarea")?.defaultValue).toBe(t.segments[0].text);
+        expect(field(0)).toHaveValue(t.segments[0].text);
       }
     });
 

@@ -633,10 +633,11 @@ export function RecordingPage({ item, startAt = null, onBack, onMessage, menu, o
   };
   /** The words a line has in the transcript itself (never a Show as view's): what an edit starts from. */
   const rawText = (i: number) => (transcript.state === "ready" ? transcript.value?.segments[i]?.text ?? segments[i].text : segments[i].text);
-  /** The words typed in a line that the server doesn't have: `now` its own, `older` those with a newer text over them. */
+  /** The words typed in a line that the server doesn't have: `now` its own, `older` those with a newer text over them (or more of them). */
   const typedIn = (i: number): { now?: UnsavedLine; older: readonly UnsavedLine[] } => {
     const all = (canEdit && unsaved[i]) || [];
-    return { now: all.find((l) => !hasNewerText(l, rawText(i))), older: all.filter((l) => hasNewerText(l, rawText(i))) };
+    const now = all.find((l) => !hasNewerText(l, rawText(i)));
+    return { now, older: all.filter((l) => l !== now) };
   };
   const lineText = (i: number, on = -1): ReactNode | undefined => {
     const typed = typedIn(i).now;

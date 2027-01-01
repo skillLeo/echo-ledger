@@ -752,6 +752,32 @@ describe("transcript tools", () => {
         expect(within(second()).getByRole("group", { name: /newer text now/ })).toHaveTextContent(mine);
       });
 
+      it("two lines' words that are one line there both show; and words on their way when the version before is back wait in it", async () => {
+        first("Yes.");
+        there = { ...there, segments: there.segments.map((s, i) => (i === 1 ? { ...s, text: "Yes." } : s)) };
+        await again();
+        await type("Yes, 5,000.");
+        fireEvent.click(screen.getByRole("button", { name: /^Edit line 2:/ }));
+        const box = screen.getAllByRole("textbox", { name: "Edit line" }).at(-1)!;
+        fireEvent.change(box, { target: { value: "Yes, Friday." } });
+        act(() => box.blur());
+        await act(flushAsync);
+        await showBetter(makeTranscript({ id: "tr-2", segments: [{ ...was, end_ms: there.segments[3].end_ms, text: "Yes." }] }));
+        expect(screen.getByRole("textbox", { name: "Edit line" })).toHaveValue("Yes, 5,000.");
+        expect(document.querySelector(".el-line-waiting")).toHaveTextContent("Yes, Friday.");
+        // On its way, and the first version comes back before the answer.
+        let refuse: (why: string) => void = () => undefined;
+        respondWith("transcript_edit", () => new Promise((_, no) => { refuse = no; }));
+        await press("Discard", document.querySelector<HTMLElement>(".el-line-waiting")!);
+        await press("Try again");
+        await showBetter(there);
+        await showBetter(makeTranscript({ id: "tr-3", segments: there.segments.slice(1) }));
+        await showBetter(makeTranscript({ id: "tr-2", segments: [{ ...was, end_ms: there.segments[3].end_ms, text: "Yes." }] }));
+        refuse(NO_NET);
+        await act(flushAsync);
+        expect(screen.getByRole("textbox", { name: "Edit line" })).toHaveValue("Yes, 5,000.");
+      });
+
       it("another version that is only looked at takes nothing along, also when it has the very words; another recording neither", async () => {
         await type(mine);
         await showBetter({ ...better(mine), kind: "alternate" });
