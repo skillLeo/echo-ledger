@@ -362,8 +362,9 @@ struct Active {
     /// The model that is asked now ended without a word, and whether any model asked for this answer did.
     empty: bool,
     had_empty: bool,
-    /// The model that is asked now was seen thinking.
+    /// The model that is asked now was seen thinking, and whether any model asked for this answer was.
     thinks: bool,
+    had_thought: bool,
 }
 
 impl Active {
@@ -1978,6 +1979,7 @@ impl Engine {
             empty: false,
             had_empty: false,
             thinks: false,
+            had_thought: false,
         };
         self.active.insert(id, active);
     }
@@ -2203,7 +2205,7 @@ impl Engine {
                     // Told once for an attempt (it keeps the wait alive there): never shown, but it is billed.
                     Item::Event(StreamEvent::Thinking) => {
                         if let Some(active) = self.active.get_mut(&id) {
-                            active.thinks = true;
+                            (active.thinks, active.had_thought) = (true, true);
                         }
                     }
                     Item::Event(StreamEvent::Refusal(category)) => {
@@ -2486,8 +2488,9 @@ impl Engine {
         // A timeout on a very large context may be the context's doing (a client can send a big one): not ours then.
         let small = active.context.tokens() <= self.config().budget.outage_timeout_max_tokens;
         let ours = match error {
-            // A client can bring about an answer without a word, by what it asks.
-            _ if active.had_empty => false,
+            // A model that thought was there. And a client can bring about thinking and an answer without a word, by what it
+            // asks.
+            _ if active.had_empty || active.had_thought => false,
             // Resting: our account gets no answers, and no other company answered either.
             ProviderError::Unavailable | ProviderError::Protocol | ProviderError::Resting(_) => true,
             ProviderError::Timeout => small,

@@ -487,13 +487,15 @@ async fn what_is_free_is_counted_for_the_session_in_answers_and_in_cents_and_a_n
 }
 
 #[tokio::test(start_paused = true)]
-async fn answers_without_a_word_are_no_outage_even_beside_a_model_that_is_down() {
+async fn answers_without_a_word_and_models_that_think_are_no_outage_even_beside_a_model_that_is_down() {
     let down = || MockBehavior::Fail(ProviderError::Unavailable);
-    for (session, second) in [("s-outage-none", no_word as fn() -> MockBehavior), ("s-outage-down", down)] {
+    // It thinks past every wait: seen thinking, and no word when the time is up.
+    let thinks_on = || MockBehavior::OnlyThinks(Duration::from_secs(60), 1120);
+    for (session, first, second) in [("s-outage-none", no_word as fn() -> MockBehavior, no_word as fn() -> MockBehavior), ("s-outage-down", no_word, down), ("s-outage-thinks", thinks_on, down)] {
         let h = harness(quiet());
         let mut s = mocked(&h, session).await;
         for turn in 0..3 {
-            h.mock(ProviderKind::Anthropic).push(no_word());
+            h.mock(ProviderKind::Anthropic).push(first());
             h.mock(ProviderKind::Groq).push(second());
             s.send(final_turn(&format!("o-{turn}"), "other", &format!("Question number {turn}, what do you think?"))).await;
             s.until("error").await;
