@@ -356,7 +356,10 @@ impl Engine {
         let worst_of = |models: &[String]| -> u64 {
             models
                 .iter()
-                .map(|m| config.model(m).map_or(u64::MAX / 16, |spec| bound_micros(spec, input_upper, context.upper_cacheable_tokens(), false, max_output_tokens)))
+                .map(|m| {
+                    let longest = |spec| max_output_tokens.saturating_add(config.room(spec));
+                    config.model(m).map_or(u64::MAX / 16, |spec| bound_micros(spec, input_upper, context.upper_cacheable_tokens(), false, longest(spec)))
+                })
                 .fold(0u64, u64::saturating_add)
         };
         let free = self.remaining();

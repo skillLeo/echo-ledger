@@ -289,7 +289,7 @@ async fn measure(config: &RelayConfig, providers: &Providers, result: &mut Model
     let request = |question: &str, purpose: Purpose| CompletionRequest {
         model: result.model.clone(),
         context: Arc::new(builder.build(&call, &transcript, Task::Answer { turn_id: None, text: question, partial: false }, TranscriptScope::Full)),
-        max_output_tokens: config.answers.natural,
+        max_output_tokens: config.answers.natural + config.room(spec),
         options: spec.options.clone(),
         purpose,
         question: question.to_owned(),

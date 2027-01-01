@@ -1641,6 +1641,7 @@ pub async fn run(
     let input_estimate = context.tokens().saturating_add(image_tokens);
     for (attempt, model) in models.iter().enumerate() {
         let Some(spec) = config.model(model) else { continue };
+        let max_output_tokens = max_output_tokens.saturating_add(config.room(spec));
         let request = CompletionRequest {
             model: model.clone(),
             context: context.clone(),

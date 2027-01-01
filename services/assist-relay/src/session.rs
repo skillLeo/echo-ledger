@@ -90,6 +90,9 @@ const PRACTICE_ATTEMPTS: u32 = 3;
 
 /// A provider keeps a written prefix about this long after its last use.
 const CACHE_TTL: Duration = Duration::from_secs(300);
+/// A live answer's model that is seen thinking (it may, though thinking is off) gets this many times its wait for the first
+/// word, when the second model has none either: measured, it speaks after 2.8 to 3.6 s.
+const THINKING_PATIENCE: u32 = 2;
 /// After the first token, a stream that sends nothing for this long has failed.
 const STALL_TIMEOUT: Duration = Duration::from_secs(10);
 /// Suggestions kept for regenerate, shorter, formal and translate.
@@ -1690,11 +1693,12 @@ impl Engine {
                 thinking_tokens: 0,
             };
         };
+        let room = config.room(spec);
         let on = |r: &crate::config::Route| Lane {
             route,
             options: r.options_with(spec),
             // Go deeper: its visible cap within the route's, and room for its thinking on top (held by the budget too).
-            max_output_tokens: if route == RouteKind::Deeper { cap.min(r.max_output_tokens).saturating_add(r.thinking_tokens) } else { cap },
+            max_output_tokens: if route == RouteKind::Deeper { cap.min(r.max_output_tokens).saturating_add(r.thinking_tokens) } else { cap.saturating_add(room) },
             first_token_timeout: r.first_token_timeout(spec),
             stream: r.stream,
             thinking_tokens: if route == RouteKind::Deeper { r.thinking_tokens } else { 0 },
@@ -1704,7 +1708,7 @@ impl Engine {
             RouteKind::Deeper if model == routes.deeper_best.model => on(&routes.deeper_best),
             RouteKind::Deeper if model == routes.deeper_standard.model => on(&routes.deeper_standard),
             // Go deeper on the fast model (no heavier one in the plan): its options, Go deeper's room.
-            RouteKind::Deeper => Lane { max_output_tokens: cap.min(routes.deeper_standard.max_output_tokens), ..on(&routes.answer) },
+            RouteKind::Deeper => Lane { max_output_tokens: cap.min(routes.deeper_standard.max_output_tokens).saturating_add(room), ..on(&routes.answer) },
             RouteKind::Upgrade => Lane {
                 route,
                 options: spec.options.clone(),
@@ -1997,13 +2001,14 @@ impl Engine {
             // Items read before the first word (the input counts), held until it is known who speaks first.
             let mut early: Vec<Item> = Vec::new();
             let mut waiting_for_text = true;
+            let mut patience = first_token_timeout;
             if let Some((hedge_provider, hedge_request, hedge_model)) = hedge {
                 let first = async {
                     loop {
                         match stream.next().await {
                             // Counts and refusal marks before the first word are held, not taken for it.
                             Some(Ok(event @ (StreamEvent::Usage(_) | StreamEvent::Refusal(_) | StreamEvent::Handoff(_)))) => early.push(Item::Event(event)),
-                            Some(Ok(StreamEvent::Thinking)) => {}
+                            Some(Ok(StreamEvent::Thinking)) => patience = first_token_timeout * THINKING_PATIENCE,
                             other => return other,
                         }
                     }
@@ -2017,7 +2022,7 @@ impl Engine {
                         let started_at = Instant::now();
                         let _ = feed.send(Feed::Stream { id: id.clone(), attempt, at: started_at, item: Item::HedgeStarted { model: hedge_model.clone() } }).await;
                         let mut second = worded(&config, &hedge_model, hedge_provider.stream(hedge_request));
-                        let left = first_token_timeout.saturating_sub(started.elapsed());
+                        let left = patience.saturating_sub(started.elapsed());
                         let race = async {
                             let mut primary_items = Vec::new();
                             let mut second_items = Vec::new();
@@ -2122,7 +2127,7 @@ impl Engine {
                 }
             }
             loop {
-                let wait = if waiting_for_text { first_token_timeout.saturating_sub(started.elapsed()).max(Duration::from_millis(1)) } else { STALL_TIMEOUT };
+                let wait = if waiting_for_text { patience.saturating_sub(started.elapsed()).max(Duration::from_millis(1)) } else { STALL_TIMEOUT };
                 let next = tokio::time::timeout(wait, stream.next()).await;
                 let at = Instant::now();
                 let item = match next {
@@ -2724,8 +2729,9 @@ impl Engine {
         }
     }
 
-    /// The most tokens an answer may write: its kind's cap (`[answers]`), with room for the language-help line on an
-    /// answer or help now (the rewrites have no such line; Explain in Urdu is its own cap).
+    /// The tokens an answer's words are given: its kind's cap (`[answers]`), with room for the language-help line on an
+    /// answer or help now (the rewrites have no such line; Explain in Urdu is its own cap). Its request may write `room`
+    /// more (`lane`).
     fn answer_tokens(&self, origin: &Origin) -> u32 {
         let answers = self.config().answers;
         let base = match origin {
@@ -3000,7 +3006,10 @@ impl Engine {
         // One answer on the fast lane (its model and its fallback can both bill), and the mode's Go deeper.
         let answer = std::iter::once(routes.answer.model.as_str())
             .chain(routes.answer.fallback.as_deref())
-            .map(|m| bound(m, false, self.answer_tokens(&Origin::HelpNow { turn_id: None, question: String::new() })))
+            .map(|m| {
+                let words = self.answer_tokens(&Origin::HelpNow { turn_id: None, question: String::new() });
+                bound(m, false, words.saturating_add(config.model(m).map_or(0, |spec| config.room(spec))))
+            })
             .fold(0u64, u64::saturating_add);
         // On a route with the server-side fallback, the dearest known model's bound (the fallback may be dearer).
         let server_fallback = match mode_tier(mode) {
@@ -3354,7 +3363,7 @@ impl Engine {
         let worst = models
             .iter()
             .filter_map(|model| config.model(model))
-            .map(|spec| worst_micros(spec, &context, false, max_output_tokens))
+            .map(|spec| worst_micros(spec, &context, false, max_output_tokens.saturating_add(config.room(spec))))
             .fold(0u64, u64::saturating_add);
         // Room for the suggestions too: the budget's reserve in the mode that runs (one suggestion in Fast).
         let keep = match self.effective.mode() {

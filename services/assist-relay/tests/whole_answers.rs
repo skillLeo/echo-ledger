@@ -395,3 +395,60 @@ async fn minutes_in_which_no_model_has_a_word_are_not_charged() {
     });
     assert!(seconds.is_some_and(|seconds| (50..54).contains(&seconds)), "{seconds:?}");
 }
+
+#[tokio::test]
+async fn a_model_that_is_seen_thinking_gets_its_time_when_the_second_one_has_no_answer() {
+    let server = MockHttp::start().await;
+    // Thinking from the first moment, words after 3 s: later than the 2.5 s that a silent model gets.
+    server.push(ANTHROPIC, Reply::sse("anthropic_thinking_then_words.sse"));
+    for _ in 0..3 {
+        server.push(GROQ, Reply::Status { code: 429, retry_after: None });
+    }
+    let (h, mut s) = live_session(&server, "s-thinks-first").await;
+    s.send(final_turn("o-1", "other", QUESTION)).await;
+    let mut seen = s.drain(Duration::from_millis(3600)).await;
+    assert_eq!(ends(&seen), ["suggestion_end"], "{seen:?}");
+    let end = seen.pop().unwrap();
+    assert_eq!((end["text"].as_str(), end["model"].as_str()), (Some("One month, and I can start in March."), Some("claude-haiku-5-5")));
+    let bill = bills(&h, end["suggestion_id"].as_str().unwrap());
+    assert_eq!((bill.len(), bill[0].tokens.output), (1, 359), "its thinking is part of the answer that he got: {bill:?}");
+}
+
+/// What a fast answer may cost at its longest is held back from the budget, its room to think too.
+#[tokio::test(start_paused = true)]
+async fn the_room_to_think_is_in_the_request_of_a_model_that_may_think_and_in_the_budget() {
+    // Output at 100 US dollars a million, input free. An answer of 120 tokens costs 1.2 cents a model at most, one of 1120
+    // tokens 11.2 cents, and both models can bill: 22.4 cents.
+    let started = |cents_left: u64, room: u32| async move {
+        let mut config = quiet();
+        for spec in config.models.values_mut() {
+            (spec.price.input, spec.price.cache_read, spec.price.cache_write, spec.price.output) = (0.0, 0.0, 0.0, 100.0);
+            spec.long_context = None;
+        }
+        config.answers.room = room;
+        let h = harness(config);
+        let mut token = claims("s-room");
+        token.modes = vec![Mode::Fast];
+        token.budget.cents_left = cents_left;
+        let mut s = h.connect(token);
+        s.drain(Duration::from_millis(200)).await;
+        s.send(final_turn("o-1", "other", QUESTION)).await;
+        s.drain(Duration::from_secs(3)).await;
+        h.mock(ProviderKind::Anthropic).outputs()
+    };
+    assert_eq!(started(3, 0).await, [120]);
+    assert_eq!(started(22, 1000).await, [0u32; 0], "the room does not fit into 22 cents, so nothing is asked");
+    assert_eq!(started(23, 1000).await, [1120]);
+
+    // Practice and the relay's own calls think with the same model. Sonnet without thinking needs no room.
+    let config = RelayConfig::built_in();
+    let room = |model: &str| config.room(config.model(model).unwrap());
+    assert_eq!(["claude-haiku-5-5", "openai/gpt-oss-120b", "claude-opus-5-5", "claude-sonnet-5-5"].map(room), [1000, 1000, 1000, 0]);
+    let h = harness(quiet());
+    let mut s = h.connect(practising("s-room-practice"));
+    assert_eq!(s.next().await["type"], "ready");
+    s.send(json!({"type": "context_update", "settings": {"assist": "paused"}})).await;
+    s.send(json!({"type": "practice_next"})).await;
+    s.until("practice_question").await;
+    assert_eq!(h.mock(ProviderKind::Anthropic).outputs().last(), Some(&1120));
+}

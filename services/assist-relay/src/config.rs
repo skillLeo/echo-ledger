@@ -135,8 +135,8 @@ impl Default for ThinkingConfig {
     }
 }
 
-/// The most tokens a live answer may write (its `max_tokens`), by what was asked. Short caps keep the first words
-/// fast and the cost low; the room for the language-help line and for a Roman Urdu answer keeps those from being cut.
+/// The tokens the words of a live answer are given, by what was asked, and the `room` on top of them. Together they are its
+/// `max_tokens`. The instructions keep an answer short, not this limit: what reaches it breaks off in the middle.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct AnswersConfig {
@@ -156,15 +156,23 @@ pub struct AnswersConfig {
     /// Added when the answer is in Urdu or Arabic script (about a token a letter).
     #[serde(default = "default_urdu_script")]
     pub urdu_script: u32,
+    /// On top of every cap, and of the relay's own calls', for a model that may think before its first word
+    /// ([`RelayConfig::room`]).
+    #[serde(default = "default_room")]
+    pub room: u32,
 }
 
 fn default_urdu_script() -> u32 {
     150
 }
 
+fn default_room() -> u32 {
+    1000
+}
+
 impl Default for AnswersConfig {
     fn default() -> Self {
-        AnswersConfig { natural: 120, shorter: 120, detailed: 350, deeper: 900, translate: 200, language_line: 80, roman_urdu: 60, urdu_script: 150 }
+        AnswersConfig { natural: 120, shorter: 120, detailed: 350, deeper: 900, translate: 200, language_line: 80, roman_urdu: 60, urdu_script: default_urdu_script(), room: default_room() }
     }
 }
 
@@ -779,6 +787,14 @@ impl RelayConfig {
 
     pub fn model(&self, id: &str) -> Option<&ModelSpec> {
         self.models.get(id)
+    }
+
+    /// The output tokens that a request to `spec` gets on top of its cap. Thinking counts toward a model's output limit, and
+    /// Haiku 5.5 thinks for some questions although its thinking is off, gpt-oss for all of them. Only with `between_tools`
+    /// (Sonnet 5.5) a request without tools is answered without thinking, so nothing is held back from the budget for it.
+    pub fn room(&self, spec: &ModelSpec) -> u32 {
+        let never_thinks = spec.options.get("thinking").and_then(toml::Value::as_str) == Some("between_tools");
+        if never_thinks { 0 } else { self.answers.room }
     }
 
     /// The kind a suggestion's usage is billed as: its own, or `regenerate` for a rewrite of 1.9.0-s (`detailed`,

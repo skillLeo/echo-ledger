@@ -240,7 +240,7 @@ min_samples = 5
 window = 50
 
 [answers]
-# The most tokens a live answer may write (max_tokens), by what was asked: an answer (also help now, New answer,
+# The tokens the words of a live answer are given, by what was asked: an answer (also help now, New answer,
 # Professional tone, Simple English, Humanize), Shorter, More detail, Go deeper, and Explain in Urdu. The language-help
 # line, a Roman Urdu answer and an answer in Urdu or Arabic script (about a token a letter) get room of their own on
 # top, rewrites included, so they are never cut off.
@@ -252,6 +252,12 @@ translate = 200
 language_line = 80
 roman_urdu = 60
 urdu_script = 150
+# On top of each of them (and of [practice], [background] and [screen_help]) in max_tokens, which counts thinking and words
+# together: Haiku 5.5 thinks for some questions although thinking is off, and gpt-oss always reasons. Measured on 1 January
+# 2027 with no limit in the way: 350 to 550 tokens of thinking, and words of at most 150 tokens in English and 240 in Urdu.
+# The instructions keep an answer short, and only tokens that are written cost money. Sonnet 5.5 (between_tools) gets none;
+# Go deeper on Sonnet and Opus has its own (thinking_tokens).
+room = 1000
 
 [screen_help]
 # Screen help (PROTOCOL.md, "screen_help"): one picture of one window and a question. Plain looks run on `models` on

@@ -185,6 +185,8 @@ fn pricey_output() -> RelayConfig {
     config.routes.deeper_best.max_output_tokens = 0;
     config.routes.deeper_standard.thinking_tokens = 0;
     config.routes.deeper_best.thinking_tokens = 0;
+    // The cents below are worked out for answers without the room to think (tests/whole_answers.rs has it in the budget).
+    config.answers.room = 0;
     config
 }
 

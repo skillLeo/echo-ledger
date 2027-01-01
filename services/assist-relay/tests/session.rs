@@ -385,6 +385,7 @@ fn ladder_config() -> RelayConfig {
     // Every answer runs on the fast lane: priced so that a few of them spend the budget.
     config.models.get_mut("claude-haiku-5-5").unwrap().price.output = 100.0;
     config.answers.natural = 40;
+    config.answers.room = 0;
     // The same hard question again and again spends the budget down: each time is a new question here.
     config.speculative.repeat_window_ms = 0;
     config

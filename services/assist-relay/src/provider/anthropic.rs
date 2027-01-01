@@ -32,6 +32,9 @@
 //!   fallback model continues from the partial text. `usage.iterations` in the last `message_delta` lists every
 //!   attempt (each billed); only a decline with no fallback left ends in `stop_reason: "refusal"`. Haiku 5.5 has no
 //!   server-side fallback.
+//! - [Thinking configuration, output limit] `max_tokens` covers thinking and text together. [Turn off thinking] promises
+//!   no thinking with `disabled`, but on 1 January 2027 Haiku 5.5 thought all the same for some questions (measured,
+//!   `usage.output_tokens_details.thinking_tokens`): every limit leaves room for it (relay.toml `[answers] room`).
 //! - [Handling stop reasons] `stop_reason: "max_tokens"` (or `model_context_window_exceeded`): the output may break off in
 //!   the middle, or hold no text at all.
 //! - [Handling stop reasons] `stop_reason: "refusal"` (Sonnet 5.5 and Opus 5.5 run safety classifiers) arrives in

@@ -419,7 +419,7 @@ pub async fn run(
         let request = CompletionRequest {
             model: model.clone(),
             context: context.clone(),
-            max_output_tokens,
+            max_output_tokens: max_output_tokens.saturating_add(config.room(spec)),
             options: spec.options.clone(),
             purpose,
             question: question.clone(),
