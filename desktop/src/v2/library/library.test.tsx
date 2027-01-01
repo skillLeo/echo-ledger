@@ -64,9 +64,9 @@ describe("the Library's rules", () => {
   it("a row: who, the first words or the state in the glossary's words, when, and how long (UX-06)", () => {
     expect(rowModel(ITEMS[0], NOW)).toMatchObject({ title: "Bilal Usmani · Qureshi Textiles", meta: "Payment terms for the March shipment", state: null, when: "11:42 AM", duration: "18m 24s", app: "whatsapp", kind: "call" });
     expect(rowModel(ITEMS[0], NOW).screens).toBe(3);
-    // docs/PLAN_V2_1_POLISH.md section 1: Audio only, Transcribing…, Failed · Retry (the only red), Waiting to upload.
+    // docs/PLAN_V2_1_POLISH.md section 1: Audio only, Transcribing…, Transcription failed (the only red), Waiting to upload.
     expect(rowModel(ITEMS[1], NOW)).toMatchObject({ title: "Voice note", meta: "Audio only", state: { key: "audio_only", tone: "quiet" }, screens: 0, kind: "voice_note" });
-    expect(rowModel(ITEMS[2], NOW)).toMatchObject({ meta: "Failed · Try again", state: { key: "failed", tone: "danger" } });
+    expect(rowModel(ITEMS[2], NOW)).toMatchObject({ meta: "Transcription failed", state: { key: "failed", tone: "danger" } });
     const transcribing = makeItem("t", { status: "processing", transcript: { final_status: "processing", final_transcript_id: null, live_available: false, preview: null } });
     expect(rowModel(transcribing, NOW)).toMatchObject({ meta: "Transcribing…", state: { key: "transcribing" }, kind: "meeting" });
     expect(rowModel(makeItem("u", { status: "uploading", transcript: { final_status: null, final_transcript_id: null, live_available: false, preview: null } }), NOW)).toMatchObject({ meta: "Waiting to upload", state: { key: "waiting_to_upload", tone: "quiet" } });
@@ -515,7 +515,7 @@ describe("LibraryV2", () => {
       respond("session_detail", { playback_url: null });
       await show();
       expect(screen.getByRole("list", { name: "Recordings" })).toHaveTextContent("No audio");
-      // Grey like the other states: only Failed · Retry is red on a row (PLAN_V2_1_POLISH section 1).
+      // Grey like the other states: only a failure is red on a row (PLAN_V2_1_POLISH section 1).
       const state = screen.getByRole("list", { name: "Recordings" }).querySelector(".el-rec-state[data-state=no_audio]");
       expect(state).toHaveClass("el-rec-state--quiet");
       expect(state).not.toHaveClass("el-rec-state--danger");

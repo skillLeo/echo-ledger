@@ -89,6 +89,10 @@ class EchoLedgerApp : Application() {
                         Notifications.followSwitches(this@EchoLedgerApp, read)
                     }
                 }
+                // A sign-out that was cut off when the app closed in the middle of it.
+                runCatching { com.echoledger.mobile.account.LastPerson.finish(this@EchoLedgerApp) }
+                // A sign-in that is over here and that its server could not be told of yet.
+                runCatching { com.echoledger.mobile.net.SignOutWorker.ifNeeded(this@EchoLedgerApp) }
             }
         }
         val main = android.os.Handler(android.os.Looper.getMainLooper())
@@ -212,6 +216,9 @@ class AppGraph(val context: Context) {
     }
     val library: LibraryRepository by lazy { LibraryRepository(context, secretCipher) { api() } }
 
+    /** The words typed in transcripts' lines that are not saved yet: kept while the app runs. */
+    val unsavedLines = com.echoledger.mobile.core.UnsavedLines()
+
     /**
      * Moves on at each sign-out and each sign-in: what a network call brings back (projects, lists) is kept only when
      * the account is still the one it was asked for.
@@ -241,13 +248,15 @@ class AppGraph(val context: Context) {
 
     /** Pinned API client for the paired server, or null when not paired. Reused to keep one connection pool. */
     suspend fun api(): ApiClient? {
+        // Noted before the key is read: who leaves between the two leaves with their key.
+        val whose = com.echoledger.mobile.assist.AssistHub.whose
         val (s, token) = settings.withToken()
         val url = s.serverUrl ?: return null
         if (token == null) return null
-        val key = "$url|${s.pins.joinToString()}|${token.hashCode()}|${s.deviceId}"
+        val key = "$url|${s.pins.joinToString()}|${token.hashCode()}|${s.deviceId}|$whose"
         cached?.let { (k, client) -> if (k == key) return client }
         val account = com.echoledger.mobile.data.UsageAccount.of(url, s.deviceId)
-        return ApiClient(url, s.pins, token, account = account, deleted = { recordings.lines.forgetSessions(it) }).also {
+        return ApiClient(url, s.pins, token, account = account, whose = whose, deleted = { recordings.lines.forgetSessions(it) }).also {
             cached =
                 key to it
         }

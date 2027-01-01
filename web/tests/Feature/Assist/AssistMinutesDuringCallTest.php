@@ -89,10 +89,10 @@ it('says the real rest everywhere two minutes into a call, and that a call is ru
 
     $meter = duringMeter($device);
     expect($meter['value'])->toBe($left)->and($meter['percent'].' %')->toBe($percent)->and($meter['tone'])->toBe('neutral')->and($meter['link'])->toBeNull()
-        ->and($meter['line'])->toStartWith('A call is running now. Resets 1 Jan · Practice: ')->not->toContain('Used up')
+        ->and($meter['line'])->toStartWith('Resets 1 Jan · A call is running now · Practice: ')->not->toContain('Used up')
         ->and($meter['label'])->toEndWith(', '.$left);
     foreach ([EditProfile::settingsUrl('plan'), '/app/settings'] as $url) {
-        expect(duringPage($this, $device, $url))->toContain($left)->toContain('A call is running now.')->not->toContain('Used up until')->not->toMatch('/\b0 of \d+ min left/');
+        expect(duringPage($this, $device, $url))->toContain($left)->toContain('Resets 1 Jan · A call is running now · Practice: ')->not->toContain('Used up until')->not->toMatch('/\b0 of \d+ min left/');
     }
     expect(duringPage($this, $device, AssistSessions::getUrl(panel: 'app')))->toContain(oldNameNow($sessions));
     $sent = duringApi($this, $device)->getJson('/api/me/entitlements')->assertOk()->json('limits.assist_seconds');
@@ -151,13 +151,13 @@ it('counts a call up to now while its app may come back, and then to where its t
     // For 20 minutes nobody knows whether the app comes back: the call counts on, the page says so, and a second one waits.
     foreach ([10 => 290, 16 => 284, 20 => 280] as $minute => $left) {
         $this->travelTo(Carbon::parse('2026-12-15 08:00:00', 'UTC')->addMinutes($minute));
-        expect(duringMeter($device)['value'])->toBe("{$left} of 300 min left")->and(duringMeter($device)['line'])->toStartWith('A call is running now. ')->and($apps())->toBe($left);
+        expect(duringMeter($device)['value'])->toBe("{$left} of 300 min left")->and(duringMeter($device)['line'])->toStartWith('Resets 1 Jan · A call is running now · ')->and($apps())->toBe($left);
         duringStart($this, $device)->assertStatus(409)->assertJsonPath('code', 'session_active');
     }
 
     // Then it is over where its token ran out, 15 minutes long, also before the job has ended it.
     $this->travel(1)->seconds();
-    expect(duringMeter($device)['value'])->toBe('285 of 300 min left')->and(duringMeter($device)['line'])->toStartWith('Resets 1 Jan · ')->and($apps())->toBe(285)
+    expect(duringMeter($device)['value'])->toBe('285 of 300 min left')->and(duringMeter($device)['line'])->toStartWith('Resets 1 Jan · Practice: ')->and($apps())->toBe(285)
         ->and(AssistSession::query()->withoutGlobalScopes()->sole()->status)->toBe('active');
     Artisan::call('assist:sweep');
     expect(AssistSession::query()->withoutGlobalScopes()->sole()->status)->toBe('ended')->and(duringMeter($device)['value'])->toBe('285 of 300 min left');
@@ -192,5 +192,6 @@ it('reads in Urdu', function () {
 
     $page = duringPage($this, $device, EditProfile::settingsUrl('plan'));
     app()->setLocale('en');
-    expect($page)->toContain('300 میں سے 265 منٹ باقی')->toContain('ایک کال ابھی جاری ہے۔')->not->toContain('A call is running now.');
+    // The day first, then the call: the other way round it reads as if the call began again on that day.
+    expect($page)->toContain('300 میں سے 265 منٹ باقی')->toContain('1 جنوری کو دوبارہ شروع ہوگا · ایک کال ابھی جاری ہے · ')->not->toContain('A call is running now');
 });

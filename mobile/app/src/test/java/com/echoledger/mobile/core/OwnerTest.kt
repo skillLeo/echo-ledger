@@ -27,6 +27,19 @@ class OwnerTest {
     }
 
     @Test
+    fun `surely the same person are two accounts that were read and are one`() {
+        assertTrue(Owner.samePerson(ana, Owner.of("https://LEDGER.example.com", "ana@example.com")))
+        assertFalse(Owner.samePerson(ana, omar))
+        assertFalse(Owner.samePerson(ana, Owner.of("https://other.example.com", "ana@example.com")))
+        // One that could not be read counts as somebody else, whichever of the two it is.
+        for (unread in listOf(serverOnly, null)) {
+            assertFalse(Owner.samePerson(unread, ana))
+            assertFalse(Owner.samePerson(ana, unread))
+            assertFalse(Owner.samePerson(unread, unread))
+        }
+    }
+
+    @Test
     fun `a recording uploads only for the account that made it, on its server`() {
         assertTrue(Owner.mayUpload(null, ana))
         assertTrue(Owner.mayUpload(ana, Owner.of("https://LEDGER.example.com", "ana@example.com")))

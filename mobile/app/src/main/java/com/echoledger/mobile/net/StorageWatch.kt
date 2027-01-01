@@ -34,6 +34,8 @@ object StorageWatch {
      * (just after a refusal for storage) sends nothing: the server counted uploads still under way, so the next read does.
      */
     suspend fun refresh(context: Context, resume: Boolean = true): StorageInfoDto? {
+        val settings = graph(context).settings
+        val signIn = settings.current().signIns
         val api = graph(context).api() ?: return null
         val answer = try {
             api.storageInfo()
@@ -44,6 +46,8 @@ object StorageWatch {
             // Offline or a passing error: what was read last stays.
             return state.value
         }
+        // Signed out while the server answered: it is nobody's here ([forget]).
+        if (settings.current().signIns != signIn) return null
         when {
             answer == null -> keep(context, null)
 
@@ -274,7 +278,14 @@ object StorageWatch {
         prefs(context).edit().putLong(SHEET_AT, nowMs).apply()
     }
 
-    /** Forgets the storage read (tests; a sign-out reads it again). */
+    /** Signed out, or somebody else signs in: the storage, its refusals and the lines put away were the last person's. */
+    fun forget(context: Context) {
+        state.value = null
+        trashed.value = emptySet()
+        prefs(context).edit().clear().apply()
+    }
+
+    /** Forgets the storage read (tests). */
     @androidx.annotation.VisibleForTesting
     fun reset(context: Context? = null) {
         state.value = null

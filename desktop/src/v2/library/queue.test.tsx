@@ -283,7 +283,7 @@ describe("uploads at the top of the v2 Library", () => {
   it("Importing: each file with its progress and Cancel (no question: the file is still on the computer)", async () => {
     await show([], [makeUploadItem("i1", { imported: true, title: "interview.m4a", state: "uploading", progress: 40 }), makeUploadItem("i2", { imported: true, title: "notes.mp3" })], "all");
     expect(screen.getByRole("heading", { name: "Importing · 2" })).toBeInTheDocument();
-    expect(rowOf("interview.m4a")).toHaveTextContent("Uploading 40%");
+    expect(rowOf("interview.m4a")).toHaveTextContent("Uploading… 40%");
     expect(rowOf("notes.mp3")).toHaveTextContent("Waiting to upload");
     expect(screen.getByRole("progressbar", { name: "Upload of interview.m4a" })).toHaveAttribute("aria-valuenow", "40");
     fireEvent.click(within(rowOf("interview.m4a")).getByRole("button", { name: "Cancel" }));
@@ -296,7 +296,7 @@ describe("uploads at the top of the v2 Library", () => {
     const confirm = answerConfirm().mockReturnValue(true);
     await show([], [makeUploadItem("u1", { state: "failed", title: "Zoom call", lastError: "The server could not verify this upload." }), makeUploadItem("u2", { state: "failed", title: "Board call" })]);
     expect(screen.getByRole("heading", { name: "Uploads that need you · 2" })).toBeInTheDocument();
-    expect(rowOf("Zoom call")).toHaveTextContent("The server could not verify this upload.");
+    expect(rowOf("Zoom call")).toHaveTextContent("Upload interrupted. Your recording is safe on this computer.");
     fireEvent.click(within(rowOf("Zoom call")).getByRole("button", { name: "Try again" }));
     await act(flushAsync);
     expect(callsOf("upload_retry")).toEqual([{ id: "u1" }]);
@@ -312,9 +312,9 @@ describe("uploads at the top of the v2 Library", () => {
       makeUploadItem("v1", { state: "verifying", title: "Checked call" }),
       makeUploadItem("h1", { title: "Held call", heldFor: "ayesha@example.test" }),
     ], view);
-    expect(rowOf("Board call")).toHaveTextContent("This recording was deleted. Press Try again to upload it.");
-    expect(rowOf("Board call")).toHaveClass("el-row--meta-2");
-    expect(rowOf(view === "needs" ? "Held call" : "Checked call")).not.toHaveClass("el-row--meta-2");
+    expect(rowOf("Board call")).toHaveTextContent("This recording was deleted on the server, so its upload was stopped. It is still on this computer.");
+    expect(rowOf("Board call")).toHaveClass("el-way--reason");
+    expect(rowOf(view === "needs" ? "Held call" : "Checked call")).not.toHaveClass("el-way--reason");
   });
 
   it("Waiting for another account: which account, Discard, and Discard all N with one question", async () => {
@@ -487,7 +487,9 @@ describe("uploads at the top of the v2 Library", () => {
       makeUploadItem("h2", { state: "storage_full", title: "Board call", storageFullAt: since, storageFullDays: 7 }),
     ], "all");
     expect(rowOf("Client call")).toHaveTextContent("Storage still full. Free up space to upload it.");
-    expect(rowOf("Board call")).toHaveTextContent("On this computer only · storage full");
+    // The heading says where they are, once.
+    expect(screen.getByRole("heading", { name: "On this computer only · 2" })).toBeInTheDocument();
+    expect(rowOf("Board call")).toHaveTextContent("Zoom · 12m 30s · Waiting for space");
     fireEvent.click(within(rowOf("Board call")).getByRole("button", { name: "Delete" }));
     await act(flushAsync);
     expect(confirm).toHaveBeenLastCalledWith("Delete this recording? It's only on this computer and was never saved to your account. This can't be undone.");
@@ -549,8 +551,9 @@ describe("Needs you: what it lists and what it counts (PLAN_LIBRARY_FILTERS)", (
     const list = screen.getByRole("list", { name: "Not uploaded" });
     expect(within(list).getAllByRole("listitem")).toHaveLength(1);
     const row = rowOf("Board call");
-    expect(row).toHaveTextContent("Not uploaded");
-    expect(row).toHaveTextContent("The server could not verify this upload.");
+    // The heading over it says that it isn't uploaded; its row says why.
+    expect(screen.getByRole("heading", { name: "Not uploaded · 1" })).toBeInTheDocument();
+    expect(row).toHaveTextContent("Upload interrupted. Your recording is safe on this computer.");
     fireEvent.click(within(row).getByRole("button", { name: "Try again" }));
     await act(flushAsync);
     expect(callsOf("upload_retry")).toEqual([{ id: "u1" }]);

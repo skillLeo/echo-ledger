@@ -92,6 +92,15 @@ class V2WordsTest {
         }
     }
 
+    /** Newer words of another device in the line that was edited: said as the computer says it, in both languages. */
+    @Test
+    fun theLineWithANewerTextIsToldInTheComputersWords() {
+        val computer = Json.parseToJsonElement(File("../../desktop/src/i18n/ur.json").readText()).jsonObject
+        val english = strings("values").getValue("v2_line_newer").replace("\\'", "'")
+        assertEquals("This line has a newer text now. What you typed wasn't saved:", english)
+        assertEquals(computer.getValue(english).jsonPrimitive.content, strings("values-ur")["v2_line_newer"])
+    }
+
     /**
      * The place a recording goes to is called Trash, as on the computer (go.trash) and in its Urdu (ردی): never
      * "Recently deleted", in its title or in a line that points to it, in any string file or in text written in the
@@ -311,6 +320,14 @@ class V2WordsTest {
         assertEquals("واپس آ گئی", VmMessages.localize(ur, "Restored"))
         assertEquals("ayesha@bilaltraders.pk کے طور پر سائن اِن ہو گیا", VmMessages.localize(ur, "Signed in as ayesha@bilaltraders.pk"))
         assertEquals("3 لوگوں کو بھیج دی گئی", VmMessages.localize(ur, "Sent to 3 people"))
+        assertEquals(
+            "\u2068Bilal Traders\u2069 میں آپ کی تبدیلیاں محفوظ نہیں ہوئیں۔ انہیں محفوظ کرنے کے لیے ریکارڈنگ کھولیں۔",
+            VmMessages.localize(ur, "Your changes to Bilal Traders weren't saved. Open the recording to save them.")
+        )
+        assertEquals(
+            "شاید \u2068Bilal Traders\u2069 میں آپ کی تبدیلیاں محفوظ نہیں ہوئیں۔ دیکھنے کے لیے ریکارڈنگ کھولیں۔",
+            VmMessages.localize(ur, "Your changes to Bilal Traders may not be saved. Open the recording to check.")
+        )
         assertEquals("\u2066echoledger.pk\u2069 پر سائن اِن ہو گیا", VmMessages.localize(ur, "Signed in to echoledger.pk"))
         // A server's text set between the sentence's own marks can't close them early or leave one open.
         assertEquals("\u2066x\u202Ey\u2069 پر سائن اِن ہو گیا", VmMessages.localize(ur, "Signed in to x\u2069\u202Ey"))

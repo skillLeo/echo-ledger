@@ -140,16 +140,21 @@ object AssistHub {
     /** The phone's clock (tests set it). */
     internal var now: () -> Long = System::currentTimeMillis
 
-    /** [prepId] waits for a call from [fromMs] until [untilMs] (its earlier window goes). */
-    fun arm(prepId: String, fromMs: Long, untilMs: Long) {
+    /**
+     * [prepId] waits for a call from [fromMs] until [untilMs] (its earlier window goes). [whose]: the person whose prep it is,
+     * noted ([AssistHub.whose]) before it was read or armed on the server. Nothing waits for whoever came after them.
+     */
+    fun arm(prepId: String, fromMs: Long, untilMs: Long, whose: Int?) = whileHere(whose) {
         arms.value = arms.value.filter { it.prepId != prepId } + Armed(prepId, fromMs, untilMs)
     }
 
-    /** The windows the server's preps say ([rearm] on the hub's load): the ones not over yet, in place of the old. */
-    fun rearm(windows: List<Armed>) {
+    /** The windows the server's preps say ([rearm] on the hub's load): the ones not over yet, in place of the old. [whose] as in [arm]. */
+    fun rearm(windows: List<Armed>, whose: Int?) = whileHere(whose) {
         val at = now()
         arms.value = windows.filter { it.untilMs > at }
     }
+
+    private inline fun whileHere(whose: Int?, change: () -> Unit) = synchronized(arms) { if (person.get() == whose) change() }
 
     /** Lets go of an armed prep ([prepId]: only that one; null: all). */
     fun disarm(prepId: String? = null) {
@@ -176,7 +181,7 @@ object AssistHub {
         val preps = withTimeoutOrNull(ARMS_READ_WAIT_MS) {
             runCatching { Prep.listFrom(ask { api.assistPreps(null) }) }.getOrNull()
         } ?: return
-        rearm(preps.mapNotNull(PrepRules::armWindow))
+        rearm(preps.mapNotNull(PrepRules::armWindow), api.whose)
     }
 
     /** What this phone records now, from its first moment until it ends (null). */
@@ -284,6 +289,9 @@ object AssistHub {
         /** The answer language chosen under Get ready's boxes (`answer_language`); null: the relay's English. */
         answerLanguage: String? = null
     ): Start {
+        // Whose key it is, not who is here by now: they may have left since it was read.
+        val whose = api.whose
+        if (person.get() != whose) return Start.NoRecording
         current.value?.let { return Start.Started(it) }
         val mine = recorded.value ?: return Start.NoRecording
         return inTime {
@@ -303,6 +311,7 @@ object AssistHub {
                 val usePrep = prepId ?: armedNow()
                 val context = usePrep?.let { readPrep(api, it) }
                 open(
+                    whose,
                     api,
                     relayPins,
                     scope,
@@ -366,15 +375,17 @@ object AssistHub {
         currentCoroutineContext().ensureActive()
         val answer = CompletableDeferred<T>()
         requests.launch {
-            val result = runCatching { request() }
-            val awaited = result.fold({ answer.complete(it) }, { answer.completeExceptionally(it) })
-            if (!awaited) result.onSuccess { late(it) }
+            onItsWay {
+                val result = runCatching { request() }
+                val awaited = result.fold({ answer.complete(it) }, { answer.completeExceptionally(it) })
+                if (!awaited) result.onSuccess { late(it) }
+            }
         }
         try {
             return answer.await()
         } catch (e: CancellationException) {
             // The start gave up: an answer already here is as late as one still to come.
-            if (!answer.completeExceptionally(e)) requests.launch { runCatching { late(answer.await()) } }
+            if (!answer.completeExceptionally(e)) requests.launch { onItsWay { runCatching { late(answer.await()) } } }
             throw e
         }
     }
@@ -396,11 +407,13 @@ object AssistHub {
         endOther: Boolean = false,
         from: PracticeFrom? = null
     ): Start {
+        val whose = api.whose
+        if (person.get() != whose) return Start.NoRecording
         current.value?.let { return if (it.practice) Start.Started(it) else Start.Busy }
         if (recordingNow || recording.value != null) return Start.Refused(PRACTICE_DURING_RECORDING)
         val chosen = from?.questions?.takeIf { it.isNotEmpty() }
         val context = prepId?.let { readPrep(api, it, from) } ?: chosen?.let { PrepContext.chosen(it) }
-        return open(api, relayPins, scope, prepId, null, null, practice = true, endOther = endOther) { server, grant, id, seconds ->
+        return open(whose, api, relayPins, scope, prepId, null, null, practice = true, endOther = endOther) { server, grant, id, seconds ->
             PhoneAssist(
                 id,
                 grant,
@@ -437,8 +450,9 @@ object AssistHub {
         return PrepContext.of(prep, memory, from)
     }
 
-    /** The server's session and the transport it chose; [build] makes the phone's side of it. */
+    /** The server's session and the transport it chose; [build] makes the phone's side of it. [whose]: who asked ([person]). */
     private suspend fun open(
+        whose: Int?,
         api: ApiClient,
         relayPins: List<String>,
         scope: CoroutineScope,
@@ -449,7 +463,25 @@ object AssistHub {
         endOther: Boolean,
         finished: () -> Unit = {},
         build: (AssistServer, LiveGrant, String, Long?) -> PhoneAssist
+    ): Start = onItsWay {
+        begin(whose, api, relayPins, scope, prepId, mode, recordingId, practice, endOther, finished, build)
+    }
+
+    private suspend fun begin(
+        whose: Int?,
+        api: ApiClient,
+        relayPins: List<String>,
+        scope: CoroutineScope,
+        prepId: String?,
+        mode: String?,
+        recordingId: String?,
+        practice: Boolean,
+        endOther: Boolean,
+        finished: () -> Unit,
+        build: (AssistServer, LiveGrant, String, Long?) -> PhoneAssist
     ): Start {
+        // Whoever asked has signed out: nothing starts for the next one.
+        if (person.get() != whose) return Start.NoRecording
         val transports = listOf("relay", "http")
         val started = try {
             // A session the server makes after the start gave up is ended at once: nobody would see it, or could end it.
@@ -461,7 +493,7 @@ object AssistHub {
                 e.status == 409 && endOther && e.sessionId != null -> {
                     // The person chose to end the running session (its id comes with the 409), then start again.
                     runCatching { ask { api.endAssist(e.sessionId) } }
-                    return open(api, relayPins, scope, prepId, mode, recordingId, practice, endOther = false, finished, build)
+                    return begin(whose, api, relayPins, scope, prepId, mode, recordingId, practice, endOther = false, finished, build)
                 }
 
                 e.status == 409 -> return Start.Busy
@@ -482,9 +514,10 @@ object AssistHub {
         } catch (e: Exception) {
             return Start.Failed(Problems.text(e, NOT_STARTED))
         }
-        // The recording ended while the server answered: its session never runs on by itself, with nothing to hear.
-        if (recordingId != null && recording.value != recordingId) {
-            requests.launch { runCatching { api.endAssist(started.session.id) } }
+        // The recording ended, or whoever asked has signed out, while the server answered: its session never runs on by itself,
+        // with nothing to hear or for somebody else.
+        if (person.get() != whose || (recordingId != null && recording.value != recordingId)) {
+            requests.launch { onItsWay { runCatching { api.endAssist(started.session.id) } } }
             return Start.NoRecording
         }
         val server = ApiAssistServer({ api }, { relayPins })
@@ -523,7 +556,14 @@ object AssistHub {
         // Until the server has answered the end, a captions token may still carry the names: Begin puts them back. A
         // session that goes on elsewhere is never answered: its recording's end confirms it.
         assist.whenServerEnded = { terms?.sessionEndConfirmed(started.session.id) }
+        assist.whenClosed = { open -= assist }
+        open += assist
         current.value = assist
+        // Signed out at this very moment.
+        if (person.get() != whose) {
+            assist.end()
+            return Start.NoRecording
+        }
         assist.start()
         return Start.Started(assist)
     }
@@ -542,6 +582,40 @@ object AssistHub {
         current.value?.end()
     }
 
+    /** Counts who was here ([personLeft]): what somebody asked for is not for whoever comes after them. */
+    private val person = java.util.concurrent.atomic.AtomicInteger()
+    val whose: Int get() = person.get()
+
+    /**
+     * The person signs out, or somebody else signs in over them, perhaps in the middle of a call. In this order: a start that
+     * is on its way finds them gone and ends itself, the preps that waited for a call let go, and their session ends at once.
+     * What their server still has to hear of it goes with the key it began with ([needsItsKey]). The recording goes on, whoever
+     * started it.
+     */
+    fun personLeft() {
+        synchronized(arms) {
+            person.incrementAndGet()
+            disarm()
+        }
+        end()
+    }
+
+    /** The sessions whose end their server has not answered yet, and the requests to it that have no answer yet. */
+    private val open: MutableSet<PhoneAssist> = java.util.concurrent.ConcurrentHashMap.newKeySet()
+    private val unanswered = java.util.concurrent.atomic.AtomicInteger()
+
+    private suspend fun <T> onItsWay(request: suspend () -> T): T {
+        unanswered.incrementAndGet()
+        try {
+            return request()
+        } finally {
+            unanswered.decrementAndGet()
+        }
+    }
+
+    /** Whether a session of this phone may still be open on its server: only the key it began with can end it there. */
+    val needsItsKey: Boolean get() = open.isNotEmpty() || unanswered.get() > 0
+
     /** How long a start waits for the server's preps when it reads the arms again ([rearmFromServer]). */
     const val ARMS_READ_WAIT_MS = 3_000L
 
@@ -554,6 +628,7 @@ object AssistHub {
     /** Tests: forgets the session, the recording, its captions and the armed prep. */
     internal fun reset() {
         current.value = null
+        open.clear()
         recording.value = null
         recordingUnderWay(null)
         captions = null

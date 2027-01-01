@@ -5,7 +5,9 @@
 // The words are read when they are asked for, in the account's language, or in English when the caller says `lang` "en"
 // (a window still in English: classic's).
 import type { ExportView, LibraryItem, TranscriptProgress, TranscriptView, UploadItem, ViewsSummary } from "./ipc";
-import { wordsIn, type Lang } from "../i18n/locale.ts";
+import { isolate, lineDir, wordsIn, type Lang } from "../i18n/locale.ts";
+import { connectionFault } from "./connection";
+import { uploadFault } from "./uploadFaults";
 
 export type Step = "upload" | "transcribe" | "improve";
 export type StepState = "done" | "active" | "waiting" | "failed";
@@ -35,23 +37,20 @@ export const VIEW_NAMES: Readonly<Record<TranscriptView, string>> = {
   },
 };
 
-/** The units of the time left: Latin in every language. */
-const UNIT = { seconds: "s", minutes: "min" } as const;
-
-/** The time left as a count and its amount ("20 s", "3 min"), the amount one value in a line; null without one. */
-function timeLeft(seconds: number | null | undefined): { n: number; amount: string } | null {
+/**
+ * The time left as a count and its amount ("20 s", "3 min"; in Urdu "20 سیکنڈ", "3 منٹ", as the website says it and as the
+ * length beside it in a row does), the amount one value in a line; null without one.
+ */
+function timeLeft(seconds: number | null | undefined, lang?: Lang): { n: number; amount: string } | null {
   if (seconds === null || seconds === undefined || !Number.isFinite(seconds) || seconds < 0) return null;
-  if (seconds < 60) {
-    const s = Math.max(5, Math.round(seconds / 5) * 5);
-    return { n: s, amount: `${s} ${UNIT.seconds}` };
-  }
-  const min = Math.round(seconds / 60);
-  return { n: min, amount: `${min} ${UNIT.minutes}` };
+  const { tc } = wordsIn(lang);
+  const n = seconds < 60 ? Math.max(5, Math.round(seconds / 5) * 5) : Math.round(seconds / 60);
+  return { n, amount: seconds < 60 ? tc(":count s", n) : tc(":count min", n) };
 }
 
 /** "about 20 s left", "about 3 min left"; null without a measure. */
 export function etaText(seconds: number | null | undefined, lang?: Lang): string | null {
-  const left = timeLeft(seconds);
+  const left = timeLeft(seconds, lang);
   return left ? wordsIn(lang).tc("about :amount left", left.n, { amount: left.amount }) : null;
 }
 
@@ -66,7 +65,7 @@ export function transcribingLine(progress: TranscriptProgress | null | undefined
     const eta = etaText(progress.eta_seconds, lang);
     return eta ? `${doing} · ${eta}` : doing;
   }
-  const left = timeLeft(progress?.eta_seconds);
+  const left = timeLeft(progress?.eta_seconds, lang);
   return left ? tc("Transcribing… about :amount left", left.n, { amount: left.amount }) : t("Transcribing…");
 }
 
@@ -126,20 +125,73 @@ export function rowViewsLine(views: ViewsSummary | null | undefined, lang?: Lang
   return null;
 }
 
-/** "Uploading… 42%" from the upload queue's item; "Waiting to upload" while queued. */
-export function uploadLine(upload: Pick<UploadItem, "state" | "progress"> | null | undefined, lang?: Lang): string {
+/** Why an upload waits, in a word or two: the real reason where the app knows it. */
+export function pausedWhy(why: string | null | undefined, lang?: Lang): string {
+  const { t } = wordsIn(lang);
+  const fault = connectionFault(why);
+  return fault === "offline" ? t("No internet") : fault === "server" ? t("The server doesn't answer") : t("Paused");
+}
+
+/**
+ * The same as a row says it, and that it is tried again by itself. The core's own sentence tells the person to check and
+ * to try again, and here nobody has to do anything; only a network that can't be trusted needs another one, so that
+ * sentence stays as it is.
+ */
+export function pausedLine(why: string | null | undefined, lang?: Lang): string {
+  const { t } = wordsIn(lang);
+  return connectionFault(why) === "network" ? t("The server's security certificate wasn't accepted, so EchoLedger didn't connect. Try again on another network.")
+    : t(":why. It tries again by itself.", { why: pausedWhy(why, lang) });
+}
+
+/** A sentence of the server's: in the catalogue's words where it has them, else as it came, in its own direction inside an Urdu line. */
+const serversOwn = (said: string, lang?: Lang) => (lineDir(said, lang) === "ltr" ? isolate(said) : said);
+
+/**
+ * Why an upload stopped, in a customer's words: the reason, where a person can use one, else that it was interrupted; and
+ * that it is safe on this computer, as the core keeps the sound until the server has all of it. Only where a file can't be
+ * found here is that not true: an imported one is one file, so it is gone and trying again can't help (`again`); a call
+ * goes up in up to three, and the core doesn't say which of them is missing, so nothing is said of its sound.
+ */
+export function stoppedLine(upload: { lastError?: string | null; imported?: boolean }, lang?: Lang): { text: string; again: boolean } {
+  const { t } = wordsIn(lang);
+  const why = upload.lastError;
+  const fault = uploadFault(why);
+  if (fault === "gone") return upload.imported ? { text: t("This recording isn't on this computer any more"), again: false } : { text: t("Upload interrupted."), again: true };
+  const reason = fault === "deleted" ? t("This recording was deleted on the server, so its upload was stopped.")
+    : fault === "too large" ? t("This file is too large for the server.")
+      : fault === "refused" ? t("The server did not accept this.")
+        : fault === null && why ? serversOwn(t(why), lang) : null;
+  const text = reason ? [reason, t("It is still on this computer.")]
+    : [t("Upload interrupted."), upload.imported ? t("Your file is safe on this computer.") : t("Your recording is safe on this computer.")];
+  return { text: text.join(" "), again: true };
+}
+
+/** What the words for an upload need to know of it. */
+export type UploadSaid = { state: UploadItem["state"] | "sent"; progress: number | null } & Partial<Pick<UploadItem, "lastError" | "imported">>;
+
+/**
+ * What an upload says, the same wherever it shows: "Waiting to upload" in the queue, "Uploading… 42%", "Checking upload…"
+ * once all of it is there and the server puts it together. One that got no answer waits in the queue and is tried again
+ * by itself: it says so, as "Waiting to upload" hid that it had stopped. One kept here for space waits for space. A
+ * recording made here (`imported` false) can go up in up to three files, one after the other, and the percent is of one
+ * of them: it says none, and is being checked only when the core says so.
+ */
+export function uploadLine(upload: UploadSaid | null | undefined, lang?: Lang): string {
   const { t } = wordsIn(lang);
   if (!upload) return t("Uploading…");
-  if (upload.state === "queued") return t("Waiting to upload");
-  if (upload.state === "verifying") return t("Uploading… checking");
+  if (upload.state === "queued") return upload.lastError ? pausedLine(upload.lastError, lang) : t("Waiting to upload");
   if (upload.state === "failed") return t("Upload stopped");
-  return upload.progress === null ? t("Uploading…") : t("Uploading… :percent%", { percent: Math.round(upload.progress) });
+  if (upload.state === "sent") return t("Uploaded");
+  if (upload.state === "storage_full") return t("Waiting for space");
+  const percent = upload.imported === false ? null : upload.progress;
+  if (upload.state === "verifying" || (percent ?? 0) >= 100) return t("Checking upload…");
+  return percent === null ? t("Uploading…") : t("Uploading… :percent%", { percent: Math.round(percent) });
 }
 
 const TRANSCRIBING = new Set(["pending", "submitted", "processing"]);
 
 /** Which step a recording is at, and what it says (the Library row, Activity and the recording page). */
-export function stepOf(item: Pick<LibraryItem, "status" | "transcript">, upload?: Pick<UploadItem, "state" | "progress"> | null, lang?: Lang): { step: Step | null; line: string | null } {
+export function stepOf(item: Pick<LibraryItem, "status" | "transcript">, upload?: UploadSaid | null, lang?: Lang): { step: Step | null; line: string | null } {
   if (upload || item.status === "uploading") return { step: "upload", line: uploadLine(upload, lang) };
   const final = item.transcript?.final_status ?? null;
   if (final === "failed" || item.status === "failed") return { step: null, line: null };

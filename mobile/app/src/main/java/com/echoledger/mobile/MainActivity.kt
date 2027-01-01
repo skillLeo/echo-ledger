@@ -380,6 +380,7 @@ class MainActivity : FragmentActivity() {
                     vm.refresh()
                     vm.retryPending() // an upload waiting out a back-off restarts as soon as the app is opened
                 }
+                vm.tellSignOuts()
                 // Since v1.8: calls that were not recorded show in Activity as soon as the app opens.
                 vm.detectMissed()
                 if (android.os.Build.VERSION.SDK_INT >= 30 && lockState != LockState.Locked) {

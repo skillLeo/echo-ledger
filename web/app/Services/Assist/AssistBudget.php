@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services\Assist;
 
+use App\Exceptions\ApiError;
 use App\Http\Controllers\Api\Assist\InternalAssistController;
 use App\Models\AssistSession;
 use App\Models\AssistUsage;
@@ -33,6 +34,12 @@ final class AssistBudget
     /** reserveDeeper(): the person's Go deeper units this month can't take the tier's. */
     public const UNITS_USED_UP = 'units_used_up';
 
+    /**
+     * `ai.reason` of a report, and `reason` of a refused question, while the money is there and only held: the person's
+     * running session has the rest of the month for its token (AssistPlans::held()), until it is over.
+     */
+    public const HELD = 'held';
+
     public function __construct(private readonly AssistPlans $plans) {}
 
     /**
@@ -58,6 +65,40 @@ final class AssistBudget
     public function reserveDeeper(AssistSession $session, string $kind, string $model, int $cents, string $id, string $mode, float $units): AssistUsage|string|null
     {
         return $this->book($session, $kind, $model, $cents, $id, $mode, 0, $units);
+    }
+
+    /**
+     * Whether [$cents] for a call of [$session], which reserve() refused, are only held for the person's running session
+     * (HELD) and free again when that is over; else they are used up. With [$withPending] false what calls on their way
+     * have reserved counts as held too: it is settled in minutes, mostly for far less.
+     */
+    public function heldBack(AssistSession $session, int $cents, bool $withPending = true): bool
+    {
+        $left = $this->plans->left($session->workspace_id, $session->user_id, $session->practice, $this->plans->onNow($session->user_id)?->id, $withPending);
+
+        return $cents <= $left['cents_left'];
+    }
+
+    /** Refuses [$cents] for a call of [$session] that do not fit now, without reserving any: refusal(). */
+    public function assertFits(AssistSession $session, int $cents): void
+    {
+        if ($cents > $this->plans->left($session->workspace_id, $session->user_id, $session->practice)['cents_left']) {
+            throw $this->refusal($session, $cents);
+        }
+    }
+
+    /** What a person reads when [$cents] for a call of [$session] do not fit: that another one is running, or that the month is used up. */
+    public function refusal(AssistSession $session, int $cents): ApiError
+    {
+        if ($this->heldBack($session, $cents)) {
+            return new ApiError(402, 'budget_exhausted', $session->practice
+                ? 'A practice is running now. Try again when it is over.'
+                : 'A call is running now. Try again when it is over.', ['fallback' => 'none', 'reason' => self::HELD]);
+        }
+
+        return new ApiError(402, 'budget_exhausted', $session->practice
+            ? 'This month\'s Practice allowance is used up. It starts again next month.'
+            : 'This month\'s Live Assist allowance is used up.', ['fallback' => 'none']);
     }
 
     /** @return AssistUsage|self::UNITS_USED_UP|null */

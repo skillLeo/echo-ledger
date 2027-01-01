@@ -19,14 +19,18 @@ function set(next: Entitlements | null | undefined) {
 /** Reads the entitlements again; an error (offline) keeps the last answer. */
 export function refreshEntitlements(): Promise<void> {
   if (reading) return reading;
-  reading = api.entitlements().then((e) => set(e ? { ...e, upgrade_request: e.upgrade_request ? mergeRequest(current?.upgrade_request, e.upgrade_request) : null } : null), () => undefined).finally(() => {
-    reading = null;
+  const mine: Promise<void> = api.entitlements().then((e) => {
+    if (reading === mine) set(e ? { ...e, upgrade_request: e.upgrade_request ? mergeRequest(current?.upgrade_request, e.upgrade_request) : null } : null);
+  }, () => undefined).finally(() => {
+    if (reading === mine) reading = null;
   });
-  return reading;
+  reading = mine;
+  return mine;
 }
 
-/** Signed out: nothing is known about the next account. */
+/** Another sign-in, or none: nothing is known about the next account, and an answer on its way isn't about it. */
 export function forgetEntitlements(): void {
+  reading = null;
   promoMissing = false;
   set(undefined);
 }

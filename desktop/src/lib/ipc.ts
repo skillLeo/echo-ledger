@@ -1834,6 +1834,8 @@ export interface TranscriptDetail {
   error_code?: string | null;
   /** The model the engine reports it used, e.g. `universal-2`. */
   model?: string | null;
+  /** When its words were there, by the server's clock. */
+  completed_at?: string | null;
   /** Set while the text differs from the engine's original. */
   edited_at?: string | null;
   /** Parts done of all parts while it is being made in pieces (since v1.2). */
@@ -2106,6 +2108,7 @@ export interface UploadItem {
   sourceApp: string;
   title: string | null;
   startedAt: string;
+  /** How long it is, in ms; of an imported file as its header says, 0 where it doesn't. */
   durationMs: number;
   state: UploadState;
   lastError: string | null;

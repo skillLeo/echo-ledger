@@ -93,7 +93,8 @@ object WhatNow {
         else -> Turn.Never
     }
 
-    internal fun ask(context: Context, session: String, localId: String?, isCall: Boolean, allowed: Boolean) {
+    /** [signIn]: the phone's count of sign-ins when the server was asked about the call. */
+    internal fun ask(context: Context, session: String, localId: String?, isCall: Boolean, allowed: Boolean, signIn: Long? = null) {
         AfterMemory(context).done(session)
         if (allowed && canPost(context)) {
             // It takes the place of "Transcript ready" for the same recording: one notice for one call.
@@ -108,7 +109,8 @@ object WhatNow {
                 session,
                 silent = true,
                 category = NotifyCategory.TRANSCRIPTION,
-                opens = MainActivity.OPEN_WHAT_NOW_PREFIX + session
+                opens = MainActivity.OPEN_WHAT_NOW_PREFIX + session,
+                signIn = signIn
             )
         }
         if (isCall) coming.tryEmit(session)
@@ -149,7 +151,8 @@ class WhatNowWorker(context: Context, params: WorkerParameters) : CoroutineWorke
         val local = inputData.getString(KEY_LOCAL)
         val round = inputData.getInt(KEY_ROUND, 0)
         val memory = AfterMemory(applicationContext)
-        if (!WhatNow.isOn(app.graph.settings.current()) || memory.isDone(session)) return Result.success()
+        val settings = app.graph.settings.current()
+        if (!WhatNow.isOn(settings) || memory.isDone(session)) return Result.success()
         // The next recording goes first: no notice and no page while it runs.
         if (RecordingService.live.value.active) {
             enqueue(applicationContext, session, local, round, RECORDING_SECONDS)
@@ -162,6 +165,8 @@ class WhatNowWorker(context: Context, params: WorkerParameters) : CoroutineWorke
             if (Trouble.of(e) == Trouble.Gone || Trouble.of(e) == Trouble.ReadOnly) return Result.success()
             null
         }
+        // Signed out while the server answered: the call is nobody's here.
+        if (app.graph.settings.current().signIns != settings.signIns) return Result.success()
         when (page?.let { WhatNow.turn(it, memory.asks) } ?: Turn.Later) {
             // Started while the server answered.
             Turn.Ask -> if (RecordingService.live.value.active) {
@@ -172,7 +177,8 @@ class WhatNowWorker(context: Context, params: WorkerParameters) : CoroutineWorke
                     session,
                     local,
                     isCall = page?.call?.isCall == true,
-                    allowed = NotifyGate.allowed(app, NotifyCategory.TRANSCRIPTION)
+                    allowed = NotifyGate.allowed(app, NotifyCategory.TRANSCRIPTION),
+                    signIn = settings.signIns
                 )
             }
 

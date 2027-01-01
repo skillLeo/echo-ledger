@@ -647,6 +647,10 @@ can be left out: then the report says which minutes were not read.
 - both: **From your prep: 6 of 10 questions came up**, and **Use again for the next round**, which copies the prep's
   words into a new prep for the next interview or call.
 
+When the AI's part of a report is missing (the summary, the better answers, the email), the report says why. While another
+call is running, or while the AI is paused, it comes later by itself. Otherwise, when it can still be written, the report
+has **Try again**.
+
 ## 6c. Call Assistant on the computer: check your setup, and help during the call
 
 This is in the Mac and Windows apps.
@@ -788,13 +792,22 @@ WebM videos.
   marked **Already in your Library**.
 - Imports show under **Uploading** at the top of the Library until they are uploaded. Hold one that has not started
   to cancel it; tap a failed one to try again.
-- **Computer:** imported files are listed under **Importing** at the top of the Library, each with its own percent and
-  **Cancel**.
+- **Computer:** imported files stand under **Importing** at the top of the Library until you can read them. A thin ring
+  around a file's sign shows how far it is. On the right stands when you can read it, for example **Ready in about 6
+  min**: that is all that is left, the upload, the transcription and the improving. It comes once the app knows how fast
+  the file goes up, how long its sound is, and how long your last recordings took. Point at a file and **Cancel** comes
+  there. More than three files fold into one line; **Show all** opens it. When a file is ready it goes to its day. If it
+  has a title of its own by then, its old file name stands under it until you open it.
+- **Computer:** without internet, or when the server doesn't answer, a file waits and goes on by itself. If an upload
+  stops, its line is red: **Upload interrupted. Your file is safe on this computer.** Every line that failed has **Try
+  again** at its end, also a recording that could not be transcribed.
 
 **Where a recording is (computer, since v1.5).** Each recording goes through three steps: **Upload** (the percent sent),
-**Transcribing** (which part, and the time left, for example "Transcribing… part 2 of 3 · about 20 s left") and
-**Improving** (the Roman Urdu and other views). The Library row, the recording page and **Activity → In progress** say it
-the same way. The transcript shows as soon as it is ready, with a small spinner and **Converting to Roman Urdu… 60%**
+**Transcribing** (which part, for example "Transcribing… part 2 of 3") and **Improving** (the Roman Urdu and other
+views). The Library row and the recording page also say when you can read it, for example **Ready in about 6 min**, or
+**Taking longer than usual** when it takes much longer than your recordings do. **Activity → In progress** lists it too,
+and the line at the bottom of the side panel says what goes up or is transcribed. The transcript shows as soon as it is
+ready, with a thin ring and **Converting to Roman Urdu… 60%**
 (about a minute); the view swaps in where you are reading when it is made (unless you chose Original). If it could not
 be made you see **Couldn't convert to Roman Urdu · Try again**, on the recording and on its Library row. **Notify me when ready** on the recording page
 sends a notification when the transcript is ready, even if Transcription notifications are off.
@@ -1011,8 +1024,8 @@ changes. If you edit the transcript, make the views again. To open transcripts i
 Roman Urdu), choose it in **Settings → Engine per language → Open transcripts as**; the original stays one tap away.
 
 **Urdu is Roman Urdu by default.** An Urdu or mixed call opens in Roman Urdu: the transcript in Urdu letters comes
-first, and converting it takes about a minute, shown with a small spinner and **Converting to Roman Urdu… 60%** on the
-recording and its Library row. Once it is in, **Copy text**, **Copy with timestamps**, **Copy for AI** (its header then
+first, and converting it takes about a minute, shown as **Converting to Roman Urdu… 60%** on the recording and its
+Library row. Once it is in, **Copy text**, **Copy with timestamps**, **Copy for AI** (its header then
 says "Language: Roman Urdu"), WhatsApp text, **Share** and **Export** use Roman Urdu too; before that they use the words
 as transcribed. Its automatic title is in Roman Urdu as well; a title you gave it is never changed.
 

@@ -43,7 +43,7 @@ describe("the Library as a table", () => {
     const rows = within(table()).getAllByRole("row").map((r) => r.textContent);
     expect(rows[1]).toBe("Today · 1");
     expect(rows[2]).toMatch(/^Ali18 Nov1:00WhatsAppAcmeReady/);
-    expect(rows[4]).toMatch(/^Bina10 Nov10:00ZoomNo projectFailed/);
+    expect(rows[4]).toMatch(/^Bina10 Nov10:00ZoomNo projectTranscription failedTry again/);
     expect(window.localStorage.getItem("echoledger-v2-library-layout")).toBe("table");
   });
 
@@ -81,6 +81,28 @@ describe("the Library as a table", () => {
     expect(cell).toHaveTextContent("Couldn't convert to Roman Urdu");
     expect(cell).toHaveClass("el-converting--danger");
     expect(cell.querySelector("svg")).not.toBeNull();
+  });
+
+  it("Status on its way: the list's own words behind its ring, as far as the app knows (DS-11)", async () => {
+    const at = new Date(2026, 10, 18, 10).toISOString();
+    const words = { final_status: "processing", final_transcript_id: null, live_available: false, preview: null };
+    const items = [
+      makeItem("a", { title: "Interview", started_at: at, status: "processing", transcript: { ...words, final_progress: { done: 1, total: 4, eta_seconds: null } } }),
+      makeItem("b", { title: "Usman", started_at: at, transcript: { ...words, final_status: "completed", final_transcript_id: "tr-u", views: { status: "making", default: "roman", progress: { roman: { done: 6, total: 10 } } } } }),
+      makeItem("c", { title: "From the phone", started_at: at, status: "uploading", transcript: null }),
+    ];
+    respond("library_list", items);
+    respond("library_refresh", items);
+    await show();
+    showAs("Table");
+    const row = (name: string) => within(table()).getByRole("button", { name }).closest("tr")!;
+    expect(row("Interview")).toHaveTextContent("Transcribing… part 2 of 4");
+    expect(within(row("Interview")).getByRole("progressbar")).toHaveAttribute("aria-valuenow", "25");
+    expect(row("Usman")).toHaveTextContent("Converting to Roman Urdu… 60%");
+    expect(within(row("Usman")).getByRole("progressbar")).toHaveAttribute("aria-valuenow", "60");
+    expect(row("From the phone"), "it isn't transcribed yet: it waits to upload").toHaveTextContent("Waiting to upload");
+    expect(within(row("From the phone")).queryByRole("progressbar")).toBeNull();
+    expect(table().querySelector(".el-spinner")).toBeNull();
   });
 
   it("Columns: Labels and Device on, Date off, kept; List brings the rows back", async () => {

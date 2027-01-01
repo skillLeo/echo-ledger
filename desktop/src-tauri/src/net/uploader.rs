@@ -134,6 +134,10 @@ pub struct PendingUpload {
     /// SHA-256 of an imported file, so the same file is not queued twice.
     #[serde(default)]
     pub sha256: Option<String>,
+    /// How long an imported file's sound is, as its header says (0: it doesn't): for its row in the window only, which
+    /// tells from it when it will be ready. `duration_ms` stays 0 for an import, and the server is told what it always was.
+    #[serde(default)]
+    pub sound_ms: u64,
     /// Percent of the current file's chunks the server holds, while it uploads.
     #[serde(default)]
     pub progress: Option<u8>,
@@ -205,6 +209,7 @@ impl Default for PendingUpload {
             language: None,
             imported: false,
             sha256: None,
+            sound_ms: 0,
             progress: None,
             owner: None,
             recovered: false,
@@ -343,7 +348,7 @@ impl From<&PendingUpload> for UploadItem {
             source_app: p.source_app.clone(),
             title: p.title.clone(),
             started_at: p.started_at.clone(),
-            duration_ms: p.duration_ms,
+            duration_ms: if p.duration_ms > 0 { p.duration_ms } else { p.sound_ms },
             state: p.state.clone(),
             last_error: p.last_error.as_deref().map(crate::words::tr),
             attempts: p.attempts,
@@ -552,6 +557,11 @@ fn measure(path: &Path) -> (Option<u32>, Option<u16>, Option<u64>) {
         }
         _ => (None, None, None),
     }
+}
+
+/// How long the sound of a file is, for its row in the window: what [`measure`] reads, else what its container says.
+pub fn sound_ms(path: &Path) -> Option<u64> {
+    measure(path).2.or_else(|| crate::sound_length::of(path))
 }
 
 fn artifact(role: &str, path: &Path, channels: u16, sample_rate: Option<u32>, duration_ms: Option<u64>) -> AppResult<ArtifactDto> {

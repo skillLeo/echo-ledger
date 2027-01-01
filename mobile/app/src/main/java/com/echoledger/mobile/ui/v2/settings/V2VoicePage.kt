@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -150,7 +151,8 @@ fun VoicePage(
         Column(Modifier.highlightedIf(highlight == "voice.snippets")) {
             Snippets(settings.dictationSnippets) { list -> update { it.copy(dictationSnippets = DictationText.cleanSnippets(list)) } }
         }
-        Column(Modifier.highlightedIf(highlight == "voice.history")) { History(history) }
+        // Another person, or the same one known at last: the list is read again.
+        Column(Modifier.highlightedIf(highlight == "voice.history")) { key(settings.signIns, settings.account) { History(history) } }
         PageReset("voice", stringResource(R.string.v2_set_page_voice), update)
     }
 }

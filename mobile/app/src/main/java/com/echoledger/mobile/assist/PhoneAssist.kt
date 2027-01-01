@@ -672,6 +672,9 @@ class PhoneAssist(
      */
     @Volatile var whenServerEnded: (() -> Unit)? = null
 
+    /** Last of all: the server has answered the session's end or could not be reached, or the session goes on elsewhere. */
+    @Volatile var whenClosed: (() -> Unit)? = null
+
     /** A token refresh asked for the captions' names ([askNames]) is on its way, and when the last one was asked. */
     private val askLock = Any()
     private var askingNames = false
@@ -1128,6 +1131,7 @@ class PhoneAssist(
                 if (!elsewhere) runCatching { server.end(sessionId) }
             } finally {
                 if (!elsewhere) whenServerEnded?.invoke()
+                whenClosed?.invoke()
             }
         }
     }

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { convertFailedText, convertingText, defaultViewOf, etaText, improvingView, rowViewsLine, shownExportView, stepOf, stepStates, transcribingLine, uploadLine, viewPercent } from "./progress";
+import { CONNECTION_WORDS } from "./connection";
+import { convertFailedText, convertingText, defaultViewOf, etaText, improvingView, pausedLine, rowViewsLine, shownExportView, stepOf, stepStates, stoppedLine, transcribingLine, uploadLine, viewPercent } from "./progress";
 import { makeItem } from "../test/fixtures";
 
 describe("clear progress", () => {
@@ -58,6 +59,60 @@ describe("clear progress", () => {
     expect(uploadLine({ state: "uploading", progress: 42.4 })).toBe("Uploading… 42%");
     expect(uploadLine({ state: "queued", progress: null })).toBe("Waiting to upload");
     expect(uploadLine(null)).toBe("Uploading…");
+    expect(uploadLine({ state: "uploading", progress: null })).toBe("Uploading…");
+  });
+
+  it("says where an upload stands, never a number that isn't true: all there is being checked, one without an answer is paused", () => {
+    expect(uploadLine({ state: "uploading", progress: 100 })).toBe("Checking upload…");
+    expect(uploadLine({ state: "verifying", progress: 100 })).toBe("Checking upload…");
+    expect(uploadLine({ state: "queued", progress: 42, lastError: "The server is busy." })).toBe("Paused. It tries again by itself.");
+    expect(uploadLine({ state: "queued", progress: 42, lastError: "You're offline. Check your internet connection and try again." })).toBe("No internet. It tries again by itself.");
+    expect(uploadLine({ state: "queued", progress: null, lastError: null })).toBe("Waiting to upload");
+    expect(uploadLine({ state: "storage_full", progress: null })).toBe("Waiting for space");
+    expect(uploadLine({ state: "failed", progress: null })).toBe("Upload stopped");
+  });
+
+  it("a pause says its real reason where the app knows it, and never asks for what goes on by itself", () => {
+    const line = (why: string | null) => pausedLine(why, "en");
+    expect(line(CONNECTION_WORDS[0])).toBe("No internet. It tries again by itself.");
+    for (const unanswered of [CONNECTION_WORDS[1], CONNECTION_WORDS[2], CONNECTION_WORDS[4]]) expect(line(unanswered)).toBe("The server doesn't answer. It tries again by itself.");
+    // Another network helps here, and only the person can take one: the whole sentence.
+    expect(line(CONNECTION_WORDS[3])).toBe("The server's security certificate wasn't accepted, so EchoLedger didn't connect. Try again on another network.");
+    for (const other of ["The server is busy. Try again in 20 s.", "I/O error: The process cannot access the file (os error 32)", "", null]) expect(line(other)).toBe("Paused. It tries again by itself.");
+  });
+
+  const stopped = (lastError: string | null, imported = true) => stoppedLine({ lastError, imported }, "en");
+  it("one that stopped: interrupted, and that it is safe on this computer, where that is true", () => {
+    // The core checks the file's sum: nobody outside knows what that is.
+    for (const why of ["The server could not verify this upload.", "The server doesn't have all of its audio. Press Try again to upload it.", null]) {
+      expect(stopped(why)).toEqual({ text: "Upload interrupted. Your file is safe on this computer.", again: true });
+      expect(stopped(why, false), "nobody made a file of a call").toEqual({ text: "Upload interrupted. Your recording is safe on this computer.", again: true });
+    }
+  });
+
+  it("one that stopped for a reason a person can use says the reason", () => {
+    const here = "It is still on this computer.";
+    expect(stopped("This recording was deleted. Press Try again to upload it."))
+      .toEqual({ text: `This recording was deleted on the server, so its upload was stopped. ${here}`, again: true });
+    expect(stopped("This file is too large for the server.")).toEqual({ text: `This file is too large for the server. ${here}`, again: true });
+    expect(stopped("Server returned 413: Request Entity Too Large").text).toBe(`This file is too large for the server. ${here}`);
+    expect(stopped("Server returned 403: <html>Forbidden</html>").text).toBe(`The server did not accept this. ${here}`);
+  });
+
+  it("one whose file can't be found here: an imported one is gone, and trying again can't help; a call may lack a side file only, so nothing is said of its sound", () => {
+    for (const why of ["I/O error: No such file or directory (os error 2)", "I/O error: Das System kann die angegebene Datei nicht finden. (os error 2)"]) {
+      expect(stopped(why)).toEqual({ text: "This recording isn't on this computer any more", again: false });
+      expect(stopped(why, false)).toEqual({ text: "Upload interrupted.", again: true });
+    }
+  });
+
+  it("a recording made here may go up in up to three files, one after the other: the core's percent is of one of them, so none is said", () => {
+    const call = { imported: false, lastError: null };
+    expect(uploadLine({ ...call, state: "uploading", progress: 99 })).toBe("Uploading…");
+    expect(uploadLine({ ...call, state: "uploading", progress: 100 }), "the next file may follow").toBe("Uploading…");
+    expect(uploadLine({ ...call, state: "uploading", progress: 1 })).toBe("Uploading…");
+    expect(uploadLine({ ...call, state: "verifying", progress: 100 }), "all of them are there").toBe("Checking upload…");
+    expect(uploadLine({ imported: true, lastError: null, state: "uploading", progress: 99 }), "an imported file is one file").toBe("Uploading… 99%");
   });
 
   it("knows a recording's step from the Library's item", () => {

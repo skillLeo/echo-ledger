@@ -4414,5 +4414,10 @@
     "A line stays as it is when the text would get too long.": "اگر متن بہت لمبا ہو جائے تو سطر جیسی ہے ویسی ہی رہتی ہے۔",
     "Deleting your :brand account erases, after 7 days, everything only it owns: your recordings with their audio, transcripts and screens, your projects with their files and notes, and your devices.": "اپنا :brand اکاؤنٹ حذف کرنے سے، 7 دن بعد، وہ سب کچھ مٹ جاتا ہے جو صرف اسی کا ہے: آپ کی ریکارڈنگز اپنی آڈیو، ٹرانسکرپٹس اور اسکرینز سمیت، آپ کے پروجیکٹس اپنی فائلوں اور نوٹس سمیت، اور آپ کی ڈیوائسز۔",
     "A recording you sent that a teammate saved stays with that teammate.": "آپ کی بھیجی ہوئی جو ریکارڈنگ کسی ساتھی نے محفوظ کر لی وہ اسی ساتھی کے پاس رہتی ہے۔",
-    "A message you wrote on a teammate's request link stays with that teammate.": "جو پیغام آپ نے کسی ساتھی کے درخواست کے لنک پر لکھا وہ اسی ساتھی کے پاس رہتا ہے۔"
+    "A message you wrote on a teammate's request link stays with that teammate.": "جو پیغام آپ نے کسی ساتھی کے درخواست کے لنک پر لکھا وہ اسی ساتھی کے پاس رہتا ہے۔",
+    "A call is running now. When it is over, the AI adds its part of this report by itself. The rest is below.": "ایک کال ابھی جاری ہے۔ جب وہ ختم ہوگی تو AI اس رپورٹ میں اپنا حصہ خود شامل کر دے گا۔ باقی نیچے ہے۔",
+    "A practice is running now. When it is over, the AI adds its part of this report by itself. The rest is below.": "ایک مشق ابھی جاری ہے۔ جب وہ ختم ہوگی تو AI اس رپورٹ میں اپنا حصہ خود شامل کر دے گا۔ باقی نیچے ہے۔",
+    "A call is running now": "ایک کال ابھی جاری ہے",
+    "A call is running now. Try again when it is over.": "ایک کال ابھی جاری ہے۔ اس کے ختم ہونے پر دوبارہ کوشش کریں۔",
+    "A practice is running now. Try again when it is over.": "ایک مشق ابھی جاری ہے۔ اس کے ختم ہونے پر دوبارہ کوشش کریں۔"
 }

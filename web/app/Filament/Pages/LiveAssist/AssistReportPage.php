@@ -9,11 +9,15 @@ use App\Filament\Concerns\LiveAssistOnly;
 use App\Filament\Support\Notice as Notification;
 use App\Filament\Support\Refusal;
 use App\Filament\Support\RtlIcons;
+use App\Jobs\MakeAssistReportJob;
 use App\Models\AssistPrep;
 use App\Models\AssistSession;
 use App\Services\Assist\AssistAsk;
+use App\Services\Assist\AssistBudget;
+use App\Services\Assist\AssistPlans;
 use App\Services\Assist\AssistPrepWork;
 use App\Services\Assist\AssistRecords;
+use App\Services\Assist\AssistReport;
 use App\Services\SettingsRepository;
 use App\Services\Usage\AskOnce;
 use App\Services\Workspaces\CurrentWorkspace;
@@ -34,7 +38,7 @@ use Symfony\Component\HttpFoundation\StreamedResponse;
  * Markdown, Print (or save as PDF from the browser), Delete; since V23-30 "Use again for the next round" copies the
  * session's prep and opens the copy. Only the person's own session in this workspace opens;
  * anyone else's id is the same 404 as an unknown one. While the report is being made, the page looks again every
- * few seconds.
+ * few seconds. A report without the AI's part says why, and has "Try again" when the part does not come by itself.
  */
 class AssistReportPage extends Page
 {
@@ -148,6 +152,20 @@ class AssistReportPage extends Page
             });
     }
 
+    /** "Try again" beside the reason why the report, or the AI's part of it, is missing (MakeAssistReportJob::again()). */
+    public function againAction(): Action
+    {
+        return Action::make('again')->label(__('Try again'))->icon(Heroicon::OutlinedArrowPath)->color('gray')->size('sm')
+            ->visible(fn (): bool => self::canChange() && MakeAssistReportJob::canAskAgain($this->session()))
+            ->action(function (): void {
+                try {
+                    MakeAssistReportJob::again($this->session());
+                } catch (ApiError $e) {
+                    Refusal::notice($e)->warning()->send();
+                }
+            });
+    }
+
     /** The session's prep while it is still there and the person's own here, and they may change things. */
     private function ownPrep(): ?AssistPrep
     {
@@ -166,11 +184,22 @@ class AssistReportPage extends Page
         $session = $this->session();
         $prep = $session->prep;
         $own = $this->ownPrep();
+        $reason = $session->report['ai']['reason'] ?? null;
+        $waits = MakeAssistReportJob::waits($session);
+        // It waits for another call of the same kind, and that one is on. When it is over, the report is on its way.
+        $held = $waits && $reason === AssistBudget::HELD;
+        $on = $held ? app(AssistPlans::class)->onNow($session->user_id) : null;
+        $running = $on !== null && $on->practice === $session->practice;
 
         return [
             'session' => $session,
             'report' => $session->report,
-            'making' => $session->ended() && $session->report_status === 'queued',
+            'making' => $session->ended() && ($session->report_status === 'queued' || ($held && ! $running)),
+            'waitsForCall' => $running,
+            'noAi' => AssistReport::lacksAi($session),
+            // Nobody waits for the part of a call that is too old: then the AI could not.
+            'reason' => ! $waits && in_array($reason, AssistReport::WAITS, true) ? 'unavailable' : $reason,
+            'canAskAgain' => self::canChange() && MakeAssistReportJob::canAskAgain($session),
             'meetingType' => __(AssistRecords::MEETING_TYPES[$prep instanceof AssistPrep ? $prep->meeting_type : 'general']),
             'tz' => app(SettingsRepository::class)->consoleTimezone(),
             'answers' => $this->answers,

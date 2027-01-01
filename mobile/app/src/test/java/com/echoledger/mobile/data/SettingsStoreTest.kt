@@ -3,11 +3,21 @@ package com.echoledger.mobile.data
 import android.util.Base64
 import androidx.datastore.preferences.core.stringPreferencesKey
 import app.cash.turbine.test
+import com.echoledger.mobile.account.SignOuts
 import com.echoledger.mobile.core.Owner
 import com.echoledger.mobile.testsupport.AesGcmSecretCipher
 import com.echoledger.mobile.testsupport.AppTest
 import com.echoledger.mobile.testsupport.rawSettingsValue
 import com.echoledger.mobile.testsupport.settingsDataStoreEdit
+import com.echoledger.mobile.testsupport.waitFor
+import com.echoledger.mobile.util.AppClock
+import java.io.File
+import java.time.Duration
+import java.time.Instant
+import java.time.ZoneOffset
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.runBlocking
@@ -231,7 +241,8 @@ class SettingsStoreTest : AppTest() {
                 deviceName = "n",
                 captionsEnabled = false,
                 appLockEnabled = true,
-                clientId = "c"
+                clientId = "c",
+                recentSearches = listOf("salary")
             )
         }
         store.saveToken("7|eld_secret")
@@ -245,6 +256,7 @@ class SettingsStoreTest : AppTest() {
         assertNull(settings.deviceName)
         assertFalse("preferences survive unpairing", settings.captionsEnabled)
         assertTrue(settings.appLockEnabled)
+        assertEquals("the words searched for do not", emptyList<String>(), settings.recentSearches)
         assertEquals("https://a.example.com", settings.serverUrl)
         assertNull("the token entry itself is removed", app.rawSettingsValue("device_token_enc"))
     }
@@ -255,6 +267,207 @@ class SettingsStoreTest : AppTest() {
         store.clearPairing()
         // Only the sign-in count moves on, at every sign-out: a read begun before it changes nothing after it.
         assertEquals(AppSettings(signIns = 2), store.current())
+    }
+
+    @Test
+    fun `an answer about a sign-in that is over signs nobody out`() = runBlocking {
+        store.saveToken("1|eld_first") { it.copy(serverUrl = "https://a.example.com", deviceId = "d", signIns = 1) }
+        store.saveToken("2|eld_second") { it.copy(signIns = 2, avatarColor = 3) }
+        val here = store.current()
+        val signOuts = SignOuts.signOuts.value
+
+        assertFalse(store.clearPairing(signIn = 1))
+
+        assertEquals("nothing changed", here, store.current())
+        assertEquals("no page forgets what it shows", signOuts, SignOuts.signOuts.value)
+        assertEquals("2|eld_second", store.token())
+        assertTrue("its own does", store.clearPairing(signIn = 2))
+        assertNull(store.token())
+        assertEquals(3L, store.current().signIns)
+        assertFalse("and once is enough", store.clearPairing(signIn = 2))
+    }
+
+    @Test
+    fun `a sign-in that is being saved at that very moment stays`() = runBlocking {
+        store.saveToken("1|eld_first") { it.copy(serverUrl = "https://a.example.com", deviceId = "d", signIns = 1) }
+        val writing = CountDownLatch(1)
+        val write = CountDownLatch(1)
+        val next = async(Dispatchers.IO) {
+            store.saveToken("2|eld_second") {
+                writing.countDown()
+                write.await(20, TimeUnit.SECONDS)
+                it.copy(signIns = it.signIns + 1)
+            }
+        }
+        assertTrue(writing.await(20, TimeUnit.SECONDS))
+        val before = SignOuts.signOuts.value
+        val over = async(Dispatchers.IO) { store.clearPairing(signIn = 1) }
+        // It has looked, and the first sign-in was still the one here: its write waits for the one under way.
+        waitFor("the sign-out to begin") { SignOuts.signOuts.value > before }
+        write.countDown()
+        next.await()
+
+        assertFalse(over.await())
+        assertEquals("2|eld_second", store.token())
+        assertTrue(store.current().paired)
+    }
+
+    // ---- a sign-in that ended here is kept until its server has ended it too --------------------------------------------
+
+    private val pin = "sha256/AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
+    private val stored = "ended_sign_ins_enc"
+
+    private suspend fun signedIn(key: String) =
+        store.saveToken(key) { it.copy(serverUrl = "https://a.example.com", pins = listOf(pin), deviceId = "d") }
+
+    private suspend fun signedOut(key: String) {
+        signedIn(key)
+        assertTrue(store.clearPairing(tellServer = true))
+    }
+
+    private suspend fun keys() = store.endedSignIns().map { it.key }
+
+    /** Typed and the browser's: both end at the same moment, and the second one takes the place of the first. */
+    @Test
+    fun `a key that takes the place of another one leaves that one to be ended`() = runBlocking {
+        signedIn("1|eld_first")
+        store.saveToken("2|eld_second") { it.copy(serverUrl = "https://b.example.com", pins = emptyList()) }
+
+        val ended = store.endedSignIns().single()
+        assertEquals("with its own server and pins", listOf("https://a.example.com", listOf(pin)), listOf(ended.serverUrl, ended.pins))
+        assertEquals("1|eld_first", ended.key)
+        assertEquals("2|eld_second", store.token())
+        signedIn("2|eld_second")
+        assertEquals("the same key is not over", listOf("1|eld_first"), keys())
+    }
+
+    @Test
+    fun `signing out is over at once, and the sign-in that ended is kept, never in the clear`() = runBlocking {
+        val before = System.currentTimeMillis()
+
+        signedOut("7|eld_secret")
+
+        assertNull(store.token())
+        assertFalse(store.current().paired)
+        val ended = store.endedSignIns().single()
+        assertEquals(listOf("https://a.example.com", listOf(pin), "7|eld_secret"), listOf(ended.serverUrl, ended.pins, ended.key))
+        assertTrue("${ended.endedAt}", ended.endedAt in before..System.currentTimeMillis())
+        val raw = app.rawSettingsValue(stored)!!
+        val file = File(app.filesDir, "datastore/echoledger_settings.preferences_pb").readText(Charsets.ISO_8859_1)
+        assertTrue("the file is the one it is kept in", file.contains(raw))
+        listOf(raw, String(Base64.decode(raw, Base64.NO_WRAP), Charsets.ISO_8859_1), file, "$ended", "${listOf(ended)}").forEach {
+            assertFalse(it, it.contains("eld_"))
+        }
+    }
+
+    @Test
+    fun `what is kept is bound to its purpose as the token is`() = runBlocking {
+        val cipher = AesGcmSecretCipher()
+        val bound = SettingsStore(app, cipher)
+        bound.saveToken("7|eld_secret") { it.copy(serverUrl = "https://a.example.com", deviceId = "d") }
+        bound.clearPairing(tellServer = true)
+
+        val raw = Base64.decode(app.rawSettingsValue(stored), Base64.NO_WRAP)
+
+        assertTrue(String(cipher.decrypt(raw, "echoledger.ended_sign_ins".toByteArray())).contains("7|eld_secret"))
+        val rejected = assertThrows(Exception::class.java) { cipher.decrypt(raw, "echoledger.device_token".toByteArray()) }
+        assertNotNull(rejected)
+    }
+
+    @Test
+    fun `a sign-in its server has ended itself is not kept`() = runBlocking {
+        signedIn("7|eld_secret")
+        store.clearPairing()
+        signedIn("8|eld_secret")
+        store.clearPairing(signIn = store.current().signIns)
+
+        assertNull(store.token())
+        assertEquals(emptyList<EndedSignIn>(), store.endedSignIns())
+        assertNull(app.rawSettingsValue(stored))
+    }
+
+    @Test
+    fun `a sign-in in the place of another keeps the one before, with the server and the pins it had`() = runBlocking {
+        signedIn("1|eld_first")
+
+        // As the view model does it: the token goes, the recordings are marked, then the new one is saved.
+        store.dropToken { it.copy(signIns = it.signIns + 1, serverUrl = "https://b.example.com", pins = emptyList()) }
+        store.dropToken { it.copy(account = Owner.of("https://b.example.com", "other@example.test")) }
+        store.saveToken("2|eld_second") { it.copy(deviceId = "e") }
+
+        val ended = store.endedSignIns().single()
+        assertEquals(listOf("https://a.example.com", listOf(pin), "1|eld_first"), listOf(ended.serverUrl, ended.pins, ended.key))
+        assertEquals("2|eld_second", store.token())
+    }
+
+    @Test
+    fun `the newest five are kept, and each key once`() = runBlocking {
+        (1..7).forEach { signedOut("$it|eld_key") }
+        assertEquals((3..7).map { "$it|eld_key" }, keys())
+
+        signedOut("5|eld_key")
+        assertEquals(listOf(3, 4, 6, 7, 5).map { "$it|eld_key" }, keys())
+    }
+
+    @Test
+    fun `after ninety days a sign-in is forgotten, on the phone's storage too`() = runBlocking {
+        val day = Instant.parse("2027-01-01T08:00:00Z")
+        fun on(days: Long, ms: Long = 0) = AppClock.fix(day.plus(Duration.ofDays(days)).plusMillis(ms), ZoneOffset.UTC)
+        try {
+            on(0)
+            signedOut("1|eld_first")
+            on(30)
+            signedOut("2|eld_second")
+            on(90)
+            assertEquals(listOf("1|eld_first", "2|eld_second"), keys())
+
+            on(90, ms = 1)
+            assertEquals(listOf("2|eld_second"), keys())
+            on(0)
+            assertEquals("it is gone, not only left out", listOf("2|eld_second"), keys())
+
+            on(121)
+            assertEquals(emptyList<String>(), keys())
+            assertNull(app.rawSettingsValue(stored))
+        } finally {
+            AppClock.reset()
+        }
+    }
+
+    @Test
+    fun `signing out never fails for a key, a list or a keystore that can't be read`() = runBlocking {
+        signedIn("1|eld_first")
+        plantRaw("device_token_enc", "AAAA")
+        assertTrue(store.clearPairing(tellServer = true))
+        assertFalse(store.current().paired)
+        assertNull(app.rawSettingsValue("device_token_enc"))
+        assertEquals("an unreadable key is not kept", emptyList<String>(), keys())
+
+        plantRaw(stored, "not base64 at all %%%")
+        assertEquals(emptyList<String>(), keys())
+        signedOut("2|eld_second")
+        assertEquals("an unreadable list gives way", listOf("2|eld_second"), keys())
+
+        val refusing = SettingsStore(app, AesGcmSecretCipher(onEncrypt = { check(String(it) == "echoledger.device_token") }))
+        refusing.saveToken("3|eld_third") { it.copy(deviceId = "d") }
+        assertTrue(refusing.clearPairing(tellServer = true))
+        assertNull(refusing.token())
+        assertFalse(refusing.current().paired)
+    }
+
+    @Test
+    fun `what its server has ended goes alone, whatever ended meanwhile`() = runBlocking {
+        signedOut("1|eld_first")
+        val first = store.endedSignIns().single()
+        signedOut("2|eld_second")
+
+        store.forgetEnded(first)
+        store.forgetEnded(first)
+        assertEquals(listOf("2|eld_second"), keys())
+
+        store.forgetEnded(store.endedSignIns().single())
+        assertEquals(emptyList<String>(), keys())
+        assertNull("nothing stays behind", app.rawSettingsValue(stored))
     }
 
     // ---- corrupt and foreign data --------------------------------------------------------------------------------------

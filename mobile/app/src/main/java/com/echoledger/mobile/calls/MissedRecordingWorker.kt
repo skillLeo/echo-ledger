@@ -34,6 +34,7 @@ import com.echoledger.mobile.net.ApiClient
 import com.echoledger.mobile.net.ApiException
 import com.echoledger.mobile.net.NotPairedException
 import com.echoledger.mobile.notify.CallerNameListener
+import com.echoledger.mobile.notify.Notifications.ofAccount
 import com.echoledger.mobile.notify.NotifyGate
 import com.echoledger.mobile.readonly.ReadOnlyTraces
 import com.echoledger.mobile.recording.CallJournal
@@ -213,6 +214,7 @@ object MissedNotice {
             .setAutoCancel(true)
             .setOnlyAlertOnce(true)
             .setSilent(quiet)
+            .ofAccount()
             .build()
         prefs(context).edit().putString(NAMED, items.joinToString(",") { it.ref }).apply()
         runCatching { NotificationManagerCompat.from(context).notify(ID, notification) }

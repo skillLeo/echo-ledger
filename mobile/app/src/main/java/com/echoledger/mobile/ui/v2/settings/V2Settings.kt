@@ -438,7 +438,7 @@ fun V2SettingsScreen(
                 target = r.target,
                 onBack = up,
                 modifier = modifier,
-                onSignedOut = { vm.unpair() },
+                onSignedOut = vm.signedOutByServer(settings.signIns),
                 plan = {
                     AccountPlanSection(settings, r.target) { page("plan", r.highlight, up) }
                 },

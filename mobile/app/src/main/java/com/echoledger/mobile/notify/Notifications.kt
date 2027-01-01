@@ -347,6 +347,7 @@ object Notifications {
             .setStyle(NotificationCompat.BigTextStyle().bigText(text))
             .setAutoCancel(true)
             .setContentIntent(openApp(context))
+            .ofAccount()
         postAs(context, NotifyCategory.USAGE, EVERY_CALL_ID) { builder.build() }
     }
 
@@ -664,7 +665,7 @@ object Notifications {
         firstCaptionLine(words, rec.liveSegments)?.let { line ->
             builder.setStyle(NotificationCompat.BigTextStyle().bigText("$text\n$line"))
         }
-        builder.setTimeoutAfter(DecisionTimeoutWorker.WINDOW_SECONDS * 1000)
+        builder.setTimeoutAfter(DecisionTimeoutWorker.WINDOW_SECONDS * 1000).ofAccount()
         // Android 13+ needs the notification permission; without it the question is in the app's Record tab only.
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
             ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
@@ -717,6 +718,7 @@ object Notifications {
             .setTimeoutAfter(com.echoledger.mobile.overlay.DecisionPopup.DONE_MS)
             .setContentIntent(openApp(context))
             .addAction(0, com.echoledger.mobile.notify.NoticeWords.say(context, "Undo"), undo)
+            .ofAccount()
         runCatching { NotificationManagerCompat.from(context).notify(rec.id.hashCode(), builder.build()) }
     }
 
@@ -775,6 +777,7 @@ object Notifications {
             .setTimeoutAfter(timeoutMs)
             .setContentIntent(openApp(context))
             .addAction(0, com.echoledger.mobile.notify.NoticeWords.say(context, "Undo"), undo)
+            .ofAccount()
         return runCatching { NotificationManagerCompat.from(context).notify(rec.id.hashCode(), builder.build()) }.isSuccess
     }
 
@@ -818,6 +821,7 @@ object Notifications {
             .setAutoCancel(true)
             .setTimeoutAfter(timeoutMs)
             .setContentIntent(openApp(context))
+            .ofAccount()
         if (!transcribe) {
             val transcribeNow = PendingIntent.getBroadcast(
                 context,
@@ -857,6 +861,7 @@ object Notifications {
             .setTimeoutAfter(timeoutMs)
             .setContentIntent(review)
             .addAction(0, com.echoledger.mobile.notify.NoticeWords.drawn(words, words.getString(R.string.cc_grouped_review)), review)
+            .ofAccount()
         return runCatching { NotificationManagerCompat.from(context).notify(GROUPED_ID, builder.build()) }.isSuccess
     }
 
@@ -1203,6 +1208,28 @@ object Notifications {
         PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
     )
 
+    private const val OF_ACCOUNT = "com.echoledger.of_account"
+
+    /** Marks a notice that speaks of somebody's recordings or account: it goes with that person ([forgetAccount]). */
+    internal fun NotificationCompat.Builder.ofAccount(): NotificationCompat.Builder =
+        addExtras(android.os.Bundle().apply { putBoolean(OF_ACCOUNT, true) })
+
+    /** Held while a notice of the account is posted, and while they all go. */
+    private val shade = Any()
+
+    /**
+     * Nobody else reads in the shade what the last person's recordings are called, or what was said in them: after a sign-out,
+     * and when somebody signs in over them, those notices go. One that says how the phone records, or that a recording runs or
+     * waits for its upload, stays.
+     */
+    fun forgetAccount(context: Context) = synchronized(shade) {
+        val manager = context.getSystemService(NotificationManager::class.java) ?: return@synchronized
+        runCatching {
+            manager.activeNotifications.filter { it.notification.extras.getBoolean(OF_ACCOUNT) }.forEach { manager.cancel(it.tag, it.id) }
+        }
+        AfterCallNotice.forget(context)
+    }
+
     /**
      * One activity notification; tapping it opens [sessionId] (or the app). Hidden content on the lock screen. Held back
      * when [category]'s switch or quiet hours say so ([allows]), except one the person [asked] for on that recording
@@ -1219,7 +1246,9 @@ object Notifications {
         category: NotifyCategory = NotifyCategory.OTHER,
         asked: Boolean = false,
         /** Where a tap opens instead of [sessionId] ([MainActivity.OPEN_STORAGE] for a storage alert). */
-        opens: String? = null
+        opens: String? = null,
+        /** The phone's count of sign-ins when it was asked for: nothing is said to whoever has signed in since. */
+        signIn: Long? = null
     ) {
         val channel = when {
             allows(context, category) -> category.channelId
@@ -1247,9 +1276,13 @@ object Notifications {
             .setSilent(silent)
             .setAutoCancel(true)
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+            .ofAccount()
         // The Activity storage alert: the same Get more storage (or Upgrade) as the other storage notifications.
         if (opens == MainActivity.OPEN_STORAGE) addGetMore(context, builder, "activity:$key")
-        NotificationManagerCompat.from(context).notify(key.hashCode(), builder.build())
+        synchronized(shade) {
+            if (signIn != null && liveSettings(context)?.signIns != signIn) return
+            NotificationManagerCompat.from(context).notify(key.hashCode(), builder.build())
+        }
     }
 
     /**

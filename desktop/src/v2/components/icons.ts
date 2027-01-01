@@ -48,6 +48,7 @@ export {
   LucideMaximize2Icon as OpenFullIcon,
   LucideCameraWarningIcon as CameraWarningIcon,
   LucideAudioLinesIcon as WaveIcon,
+  LucideFilmIcon as FilmIcon,
   LucideFileTextIcon as TranscriptIcon,
   LucideUploadIcon as ShareIcon,
   LucideCircleDashedIcon as PendingIcon,

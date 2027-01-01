@@ -131,6 +131,7 @@ class AssistantHost internal constructor(
 
     /** Coming up, Past sessions, the plan, the projects and the profile's name. */
     fun refresh() {
+        val whose = AssistHub.whose
         hub = hub.copy(comingUp = null, past = null, failed = false)
         scope.launch {
             // Every prep, as the desktop reads them: Coming up is the scheduled and armed ones and the drafts with
@@ -139,7 +140,7 @@ class AssistantHost internal constructor(
             val past = async { runCatching { data.preps("done").take(5) } }
             val c = all.await()
             val p = past.await()
-            c.getOrNull()?.let { list -> AssistHub.rearm(list.mapNotNull(PrepRules::armWindow)) }
+            c.getOrNull()?.let { list -> AssistHub.rearm(list.mapNotNull(PrepRules::armWindow), whose) }
             hub = hub.copy(
                 comingUp = c.getOrNull()?.let { PrepRules.comingUp(it).take(COMING_UP) } ?: if (p.isSuccess) emptyList() else null,
                 past = p.getOrNull() ?: emptyList(),
@@ -191,6 +192,7 @@ class AssistantHost internal constructor(
      */
     override fun start(prep: Prep) {
         if (hub.starting != null) return
+        val whose = AssistHub.whose
         hub = hub.copy(starting = prep.id, problem = null)
         scope.launch {
             try {
@@ -201,11 +203,11 @@ class AssistantHost internal constructor(
                     val now = System.currentTimeMillis()
                     val window = PrepRules.armWindow(prep)?.takeIf { it.untilMs > now }
                     if (window != null) {
-                        AssistHub.arm(window.prepId, window.fromMs, window.untilMs)
+                        AssistHub.arm(window.prepId, window.fromMs, window.untilMs, whose)
                     } else {
                         // Its wait is over: armed again on the server, from now.
                         val until = runCatching { data.arm(prep.id) }.getOrNull() ?: (now + PrepSession.ARM_WAIT_MS)
-                        AssistHub.arm(prep.id, now, until)
+                        AssistHub.arm(prep.id, now, until, whose)
                     }
                     refresh()
                 }
@@ -253,6 +255,7 @@ class AssistantHost internal constructor(
      */
     override fun delete(prep: Prep) {
         if (hub.deleting != null) return
+        val whose = AssistHub.whose
         hub = hub.copy(deleting = prep.id, problem = null)
         scope.launch {
             try {
@@ -261,7 +264,7 @@ class AssistantHost internal constructor(
                 hub = hub.copy(comingUp = hub.comingUp?.filterNot { it.id == prep.id })
                 Toast.makeText(context, res.getString(R.string.ca_session_deleted), Toast.LENGTH_SHORT).show()
                 runCatching { data.preps(null) }.getOrNull()?.let { list ->
-                    AssistHub.rearm(list.mapNotNull(PrepRules::armWindow))
+                    AssistHub.rearm(list.mapNotNull(PrepRules::armWindow), whose)
                     hub = hub.copy(comingUp = PrepRules.comingUp(list).take(COMING_UP))
                 }
             } catch (e: kotlinx.coroutines.CancellationException) {

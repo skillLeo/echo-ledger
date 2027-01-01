@@ -18,6 +18,8 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.sizeIn
+import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.DisableSelection
 import androidx.compose.material3.Text
@@ -43,6 +45,7 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
@@ -50,12 +53,14 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.LayoutDirection
 import com.echoledger.mobile.R
 import com.echoledger.mobile.account.AccountFormat
 import com.echoledger.mobile.core.Languages
 import com.echoledger.mobile.core.Speakers
 import com.echoledger.mobile.core.Uncertain
+import com.echoledger.mobile.core.UnsavedLine
 import com.echoledger.mobile.core.ViewChecks
 import com.echoledger.mobile.data.LibraryItem
 import com.echoledger.mobile.data.SegmentDto
@@ -64,6 +69,7 @@ import com.echoledger.mobile.ui.LocalListenAgain
 import com.echoledger.mobile.ui.ShowAs
 import com.echoledger.mobile.ui.TranscriptVersion
 import com.echoledger.mobile.ui.UnclearNote
+import com.echoledger.mobile.ui.asHighAsItsWords
 import com.echoledger.mobile.ui.continuesTurn
 import com.echoledger.mobile.ui.previousVersionId
 import com.echoledger.mobile.ui.unsureParts
@@ -168,7 +174,9 @@ data class LineUi(
     val found: Boolean,
     val spoken: Int,
     /** What to check in [words] ("Check amount"): a number of the view that differs from what was said. */
-    val checks: List<ViewCheckDto> = emptyList()
+    val checks: List<ViewCheckDto> = emptyList(),
+    /** The words typed in it that are not saved and wait ([com.echoledger.mobile.core.UnsavedLines]); null: none do. */
+    val unsaved: UnsavedLine? = null
 )
 
 /** The lines of the transcript as the page shows them (classic's speaker turns, view text, active and found lines). */
@@ -181,7 +189,8 @@ fun lines(
     positionMs: Long,
     foundIndex: Int?,
     kept: Set<Int>,
-    checks: Map<Int, List<ViewCheckDto>> = emptyMap()
+    checks: Map<Int, List<ViewCheckDto>> = emptyMap(),
+    unsaved: Map<Int, UnsavedLine> = emptyMap()
 ): List<LineUi> {
     val speakers = segments.map { it.speaker }
     return segments.mapIndexed { i, s ->
@@ -196,7 +205,8 @@ fun lines(
             active = active,
             found = i == foundIndex,
             spoken = if (active && s.words.isNotEmpty()) s.words.indexOfLast { it.startMs <= positionMs } else -1,
-            checks = if (shown?.getOrNull(i) != null) checks[i].orEmpty() else emptyList()
+            checks = if (shown?.getOrNull(i) != null) checks[i].orEmpty() else emptyList(),
+            unsaved = unsaved[i]
         )
     }
 }
@@ -209,11 +219,18 @@ fun lines(
  * With [words] (UX-23): a long press on the words selects them, with the text toolbar's Copy · Share · Ask about this ·
  * Play from here · Select all; a long press on the speaker or the time, or the turn's ⋮, opens the line's menu
  * ([onActions]); screen readers get the line's menu as an action of the line. Without, a long press anywhere on the line
- * opens its menu.
+ * opens its menu. Under a line whose typed words wait ([LineUi.unsaved]) a small button says so and opens them ([onUnsaved]).
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun TranscriptRow(line: LineUi, canPlay: Boolean, onPlay: (Long) -> Unit, onActions: () -> Unit, words: WordsActions? = null) {
+fun TranscriptRow(
+    line: LineUi,
+    canPlay: Boolean,
+    onPlay: (Long) -> Unit,
+    onActions: () -> Unit,
+    words: WordsActions? = null,
+    onUnsaved: () -> Unit = {}
+) {
     val c = EchoV2.colors
     val haptics = LocalHapticFeedback.current
     val s = line.segment
@@ -291,6 +308,18 @@ fun TranscriptRow(line: LineUi, canPlay: Boolean, onPlay: (Long) -> Unit, onActi
             if (line.checks.isNotEmpty()) CheckMark(line.checks)
             s.check?.let { check ->
                 Text(stringResource(R.string.v2_rec_second_engine, check.text), style = EchoV2.type.meta, color = c.textSecondary)
+            }
+            line.unsaved?.let { waits ->
+                Text(
+                    stringResource(unsavedWords(waits)),
+                    style = EchoV2.type.meta.copy(textDecoration = TextDecoration.Underline),
+                    color = if (waits.draft) c.textSecondary else c.danger,
+                    modifier = Modifier
+                        .asHighAsItsWords(EchoV2.type.meta)
+                        .clickable(role = Role.Button, onClick = onUnsaved)
+                        .sizeIn(minWidth = EchoTokens.Layout.controlTouchMin, minHeight = EchoTokens.Layout.controlTouchMin)
+                        .wrapContentSize(Alignment.CenterStart)
+                )
             }
         }
     }

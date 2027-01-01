@@ -11,7 +11,7 @@ import { changedSpeakerNames } from "../../lib/player";
 import { confirmAction } from "../../lib/confirm";
 import { usePoll } from "../../lib/usePoll";
 import { notesWorking } from "../../views/main/CallNotes";
-import { Badge, Banner, Button, Checkbox, Dialog, EmptyState, Icon, Icons, Loading, Progress, SearchField, Segmented, Skeleton, TextField } from "../components";
+import { Badge, Banner, Button, Checkbox, Dialog, EmptyState, Icon, Icons, Loading, SearchField, Segmented, Skeleton, TextField } from "../components";
 import { sayProblem, type Say } from "./organise";
 import { registerAction } from "../actions/registry";
 import { replaceIn, undoOf } from "./replacePlan";
@@ -545,8 +545,9 @@ export function CallNotesV2({ sessionId, onSeek, say }: { sessionId: string; onS
 }
 
 /**
- * Over the transcript while its default view is written: a small spinner and "Converting to Roman Urdu… 60%" (no
- * percent until the first lines are done). When it could not be written, "Couldn't convert to Roman Urdu" and Try again.
+ * Beside the view switch while the default view is written: "Converting to Roman Urdu… 60%" (no percent until the first
+ * lines are done); its ring is the steps' (Improving), once on the page. When it could not be written, "Couldn't convert
+ * to Roman Urdu" and Try again.
  */
 export function ConvertingLine({ view, percent = null, failed = false, retrying = false, onRetry }: {
   view: TranscriptView | null;
@@ -565,11 +566,7 @@ export function ConvertingLine({ view, percent = null, failed = false, retrying 
     );
   }
   return (
-    <span className="el-converting" role="status" data-testid="converting-line">
-      <span className="el-spinner" aria-hidden="true" />
-      <span className="el-caption el-secondary">{convertingText(view, percent)}</span>
-      {/* How far, once lines are written (classic's slim bar). */}
-      {percent !== null && <Progress value={percent} label={convertingText(view, null)} valueText={`${percent}%`} />}
-    </span>
+    // No live region: a screen reader reads the percent at the ring when asked, and isn't told every one.
+    <span className="el-converting" data-testid="converting-line"><span className="el-caption el-secondary">{convertingText(view, percent)}</span></span>
   );
 }

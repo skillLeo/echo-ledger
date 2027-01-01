@@ -20,6 +20,32 @@ import org.junit.Test
 class ProblemsTest : AppTest() {
     private val fallback = "The link could not be made."
 
+    /** Where nobody can say that a change was not made, the app must not say so either. */
+    @Test
+    fun `a change may be made although only a failure came back, but not after a clear no`() {
+        val perhaps = listOf(
+            java.net.SocketTimeoutException("timeout"),
+            IOException("unexpected end of stream"),
+            IOException(EMPTY_ANSWER),
+            ApiException(500, "Server Error"),
+            ApiException(504, "Request failed (504)")
+        )
+        for (e in perhaps) assertTrue("$e", Problems.mayBeDone(e))
+        val no = listOf(
+            null,
+            ApiException(403, "Not yours."),
+            ApiException(422, "Too long."),
+            NotPairedException(),
+            UnknownHostException("ledger.example"),
+            java.net.ConnectException("Connection refused"),
+            java.net.NoRouteToHostException(),
+            javax.net.ssl.SSLHandshakeException("Handshake failed"),
+            javax.net.ssl.SSLPeerUnverifiedException("Certificate pinning failure!"),
+            IllegalStateException(Problems.SIGN_IN)
+        )
+        for (e in no) assertFalse("$e", Problems.mayBeDone(e))
+    }
+
     @Test
     fun `a failure reads as one plain sentence, whatever threw it`() {
         assertEquals(

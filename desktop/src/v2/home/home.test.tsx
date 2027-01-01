@@ -2,8 +2,10 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import MainApp from "../../views/main/MainApp";
 import { fail, flushAsync, resetTauriMock, respond } from "../../test/tauri";
-import { makeEntitlements, makeItem, makeSettings, makeStatus } from "../../test/fixtures";
+import { makeEntitlements, makeItem, makeSettings, makeStatus, makeUploadItem } from "../../test/fixtures";
 import { resetEntitlementsForTests } from "../../lib/entitlements";
+import { resetImporting } from "../../lib/importing";
+import { noteUploads, resetUploadsNow } from "../../lib/uploadsNow";
 import { HomeV2, checklist, needsAction } from "./HomeV2";
 
 vi.mock("@tauri-apps/api/core", async () => (await import("../../test/tauri")).coreModule);
@@ -66,6 +68,23 @@ describe("HomeV2", () => {
     fireEvent.click(within(screen.getByRole("list", { name: "Recent recordings" })).getByRole("button", { name: "Bilal Usmani · Qureshi Textiles" }));
     expect(p.onOpenRecording).toHaveBeenCalledWith("bilal");
     expect(screen.getByRole("progressbar", { name: "Minutes used" })).toHaveAttribute("aria-valuetext", "212 of 300 minutes used this month");
+  });
+
+  it("a file on its way says what its row in the Library says, while it goes up and once all of it is there (DS-11)", async () => {
+    window.localStorage.clear();
+    resetImporting();
+    resetUploadsNow();
+    const upload = makeUploadItem("u1", { imported: true, title: "Interview", state: "uploading", progress: 42, sessionId: "file" });
+    respond("library_list", [makeItem("file", { title: "Interview", source_app: "voice_note", status: "uploading", transcript: null }), ...ITEMS]);
+    render(<HomeV2 status={makeStatus()} {...props()} />);
+    await act(flushAsync);
+    const row = () => within(screen.getByRole("list", { name: "Recent recordings" })).getByText("Interview").closest("li");
+    act(() => noteUploads([upload]));
+    expect(row()).toHaveTextContent("Uploading… 42%");
+    act(() => noteUploads([{ ...upload, progress: 100 }]));
+    act(() => noteUploads([]));
+    expect(row()).toHaveTextContent("Uploaded");
+    expect(row()).not.toHaveTextContent("Waiting");
   });
 
   it("while recording the strip says so and offers Stop", async () => {

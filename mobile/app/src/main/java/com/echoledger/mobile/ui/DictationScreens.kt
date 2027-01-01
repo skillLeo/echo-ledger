@@ -35,6 +35,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -261,7 +262,8 @@ fun DictationSettingsContent(vm: MainViewModel, settings: AppSettings, history: 
         SnippetsSection(settings.dictationSnippets) { list ->
             vm.updateSettings { it.copy(dictationSnippets = DictationText.cleanSnippets(list)) }
         }
-        HistorySection(history)
+        // Another person, or the same one known at last: the list is read again.
+        key(settings.signIns, settings.account) { HistorySection(history) }
     }
 }
 

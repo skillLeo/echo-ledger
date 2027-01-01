@@ -287,6 +287,9 @@ class DictationSession(
     @Volatile private var usage: LiveUsage.Run? = null
     private var turns = DictationTurns()
 
+    /** The sign-in this dictation began in: its text is that person's, whoever is here at its end. */
+    @Volatile private var began: AppSettings? = null
+
     /** This dictation's busy refusals (CA-A9). */
     @Volatile private var capacity = SttCapacity.Plan()
 
@@ -325,6 +328,7 @@ class DictationSession(
         _ui.value = DictationUi(DictationPhase.Connecting, unheard = true)
         scope.launch {
             val settings = graph.settings.current()
+            began = settings
             val api = graph.api()
             val message = when {
                 api == null -> DictationTokens.NOT_PAIRED
@@ -634,7 +638,7 @@ class DictationSession(
         )
         var copied = false
         if (insert && text.isNotBlank()) {
-            DictationHistory.of(context).add(Instant.now().toString(), text)
+            DictationHistory.of(context).add(Instant.now().toString(), text, began)
             // Closed since the person let go: another app's field may have the cursor now, so the words stay in the
             // history only. Asked on the main thread, where the keyboard closes. After a long wait for an engine another
             // field may have it too: copied, never typed.

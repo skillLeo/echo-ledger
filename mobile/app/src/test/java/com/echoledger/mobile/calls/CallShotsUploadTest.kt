@@ -8,6 +8,7 @@ import androidx.work.WorkInfo
 import androidx.work.WorkManager
 import androidx.work.testing.TestListenableWorkerBuilder
 import androidx.work.workDataOf
+import com.echoledger.mobile.core.Owner
 import com.echoledger.mobile.testsupport.AppTest
 import com.echoledger.mobile.testsupport.FakeServer
 import com.echoledger.mobile.testsupport.pairLocally
@@ -178,18 +179,40 @@ class CallShotsUploadTest : AppTest() {
         assertTrue(!CallShotsStore.dismissed(app, session))
     }
 
-    /** Signed out: what was kept for the account's recordings goes; whether photo access was asked stays the phone's. */
+    /**
+     * Signed out: what was kept for the account's recordings goes, but for the pictures that are still to be added; whether
+     * photo access was asked stays the phone's.
+     */
     @Test
     fun signingOutForgetsWhatWasKeptForTheAccount() {
+        val picked = listOf(CallShot(Uri.parse("file:///b.png"), start + 1_000, 1_000))
         CallShotsStore.markAsked(app)
         CallShotsStore.markAdded(app, session, listOf("file:///a.png"))
         CallShotsStore.dismiss(app, session)
-        CallShotsStore.want(app, "call-5", start, 60_000, listOf(CallShot(Uri.parse("file:///b.png"), start + 1_000, 1_000)))
+        CallShotsStore.want(app, "call-5", start, 60_000, picked)
         CallShotsStore.clearAccount(app)
         assertTrue(CallShotsStore.asked(app))
         assertEquals(emptySet<String>(), CallShotsStore.added(app, session))
         assertTrue(!CallShotsStore.dismissed(app, session))
-        assertNull(CallShotsStore.wanted(app, "call-5"))
+        assertEquals(picked, CallShotsStore.wanted(app, "call-5")?.shots)
+    }
+
+    /** Written by an older version, which named nobody: whoever is here, and from the next sign-in on the person before. */
+    @Test
+    fun aPickOfAnOlderVersionBelongsToWhoWasHereWhenSomebodyElseSignsIn() {
+        val line = "$start,60000\n${start + 1_000},1000,file:///b,c.png"
+        app.getSharedPreferences("call_shots", 0).edit().putString("wanted:old", line).commit()
+        val picked = CallShotsStore.Wanted(start, 60_000, listOf(CallShot(Uri.parse("file:///b,c.png"), start + 1_000, 1_000)))
+        assertEquals(mapOf("old" to picked), CallShotsStore.picks(app))
+
+        val (ana, omar) = listOf("ana@example.com", "omar@example.com").map { Owner.of("https://ledger.example.com", it) }
+        CallShotsStore.stamp(app, previous = ana, next = ana)
+        assertEquals("the same person", picked, CallShotsStore.wanted(app, "old"))
+        CallShotsStore.stamp(app, previous = ana, next = omar)
+        CallShotsStore.stamp(app, previous = omar, next = ana)
+        assertEquals("hers, also after the next ones", picked.copy(owner = ana), CallShotsStore.wanted(app, "old"))
+        CallShotsStore.waits(app, "old", session)
+        assertEquals(picked.copy(owner = ana, sessionId = session), CallShotsStore.wanted(app, "old"))
     }
 
     /** After a sync: what was kept for recordings gone from the Library (the bin's included) and the phone goes. */
@@ -201,12 +224,15 @@ class CallShotsUploadTest : AppTest() {
         CallShotsStore.dismiss(app, "01JGONEFORGOOD000000000000")
         CallShotsStore.want(app, "call-6", start, 60_000, shot)
         CallShotsStore.want(app, "call-gone", start, 60_000, shot)
-        CallShotsStore.prune(app, sessions = setOf(session), localIds = setOf("call-6"))
+        val (here, other) = listOf("here@example.com", "other@example.com").map { Owner.of(server.baseUrl, it) }
+        CallShotsStore.want(app, "call-own", start, 60_000, shot, owner = here)
+        CallShotsStore.want(app, "call-theirs", start, 60_000, shot, owner = other)
+        CallShotsStore.prune(app, sessions = setOf(session), localIds = setOf("call-6"), current = here)
         assertEquals(setOf("file:///a.png"), CallShotsStore.added(app, session))
         assertEquals(emptySet<String>(), CallShotsStore.added(app, "01JGONEFORGOOD000000000000"))
         assertTrue(!CallShotsStore.dismissed(app, "01JGONEFORGOOD000000000000"))
         assertTrue(CallShotsStore.wanted(app, "call-6") != null)
-        assertNull(CallShotsStore.wanted(app, "call-gone"))
+        assertEquals("somebody else's Library knows of theirs", setOf("call-6", "call-theirs"), CallShotsStore.picks(app).keys)
     }
 
     /** Pictures picked after the call was sent go to its recording, though the sheet opened before it had one. */

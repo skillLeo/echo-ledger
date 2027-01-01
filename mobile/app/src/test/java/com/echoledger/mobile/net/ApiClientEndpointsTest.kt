@@ -52,7 +52,50 @@ class ApiClientEndpointsTest {
         return matching.single()
     }
 
+    // ---- an edited line -------------------------------------------------------------------------------------------
+
+    @Test
+    fun `an edited line says what it was, and newer words come back instead of being written over`() = runBlocking {
+        val path = "/api/transcripts/${ServerFixtures.TRANSCRIPT_ID}"
+        val now = ServerFixtures.transcript()
+        server.on("PATCH", path, FakeServer.json(200, now))
+        suspend fun edit() = client().editLine(ServerFixtures.TRANSCRIPT_ID, 1, "New words", was = "Old words")
+
+        val saved = edit() as ApiClient.EditedLine.Saved
+
+        assertEquals(listOf("Hello there.", "Hi, thanks for calling."), saved.transcript.segments.map { it.text })
+        assertEquals("""{"edits":[{"index":1,"text":"New words","was":"Old words"}]}""", only("PATCH", path).bodyText())
+        for (code in listOf("line_changed", "transcript_replaced")) {
+            server.on("PATCH", path, FakeServer.json(409, """{"message":"Newer.","code":"$code","index":1,"transcript":$now}"""))
+            assertEquals(code, saved.transcript, (edit() as ApiClient.EditedLine.Newer).now)
+        }
+        // Any other no is one as before, also with a transcript in it or without the newer words.
+        val others = listOf(
+            409 to """{"message":"Not ready.","code":"transcript_not_ready","transcript":$now}""",
+            422 to """{"message":"No such line.","code":"segment_not_found"}""",
+            409 to """{"message":"Newer.","code":"line_changed"}""",
+            409 to """{"message":"Newer.","code":"line_changed","transcript":{"id":5}}"""
+        )
+        for ((status, body) in others) {
+            server.on("PATCH", path, FakeServer.json(status, body))
+            val refused = runCatching { edit() }.exceptionOrNull()
+            assertEquals(body, status, (refused as? ApiException)?.status)
+        }
+    }
+
     // ---- pairing and configuration ------------------------------------------------------------------------------
+
+    @Test
+    fun `a sign-out ends the sign-in of its own key and says nothing else`() = runBlocking {
+        server.on("POST", "/api/devices/sign-out", FakeServer.empty(204))
+
+        assertTrue(client().signOut())
+
+        val request = only("POST", "/api/devices/sign-out")
+        assertEquals("Bearer $token", request.headers["Authorization"])
+        assertEquals("application/json", request.headers["Accept"])
+        assertEquals("{}", request.bodyText())
+    }
 
     @Test
     fun `register posts the pairing request without credentials and parses the registration`() = runBlocking {

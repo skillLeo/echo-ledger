@@ -18,7 +18,7 @@ import {
   Badge, Banner, Button, Card, Dialog, PickBox, useFocusTrap, EmptyState, Icons, List, ListRow, ListSection, Loading, SearchField, SkeletonRow,
   Toast, ToastRegion, BackToTop, scrollRootOf, LabelMark,
 } from "../components";
-import { binHours, binSentence, eraseInWords, groupTitle, heardLang, isUntranscribed, recordings, trashTime, rowModel, rowState, TIME_ONLY_GROUPS, type RowModel, type SavedView } from "./model";
+import { binHours, binSentence, comingModel, eraseInWords, groupTitle, heardLang, isUntranscribed, recordings, trashTime, rowModel, rowState, TIME_ONLY_GROUPS, type RowModel, type SavedView } from "./model";
 import { RecordingRow } from "./RecordingRow";
 import { useFitRow, useTabsFit } from "./fitRow";
 import { usePageTitle } from "../pageTitle";
@@ -48,9 +48,13 @@ import { recordingName, type SortKey } from "../../lib/library";
 import { beginRecordingDrag, dragJustEnded, dragLabel } from "../../lib/dragMove";
 import { changePreferences, DENSITIES, loadPreferences, PREFERENCES_EVENT, type Density, type Preferences } from "../../lib/shell";
 import { RecordingPage, type PaneHandle } from "./RecordingPage";
+import { asNew, importOpened } from "../../lib/importing";
 import { useRowViews } from "../../lib/rowViews";
 import { LibraryTop, type LibraryTopProps } from "./LibraryTop";
-import { QueueV2, queueNeedsCount, queueNotice, useNotUploaded } from "./QueueV2";
+import { useReadyTimes } from "./readyIn";
+import { useTranscribeAgain } from "./tryAgain";
+import { filesOf, QueueV2, queueNeedsCount, queueNotice, useComing, useNotUploaded } from "./QueueV2";
+import { Glide } from "./Glide";
 import { useLibraryQueue } from "../../views/main/LibraryQueue";
 import { addToListMenu, listKey, NewLabelFor, rowLabels, useLists } from "./lists";
 import { columnsMenu, LibraryTable, loadColumns, loadLayout, saveColumns, saveLayout, type Column, type Layout } from "./LibraryTable";
@@ -298,6 +302,7 @@ export function LibraryV2({ onImport, onRecord, openRequest, viewRequest, review
       }
       setLastOpened(null);
       setOpened(rememberOpened(id));
+      importOpened(id);
       setReadHere((r) => (r.has(id) ? r : new Set(r).add(id)));
       // Read on every device (POST /api/sessions/{id}/opened). Offline it stays read here; the dot is only a hint.
       void api.markOpened(id).catch(() => undefined);
@@ -400,6 +405,7 @@ export function LibraryV2({ onImport, onRecord, openRequest, viewRequest, review
     if (now.items?.find((i) => i.id === id)?.opened === false && !now.readHere.has(id)) setHeld((h) => new Set(h).add(id));
     setHeldOpened((h) => h ?? now.opened);
     setOpened(rememberOpened(id));
+    importOpened(id);
     setReadHere((r) => (r.has(id) ? r : new Set(r).add(id)));
     void api.markOpened(id).catch(() => undefined);
   }, []);
@@ -510,6 +516,7 @@ export function LibraryV2({ onImport, onRecord, openRequest, viewRequest, review
   // Library syncs, for the title the server may have written in Roman Urdu meanwhile. (`synced`: the server's list has
   // come at least once, the local list being empty on a new computer until then; the first day, PR-H06, waits for it.)
   const rowViews = useRowViews(items, quietSync);
+  useReadyTimes(items, rowViews.summaryFor);
   // Which recordings it imported and the projects: read at the start and with each change of the library.
   libraryChanged.current = loadImported;
   useEffect(() => loadImported(), [loadImported]);
@@ -859,16 +866,24 @@ export function LibraryV2({ onImport, onRecord, openRequest, viewRequest, review
   }, [scope, applied, query, tab]);
   // Only pinned recordings on screen already (Marked is Pinned alone): no Pinned section of its own.
   const onlyPinned = applied.marked?.values.length === 1 && applied.marked.values[0] === "pinned" && applied.marked.op !== "is_not";
-  // A recording whose upload failed stands in the queue above ("Not uploaded", with Open and Try again). The server's row
-  // of the same recording would say Waiting to upload or Failed beside it, so it is left out while that one is there (not
-  // in Needs you, which has its own list, and not while recordings are picked: the queue is away then).
-  const notUploaded = useNotUploaded(queue, items);
-  const inQueue = baseView === "needs" || selecting || picked.size > 0 ? null : notUploaded.queued;
-  const listed = useMemo(() => (inQueue?.size ? shownItems.filter((i) => !inQueue.has(i.id)) : shownItems), [shownItems, inQueue]);
+  // A file on its way, and a recording whose upload failed, stand in the queue above ("Not uploaded", with Open and Try
+  // again). The server's row of the same recording would say Waiting to upload or Failed beside it, so it is left out
+  // while that one is there (not in Needs you, which has its own list, and not while recordings are picked: the queue is
+  // away then). One that is through is asked for at once, so its row takes over.
+  // A file brought in here stands with them until its recording is ready: then it goes to its day.
+  const notUploaded = useNotUploaded(queue, items, quietSync);
+  const coming = useComing(items, rowViews.summaryFor);
+  const transcribeAgain = useTranscribeAgain(say);
+  const queueAway = baseView === "needs" || selecting || picked.size > 0;
+  const filesHere = [...coming.map((i) => i.id), ...filesOf(queue, notUploaded.listed).map((f) => f.item.id)].join(" ");
+  const listed = useMemo(() => {
+    const above = queueAway ? null : new Set([...notUploaded.queued, ...coming.map((i) => i.id)]);
+    return above?.size ? shownItems.filter((i) => !above.has(i.id)) : shownItems;
+  }, [shownItems, queueAway, notUploaded, coming]);
   const groups = useMemo(() => sections(listed, choice.group, choice.sort, heldOpened ?? opened, !onlyPinned),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [listed, choice, opened, heldOpened, onlyPinned]);
-  const shown = useMemo(() => groups.filter((g) => !collapsed.has(g.key)).flatMap((g) => g.items), [groups, collapsed]);
+  const shown = useMemo(() => [...(queueAway ? [] : coming), ...groups.filter((g) => !collapsed.has(g.key)).flatMap((g) => g.items)], [groups, collapsed, queueAway, coming]);
   const matching = shownItems.length;
   const filtersOn = activeSections(spec).length;
   // Row 2 never cuts a label: the end's words go first, then the tabs scroll (fitRow.ts).
@@ -2047,6 +2062,23 @@ export function LibraryV2({ onImport, onRecord, openRequest, viewRequest, review
     </ToastRegion>
   );
 
+  /** A recording's row, the same in the list and in the group Importing. */
+  const again = (item: LibraryItem) => (choosing ? null : transcribeAgain(item));
+  const recordingRow = (item: LibraryItem, r: RowModel) => (
+    <RecordingRow key={item.id} item={item} r={r} compact={density === "compact"} choosing={choosing} picked={picked.has(item.id)}
+      labels={rowLabels(item, listByKey, labelsV2)}
+      labelChips={labelsV2}
+      onLabel={(key) => quick("labels", key)}
+      recovered={recovered.has(item.id) ? <Badge tone="accent">{t(RECOVERED_CHIP)}</Badge> : null}
+      onClick={(e) => rowClick(item, e)} onPointerDown={(e) => rowDrag(item, e)} onContextMenu={(e) => rowMenu(item, e)}
+      onPick={(e) => pickRow(item, e)} last={lastOpened?.id === item.id} unread={item.opened === false && !readHere.has(item.id)}
+      current={paneOn && paneId === item.id && !choosing}
+      important={!!item.important}
+      menu={rowMenuOn ? { label: t("More for :title", { title: r.title }), open: !!rowMenuAt?.chevron && rowMenuAt.rowId === item.id, active: rowMenuAt?.rowId === item.id,
+        onOpen: (chevron) => (rowMenuAt?.chevron && rowMenuAt.rowId === item.id ? setRowMenuAt(null) : openRowMenu(item, { anchor: chevron.getBoundingClientRect() }, true)) } : undefined}
+      actions={choosing || rowMenuOn ? undefined : rowActions(item, r)} again={again(item)} />
+  );
+
   const labelName = (key: string) => lists?.find((l) => l.key === key)?.name ?? prepared.names.labels.get(key) ?? key;
   const labelColour = (item: LibraryItem, label: string) => lists?.find((l) => l.key === listKey(label))?.color ?? item.label_colors?.[label] ?? null;
   // labels_v2: a recording page's chips look as its row's do, the label's own colour and its icon (without the flag
@@ -2252,7 +2284,8 @@ export function LibraryV2({ onImport, onRecord, openRequest, viewRequest, review
           )}
           {!trash && !choosing && (
             <QueueV2 queue={queue} reviewRequest={reviewRequest} openWaiting={baseView === "needs"} parts={baseView === "needs" ? "needs" : "progress"}
-              known={notUploaded} onOpen={setOpenId} />
+              known={notUploaded} coming={coming.map((item) => ({ id: item.id, row: recordingRow(item, comingModel(item, rowViews.summaryFor(item))) }))}
+              onOpen={setOpenId} compact={density === "compact"} />
           )}
           {!trash && found.length > 0 && (
             <section className="el-group el-hits" aria-label={t("Matches in transcripts")}>
@@ -2321,6 +2354,9 @@ export function LibraryV2({ onImport, onRecord, openRequest, viewRequest, review
               action={<Button variant="primary" onClick={() => void load()}>{t("Try again")}</Button>} />
           ) : !items ? (
             <Loading label={t("Loading recordings")}>{Array.from({ length: 7 }, (_, i) => <SkeletonRow key={i} />)}</Loading>
+          ) : prepared.facts.length === 0 && filesHere && baseView !== "needs" ? (
+            // The first file of a new library is on its way: it stands above, and nothing says beside it that there is nothing.
+            null
           ) : prepared.facts.length === 0 && needsHere === 0 && scope.kind === "view" && scope.view === "all" ? (
             <EmptyState icon={Icons.LibraryIcon} title={t("No recordings yet")}
               body={t("Calls and meetings you record on this computer or your phone, and files you import, appear here.")}
@@ -2340,7 +2376,7 @@ export function LibraryV2({ onImport, onRecord, openRequest, viewRequest, review
               action={<Button onClick={() => show(ALL_SCOPE, {}, true)}>{t("Show all")}</Button>} />
           ) : layout === "table" ? (
             <LibraryTable viewsOf={rowViews.summaryFor} groups={groups} columns={columns} collapsed={collapsed} onFold={fold} selecting={choosing} picked={picked}
-              onRow={rowClick} onRowMenu={rowMenu} onRowPointerDown={rowDrag} recovered={recovered} onPick={pickRow}
+              onRow={rowClick} onRowMenu={rowMenu} onRowPointerDown={rowDrag} recovered={recovered} onPick={pickRow} again={again}
               onPickAll={() => (allPicked ? setPicked(new Set()) : pickAll())}
               rowActions={(item) => <Menu label={t("More for :title", { title: recordingName(item.title) })} items={() => menuFor([item.id])} button={{ variant: "quiet", size: "sm", icon: Icons.MoreIcon }} />} />
           ) : (
@@ -2355,27 +2391,12 @@ export function LibraryV2({ onImport, onRecord, openRequest, viewRequest, review
                       onToggle: () => setPicked((p) => toggleGroup(g.items, p)),
                     } : undefined} />
                 ) : null,
-                ...(collapsed.has(g.key) ? [] : g.items).map((item) => {
-                  // In a date group (Today, Yesterday, This week) a row says only the time: its heading says the day.
-                  const r = rowModel(item, undefined, rowViews.summaryFor(item), TIME_ONLY_GROUPS.has(g.key));
-                  return (
-                    <RecordingRow key={item.id} item={item} r={r} compact={density === "compact"} choosing={choosing} picked={picked.has(item.id)}
-                      labels={rowLabels(item, listByKey, labelsV2)}
-                      labelChips={labelsV2}
-                      onLabel={(key) => quick("labels", key)}
-                      recovered={recovered.has(item.id) ? <Badge tone="accent">{t(RECOVERED_CHIP)}</Badge> : null}
-                      onClick={(e) => rowClick(item, e)} onPointerDown={(e) => rowDrag(item, e)} onContextMenu={(e) => rowMenu(item, e)}
-                      onPick={(e) => pickRow(item, e)} last={lastOpened?.id === item.id} unread={item.opened === false && !readHere.has(item.id)}
-                      current={paneOn && paneId === item.id && !choosing}
-                      important={!!item.important}
-                      menu={rowMenuOn ? { label: t("More for :title", { title: r.title }), open: !!rowMenuAt?.chevron && rowMenuAt.rowId === item.id, active: rowMenuAt?.rowId === item.id,
-                        onOpen: (chevron) => (rowMenuAt?.chevron && rowMenuAt.rowId === item.id ? setRowMenuAt(null) : openRowMenu(item, { anchor: chevron.getBoundingClientRect() }, true)) } : undefined}
-                      actions={choosing || rowMenuOn ? undefined : rowActions(item, r)} />
-                  );
-                }),
+                // In a date group (Today, Yesterday, This week) a row says only the time: its heading says the day.
+                ...(collapsed.has(g.key) ? [] : g.items).map((item) => recordingRow(item, rowModel(asNew(readHere.has(item.id) ? { ...item, opened: true } : item), undefined, rowViews.summaryFor(item), TIME_ONLY_GROUPS.has(g.key)))),
               ])}
             </List>
           )}
+          <Glide root={root} on={choosing ? "" : filesHere} />
           {/* UX-25: after one screen down, ↑ at the list's bottom end corner (Home, ⌘↑ and Ctrl+Home too). */}
           {items && <BackToTop />}
         </div>

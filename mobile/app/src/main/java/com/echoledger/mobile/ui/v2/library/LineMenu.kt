@@ -1,9 +1,12 @@
 package com.echoledger.mobile.ui.v2.library
 
+import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -17,6 +20,8 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import com.echoledger.mobile.R
+import com.echoledger.mobile.core.UnsavedLine
+import com.echoledger.mobile.core.UnsavedLines
 import com.echoledger.mobile.core.ViewChecks
 import com.echoledger.mobile.data.LearnOfferDto
 import com.echoledger.mobile.data.SegmentDto
@@ -173,32 +178,79 @@ private fun NamesNotHere(speakers: Int, unread: Boolean, onReadAgain: () -> Unit
 }
 
 /**
+ * What is said of typed words the server does not have, in their sheet and on the button under their line: never sent, not saved,
+ * or nobody could say.
+ */
+@StringRes
+internal fun unsavedWords(line: UnsavedLine): Int = when {
+    line.draft -> R.string.v2_line_not_saved_yet
+    line.unsure -> R.string.v2_line_unsure
+    else -> R.string.v2_vm_ws_the_line_could_not_be_saved
+}
+
+/**
  * Edit line: the line's own words (never a Show as view's), saved when they changed. The sheet stays, with the words as
- * typed, while they are [saving] and when the save [failed]; the caller closes it once they are saved.
+ * typed, while they are [saving]; the caller closes it once they are saved. What is typed goes to [onType] letter by letter, so
+ * closing the sheet loses nothing; only [onDiscard] gives it up (null: nothing was typed, or it is on its way). [typed]: the
+ * words that waited. [failed]: why the last try saved nothing. [newer]: [text] is what another device wrote there meanwhile; it
+ * stands above the typed words, which go only when the person tries again.
  */
 @Composable
-fun EditLineSheet(text: String, saving: Boolean, failed: Boolean, onSave: (String) -> Unit, onDismiss: () -> Unit) {
-    var words by remember { mutableStateOf(text) }
-    val changed = words.trim().isNotEmpty() && words.trim() != text.trim()
+fun EditLineSheet(
+    text: String,
+    saving: Boolean,
+    failed: String?,
+    onSave: (String) -> Unit,
+    onDismiss: () -> Unit,
+    newer: Boolean = false,
+    typed: String? = null,
+    onType: (String) -> Unit = {},
+    onDiscard: (() -> Unit)? = null
+) {
+    var words by remember { mutableStateOf(typed ?: text) }
+    val changed = !UnsavedLines.same(words, text)
+    // A transcript's line can be longer than an edit may be: it is said, and nothing of it is cut off.
+    val tooLong = changed && words.trim().let { it.codePointCount(0, it.length) } > LINE_MAX
+    // A save that failed may have gone through all the same: after one, the words that stood there before are saved too.
+    val toSave = !UnsavedLines.same(words, "") && !tooLong && (failed != null || changed)
     EchoBottomSheet(onDismiss = onDismiss, title = stringResource(R.string.v2_line_edit)) {
         Column(
-            Modifier.fillMaxWidth().padding(horizontal = EchoTokens.Layout.pagePaddingMobile, vertical = EchoTokens.Space.s8),
+            Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
+                .padding(horizontal = EchoTokens.Layout.pagePaddingMobile, vertical = EchoTokens.Space.s8),
             verticalArrangement = Arrangement.spacedBy(EchoTokens.Space.s12)
         ) {
+            if (newer) {
+                Text(text, style = EchoV2.type.content(text, EchoV2.type.body), color = EchoV2.colors.textPrimary)
+                EchoBanner(stringResource(R.string.v2_line_newer), EchoBannerKind.Warning)
+            }
+            // Above the words as well: they fill several screens by then, and what stands under them is out of sight.
+            if (tooLong) EchoBanner(stringResource(R.string.v2_acct_err_too_long, LINE_MAX), EchoBannerKind.Error)
             EchoTextField(
                 words,
-                { words = it.take(LINE_MAX) },
+                {
+                    words = it
+                    onType(it)
+                },
                 stringResource(R.string.v2_line_edit),
-                error = if (failed) stringResource(R.string.v2_vm_ws_the_line_could_not_be_saved) else null,
+                error = if (tooLong) stringResource(R.string.v2_acct_err_too_long, LINE_MAX) else failed,
                 enabled = !saving,
                 singleLine = false
             )
             EchoButton(
-                stringResource(R.string.v2_rec_save),
+                stringResource(if (newer) R.string.v2_try_again else R.string.v2_rec_save),
                 { onSave(words.trim()) },
                 Modifier.fillMaxWidth(),
-                enabled = changed,
-                loading = saving
+                enabled = toSave,
+                loading = saving,
+                loadingText = stringResource(R.string.v2_acct_picture_saving)
+            )
+            // Always there, so that the sheet keeps its height with the first letter typed and while it saves.
+            EchoButton(
+                stringResource(R.string.v2_vn_discard),
+                { onDiscard?.invoke() },
+                Modifier.fillMaxWidth(),
+                kind = EchoButtonKind.Quiet,
+                enabled = onDiscard != null
             )
         }
     }

@@ -39,7 +39,10 @@ import { AskV2 } from "../ask/AskV2";
 import { RulesV2 } from "./Rules";
 import { RecordingsTab } from "./RecordingsTab";
 import { useFrontRefresh, useLiveLibrary } from "../library/liveLibrary";
-import { QueueV2, queueFor, queueNotice, useNotUploaded } from "../library/QueueV2";
+import { Glide } from "../library/Glide";
+import { filesOf, QueueV2, queueFor, queueNotice, useComing, useNotUploaded } from "../library/QueueV2";
+import { useReadyTimes } from "../library/readyIn";
+import { useTranscribeAgain } from "../library/tryAgain";
 import { useLibraryQueue } from "../../views/main/LibraryQueue";
 import { useRowViews } from "../../lib/rowViews";
 import { FilesTab, fileLine } from "./FilesTab";
@@ -225,7 +228,8 @@ export function WorkspaceV2({
   // What is on its way into this project (an import with its percent), as the Library's queue says it.
   const queue = useLibraryQueue(useCallback<Notify>((text, error, target) => queueNotice(say, text, error, target), [say]));
   const projectQueue = useMemo(() => queueFor(queue, project.id), [queue, project.id]);
-  const notUploaded = useNotUploaded(projectQueue, items);
+  const notUploaded = useNotUploaded(projectQueue, items, live.quietSync);
+  const page = useRef<HTMLDivElement>(null);
   const load = useCallback(async () => {
     setWsFailed(null);
     try {
@@ -259,6 +263,12 @@ export function WorkspaceV2({
   const ownCount = own ? own.length : null;
   // Its rows' "Converting to Roman Urdu… 60%", as the Library's rows say it.
   const rowViews = useRowViews(own, live.quietSync);
+  // From all of the person's recordings, not this project's alone: what they took is learned from the newest.
+  useReadyTimes(items, rowViews.summaryFor);
+  // A file brought into it stands with those that still go up until its recording is ready, as in the Library.
+  const coming = useComing(own, rowViews.summaryFor);
+  const again = useTranscribeAgain(say);
+  const above = useMemo(() => new Set([...notUploaded.queued, ...coming.map((i) => i.id)]), [notUploaded, coming]);
   // Classic's summary: how many, and when the last call was.
   const lastCall = useMemo(() => (own ? latestStart(own) : undefined), [own]);
   const summary = ownCount === null ? null : summaryLine(ownCount, lastCall, v2 ? ws?.files.length : null);
@@ -293,7 +303,7 @@ export function WorkspaceV2({
     // With projects_v2 the page is as wide as All projects, the list it opens from: its eight tabs (Submissions too) keep
     // to one row in English at the usual sizes, and going between the two doesn't change the width. Its breadcrumb is the
     // way back (Projects › its folders), so the back button stays only where there's no breadcrumb.
-    <div className={v2 ? "el-page" : "el-page el-page--narrow"} data-v2="workspace">
+    <div className={v2 ? "el-page" : "el-page el-page--narrow"} data-v2="workspace" ref={page}>
       {!(v2 && onProjects) && <Button variant="quiet" size="sm" icon={Icons.ChevronStartIcon} directional className="el-page__back" onClick={onBack}>{parent ? parent.name : placeText("name")}</Button>}
       <header className={`el-page__head el-page__head--top${v2 ? " el-pv2-project__head" : ""}`}>
         <PanelToggle />
@@ -325,7 +335,7 @@ export function WorkspaceV2({
       </header>
       <Tabs label={t("Project")} value={tabs.some((item) => item.value === tab) ? tab : tabs[0].value} onChange={setTab} tabs={tabs}>
         {tab === "overview" && v2 && (
-          <ProjectOverview projectName={project.name} recent={newest} ws={ws} aiOn={aiNotes && !askLocked && ws?.ai.configured !== false} summaryFor={rowViews.summaryFor}
+          <ProjectOverview projectName={project.name} recent={newest} ws={ws} aiOn={aiNotes && !askLocked && ws?.ai.configured !== false} summaryFor={rowViews.summaryFor} again={again}
             onAsk={aiNotesInPlan && !askLocked ? (question) => { setAsked({ question, seq: Date.now() }); setTab("ask"); } : null}
             onOpenRecording={onOpenRecording} onRecordings={() => setTab("recordings")} onRecordHere={onRecordHere} onRequest={onRequest}
             onRules={rules ? () => setTab("settings") : null} labelsV2={labelsV2} />
@@ -333,8 +343,8 @@ export function WorkspaceV2({
         {tab === "recordings" && !v2 && keepForever}
         {tab === "recordings" && (
           <RecordingsTab project={project} projects={all} items={items} itemsFailed={itemsFailed} folders={folders} onRetry={() => setAttempt((n) => n + 1)}
-            summaryFor={rowViews.summaryFor} inQueue={notUploaded.queued}
-            onTheirWay={<QueueV2 queue={projectQueue} parts="progress" known={notUploaded} onOpen={onOpenRecording} />}
+            summaryFor={rowViews.summaryFor} above={above} again={again}
+            onTheirWay={(row) => <QueueV2 queue={projectQueue} parts="progress" known={notUploaded} coming={coming.map((item) => ({ id: item.id, row: row(item) }))} onOpen={onOpenRecording} />}
             onOpenRecording={onOpenRecording} onOpenProject={onOpenProject} onMoveRecordings={onMoveRecordings} onLibrary={onLibrary}
             rules={v2 ? undefined : rulesPart} labelsV2={labelsV2} />
         )}
@@ -377,6 +387,8 @@ export function WorkspaceV2({
         ))}
         {tab === "members" && <MembersTab projectId={project.id} projectName={project.name} within={ancestors(all, project.id)} onShare={onShare} onSend={onSend} />}
       </Tabs>
+      {/* A file that is ready goes from the group Importing to its place in the list, as in the Library. */}
+      <Glide root={page} on={[...coming.map((i) => i.id), ...filesOf(projectQueue, notUploaded.listed).map((f) => f.item.id)].join(" ")} />
       <ToastRegion>
         {message && <Toast key={message.id} message={message.text} actionLabel={message.action?.label} onAction={message.action?.run} error={message.error} onClose={() => setMessage(null)} />}
       </ToastRegion>
