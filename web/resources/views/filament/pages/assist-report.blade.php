@@ -1,6 +1,7 @@
 {{--
     A Call Assistant session's report (v1.9 L7/L8, App\Filament\Pages\LiveAssist\AssistReportPage): the summary, the Q&A
-    table, coaching, mistakes, promises, action items and the follow-up email. Being made: it looks again every 5 s.
+    table, coaching, mistakes, promises, action items and the follow-up email. Being made: it looks again every 5 s, and
+    each minute while it waits for another call to be over.
     Since V23-30, after the summary: a client or boss call's follow-up message (Copy, Open WhatsApp, Open email), an
     interview's questions to practice again, and what came up from the prep with "Use again for the next round".
 --}}
@@ -8,6 +9,7 @@
     use App\Filament\Support\ConsoleDates;
     use App\Filament\Support\Shell;
     use App\Services\Assist\AssistRecords;
+    use App\Support\NotRead;
     $r = $report ?? [];
     $clock = fn (int $ms): string => sprintf('%d:%02d', intdiv(intdiv($ms, 1000), 60), intdiv($ms, 1000) % 60);
     // The theme's line colour (--border), light and dark alike; --gray-200 is a text colour in the dark.
@@ -15,20 +17,27 @@
     // Each heading at the start of its column, in both directions (a th centres itself otherwise).
     $head = 'padding:.5rem .75rem;text-align:start;';
     $muted = 'color:var(--gray-500);';
+    // A sentence and its button beside it, or under it on a narrow screen.
+    $besides = 'display:flex;flex-wrap:wrap;align-items:center;gap:.75rem;';
+    $sentence = 'margin:0;flex:1 1 18rem;';
     $tone = ['good' => 'success', 'weak' => 'warning', 'missed' => 'danger'];
     $c = (array) ($r['coaching'] ?? []);
-    $aiNote = match ($r['ai']['reason'] ?? null) {
+    $aiNote = match ($reason) {
         'budget' => __("This month's allowance was used up, so the AI did not write the summary, the better answers or the email."),
         'not_set_up' => __('The AI is not set up on the server, so this report has no summary, better answers or email.'),
-        'unavailable' => __('The AI could not write its part of this report. The rest is below.'),
+        'unavailable' => ($r['ai']['cut'] ?? false)
+            ? __('The AI did not finish its part of this report: there was too much in this call for one answer. The rest is below.')
+            : __('The AI could not write its part of this report. The rest is below.'),
         \App\Services\Usage\AiRest::REASON => __(\App\Services\Usage\AiRest::REPORT),
+        \App\Services\Assist\AssistBudget::HELD => $session->practice
+            ? __('A practice is running now. When it is over, the AI adds its part of this report by itself. The rest is below.')
+            : __('A call is running now. When it is over, the AI adds its part of this report by itself. The rest is below.'),
         'nothing_said' => __('Nothing you said was heard, so there is nothing to coach.'),
         default => null,
     };
-    $memoryNote = __('Added to the project’s memory.');
 @endphp
 <x-filament-panels::page>
-    <div @if ($making || ! $session->ended()) wire:poll.5s @endif style="display:flex;flex-direction:column;gap:1.5rem" class="el-assist-report">
+    <div @if ($making || ! $session->ended()) wire:poll.5s @elseif ($waitsForCall) wire:poll.60s @endif style="display:flex;flex-direction:column;gap:1.5rem" class="el-assist-report">
         <p style="{{ $muted }} margin:0">
             {{ $session->practice ? __('Practice') : __('Call') }} · {{ $meetingType }} ·
             {{ ConsoleDates::dateTime($session->started_at->copy()->setTimezone($tz), Shell::timeFormat()) }} · {{ AssistRecords::duration($session->seconds()) }}
@@ -41,6 +50,9 @@
                         <div>
                             <p style="margin:0;font-weight:600" dir="auto">{{ $a['question'] }}</p>
                             <p style="margin:.25rem 0 0;white-space:pre-line" dir="auto">{{ $a['answer'] }}</p>
+                            @if (is_array($a['not_read'] ?? null))
+                                <p style="margin:.25rem 0 0;font-weight:600" role="note" data-not-read>{{ NotRead::sentence($a['not_read']) }}</p>
+                            @endif
                             @if ($a['citations'] !== [])
                                 <ul style="margin:.5rem 0 0;padding-inline-start:1.25rem;list-style:disc;font-size:.875rem">
                                     @foreach ($a['citations'] as $cite)
@@ -57,15 +69,28 @@
         @if (! $session->ended())
             <x-filament::section><p style="margin:0">{{ __('This session is on now. Its report is made when it ends.') }}</p></x-filament::section>
         @elseif ($report === null && $session->report_status === 'failed')
-            <x-filament::section><p style="margin:0">{{ __('The report could not be made. Your words and the suggestions are kept; ask about the session, or delete it.') }}</p></x-filament::section>
+            <x-filament::section>
+                <div style="{{ $besides }}">
+                    <p style="{{ $sentence }}">{{ __('The report could not be made. Your words and the suggestions are kept; ask about the session, or delete it.') }}</p>
+                    @if ($canAskAgain) {{ $this->againAction }} @endif
+                </div>
+            </x-filament::section>
         @elseif ($report === null)
             <x-filament::section><p style="margin:0" role="status">{{ __('The report is being made. It shows here in a moment.') }}</p></x-filament::section>
         @else
             @if ($making)
-                <p style="{{ $muted }}margin:0" role="status">{{ __('Updating with the last words of the call…') }}</p>
+                <p style="{{ $muted }}margin:0" role="status">{{ $noAi ? __('The report is being made. It shows here in a moment.') : __('Updating with the last words of the call…') }}</p>
+            @elseif ($aiNote)
+                <x-filament::section compact>
+                    <div style="{{ $besides }}">
+                        <p style="{{ $sentence }}">{{ $aiNote }}</p>
+                        @if ($canAskAgain) {{ $this->againAction }} @endif
+                    </div>
+                </x-filament::section>
             @endif
-            @if ($aiNote)
-                <x-filament::section compact><p style="margin:0">{{ $aiNote }}</p></x-filament::section>
+
+            @if (is_array($r['not_read'] ?? null))
+                <x-filament::section compact data-not-read><p style="margin:0" role="note"><span style="font-weight:600">{{ NotRead::sentence($r['not_read']) }}</span> {{ __('What was said there can be missing from this report.') }}</p></x-filament::section>
             @endif
 
             @if (filled($r['summary'] ?? null))
@@ -219,7 +244,7 @@
             @php($lists = ['mistakes' => (array) ($r['mistakes'] ?? []), 'promises' => AssistRecords::newPromises((array) ($r['promises'] ?? []), (array) ($r['action_items'] ?? [])), 'action_items' => (array) ($r['action_items'] ?? [])])
             @foreach ([['mistakes', __('Against the facts')], ['promises', __('Promises you made')], ['action_items', __('Action items')]] as [$key, $heading])
                 @if ($lists[$key] !== [])
-                    <x-filament::section :heading="$heading" :description="$key === 'action_items' && ($r['memory_added'] ?? 0) > 0 ? $memoryNote : null">
+                    <x-filament::section :heading="$heading">
                         <ul style="margin:0;padding-inline-start:1.25rem;list-style:disc">
                             @foreach ($lists[$key] as $item)
                                 @if (is_array($item))

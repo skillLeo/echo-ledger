@@ -53,7 +53,8 @@ export function SharedWithMe({ notify, openId, onOpen, onSaved, focusId = null }
     try {
       const saved = await api.saveShared(item.id);
       setItems((list) => (list ?? []).map((i) => (i.id === item.id ? { ...i, saved_at: new Date().toISOString() } : i)));
-      notify(item.kind === "project" ? `Saved ${item.title ?? "the project"} to your projects` : "Saved to your Library", false,
+      const leftOut = saved?.left_out ? ` · ${saved.left_out} without a transcript left out` : "";
+      notify(item.kind === "project" ? `Saved ${item.title ?? "the project"} to your projects${leftOut}` : "Saved to your Library", false,
         saved?.client_id ? { kind: "project", id: saved.client_id } : saved?.session_id ? { kind: "recording", id: saved.session_id } : NO_TARGET);
       onSaved(saved ?? {}, item);
     } catch (e) {

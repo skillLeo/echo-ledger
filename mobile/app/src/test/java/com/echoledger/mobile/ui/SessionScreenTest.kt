@@ -33,6 +33,10 @@ import com.echoledger.mobile.testsupport.ServerFixtures
 import com.echoledger.mobile.testsupport.awaitAppIdle
 import com.echoledger.mobile.testsupport.pairLocally
 import com.echoledger.mobile.testsupport.pumpUntil
+import com.echoledger.mobile.util.AppClock
+import com.echoledger.mobile.util.FixedClockRule
+import java.time.Instant
+import java.time.ZoneOffset
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.runBlocking
 import mockwebserver3.MockResponse
@@ -42,11 +46,15 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
+import org.junit.Rule
 import org.junit.Test
 import org.robolectric.annotation.Config
 
-/** The transcript view for one recording: states, copy actions, navigation and deletion. */
+/** The transcript view for one recording: states, copy actions, navigation and deletion. Read on 17 November 2026. */
 class SessionScreenTest : ScreenTest() {
+    @get:Rule
+    val clock = FixedClockRule()
+
     private var backTaps = 0
 
     @Before
@@ -180,6 +188,15 @@ class SessionScreenTest : ScreenTest() {
 
         compose.onNodeWithText("Untitled").assertIsDisplayed()
         compose.onNodeWithText("Oct 20 · 10:00 AM · 42:10").assertIsDisplayed()
+    }
+
+    @Test
+    fun `read in another year the header says the year of the call`() {
+        AppClock.fix(Instant.parse("2027-01-02T09:00:00Z"), ZoneOffset.UTC)
+        serve()
+        showSession()
+
+        compose.onNodeWithText("Oct 20 2026 · 10:00 AM · 42:10 · Acme Holdings").assertIsDisplayed()
     }
 
     @Test

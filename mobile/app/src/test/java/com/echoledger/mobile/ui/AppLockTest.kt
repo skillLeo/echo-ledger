@@ -1,13 +1,16 @@
 package com.echoledger.mobile.ui
 
+import android.app.Activity
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.ViewModelProvider
 import com.echoledger.mobile.MainActivity
@@ -19,16 +22,27 @@ import com.echoledger.mobile.testsupport.FakeServer
 import com.echoledger.mobile.testsupport.ServerFixtures
 import com.echoledger.mobile.testsupport.pairLocally
 import com.echoledger.mobile.testsupport.pumpUntil
+import com.echoledger.mobile.testsupport.savedSettings
 import com.echoledger.mobile.testsupport.simulateBiometrics
+import com.echoledger.mobile.testsupport.simulateScreenLock
 import com.echoledger.mobile.testsupport.storeRecording
 import java.time.Duration
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.android.controller.ActivityController
 import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowSystemClock
@@ -221,6 +235,74 @@ class AppLockTest : AppTest() {
             lockScreenShown()
         }
         assertFalse(libraryShown())
+    }
+
+    /**
+     * App lock's switch on the open app is tapped off on a phone that asks for the PIN on a screen of its own (Android 10), over
+     * the app, which locks at once behind it ([meanwhile]); then the person is back with [result].
+     */
+    private fun switchedOffWithAPinScreen(result: Int, meanwhile: () -> Unit = {}): MainViewModel {
+        val controller = unlockedWithLockOn(LockAfter.IMMEDIATELY)
+        val activity = controller.get()
+        val vm = ViewModelProvider(activity)[MainViewModel::class.java]
+        activity.simulateBiometrics(false)
+        activity.simulateScreenLock(true)
+        compose.onNodeWithContentDescription("Settings").performClick()
+        compose.onNodeWithText("App lock").performScrollTo().performClick()
+        compose.onAllNodes(isToggleable())[0].performClick()
+        compose.waitForIdle()
+        val asked = shadowOf(activity).nextStartedActivityForResult
+        assertNotNull("the phone asks for its PIN", asked)
+        assertEquals("and says for what", "Turn off App lock", asked.intent.getStringExtra("android.app.extra.TITLE"))
+        assertTrue("nothing changes before the PIN", vm.savedSettings().appLockEnabled)
+        controller.pause().stop()
+        meanwhile()
+        controller.restart().start()
+        shadowOf(activity).receiveResult(asked.intent, result, null)
+        controller.resume()
+        compose.waitForIdle()
+        assertNull("asked once", shadowOf(activity).nextStartedActivityForResult)
+        return vm
+    }
+
+    @Test
+    fun `switching the lock off asks for the PIN once and leaves the app open`() {
+        switchedOffWithAPinScreen(Activity.RESULT_OK)
+
+        pumpUntil("the lock to be off") {
+            compose.waitForIdle()
+            runBlocking { !app.graph.settings.current().appLockEnabled } && !lockScreenShown()
+        }
+    }
+
+    /** Who has just entered the PIN never reads "EchoLedger is locked" until the phone has saved that the lock is off. */
+    @Test
+    fun `the PIN opens the app at once, while the lock being off is still saved`() {
+        val saving = CountDownLatch(1)
+        try {
+            switchedOffWithAPinScreen(Activity.RESULT_OK) {
+                // Changes are saved one after the other: this one, on a thread of its own, keeps the lock's waiting.
+                CoroutineScope(Dispatchers.IO).launch(start = CoroutineStart.UNDISPATCHED) {
+                    app.graph.settings.update { now -> now.also { saving.await(20, TimeUnit.SECONDS) } }
+                }
+            }
+
+            assertFalse(lockScreenShown())
+        } finally {
+            saving.countDown()
+        }
+    }
+
+    @Test
+    fun `without the PIN the lock stays on, and the app left for it is covered`() {
+        val vm = switchedOffWithAPinScreen(Activity.RESULT_CANCELED)
+
+        assertTrue(vm.savedSettings().appLockEnabled)
+        assertTrue(lockScreenShown())
+        compose.onNodeWithContentDescription("Unlock").performClick()
+        compose.waitForIdle()
+        val asked = shadowOf(app).nextStartedActivity
+        assertEquals("the app's own question", "Unlock EchoLedger", asked?.getStringExtra("android.app.extra.TITLE"))
     }
 
     @Test

@@ -34,6 +34,7 @@ import com.echoledger.mobile.testsupport.bodyText
 import com.echoledger.mobile.testsupport.pairLocally
 import com.echoledger.mobile.testsupport.pumpUntil
 import com.echoledger.mobile.testsupport.storeRecording
+import java.time.LocalDate
 import java.util.Locale
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.runBlocking
@@ -57,11 +58,12 @@ class LibraryScreenTest : ScreenTest() {
         runBlocking { app.graph.library.refresh() }
     }
 
-    private fun showLibrary(showCallSetup: Boolean = false) = show {
+    private fun showLibrary(showCallSetup: Boolean = false, today: LocalDate = LocalDate.now()) = show {
         LibraryScreen(
             vm,
             readiness = if (showCallSetup) ReadinessFixtures.HELPER_STOPPED else ReadinessFixtures.READY,
             onReady = { setupTaps++ },
+            today = today,
             onOpen = { opened = it }
         )
     }
@@ -321,7 +323,7 @@ class LibraryScreenTest : ScreenTest() {
             item("d", title = "Desktop call", sourceDevice = "desktop", startedAt = "2026-10-20T09:00:00+00:00")
         )
 
-        showLibrary()
+        showLibrary(today = LocalDate.of(2026, 11, 17))
 
         compose.onNodeWithText("Call with Acme").assertIsDisplayed()
         compose.onNodeWithText("42:10 · Acme Holdings").assertIsDisplayed()

@@ -229,12 +229,14 @@ it('says the last call Today, Yesterday or by its day, as the apps\' card', func
     expect(AllProjectsV2::line(2, 0, '2026-12-24 00:10:00'))->toBe('2 recordings · Last call Today')
         ->and(AllProjectsV2::line(2, 0, '2026-12-23 23:50:00'))->toBe('2 recordings · Last call Yesterday')
         ->and(AllProjectsV2::line(2, 0, '2026-12-22 12:00:00'))->toBe('2 recordings · Last call 22 Dec')
-        ->and(AllProjectsV2::line(2, 0, '2025-12-24 12:00:00'))->toBe('2 recordings · Last call 24 Dec');
+        // A year ago to the day: with its year, or it would read like this week's.
+        ->and(AllProjectsV2::line(2, 0, '2025-12-24 12:00:00'))->toBe('2 recordings · Last call 24 Dec 2025');
 
     app()->setLocale('ur');
     expect(AllProjectsV2::line(2, 0, '2026-12-24 14:00:00'))->toContain('آج')
         ->and(AllProjectsV2::line(2, 0, '2026-12-23 14:00:00'))->toContain('کل')
-        ->and(AllProjectsV2::line(2, 0, '2026-12-22 14:00:00'))->toContain('22 دسمبر');
+        ->and(AllProjectsV2::line(2, 0, '2026-12-22 14:00:00'))->toContain('22 دسمبر')
+        ->and(AllProjectsV2::line(2, 0, '2025-12-24 14:00:00'))->toContain('24 دسمبر 2025');
 });
 
 it('counts Today and Yesterday in the person\'s own day, not the site\'s', function () {

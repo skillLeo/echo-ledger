@@ -4,13 +4,13 @@
 import { StrictMode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
-import type { LibraryItem } from "../../lib/ipc";
-import { callsOf, fail, flushAsync, resetTauriMock, respond, respondWith } from "../../test/tauri";
+import type { LibraryItem, TranscriptDetail } from "../../lib/ipc";
+import { callsOf, emitEvent, fail, flushAsync, resetTauriMock, respond, respondWith } from "../../test/tauri";
 import { makeItem, makeTranscript } from "../../test/fixtures";
 import { answerConfirm } from "../../test/confirm";
 import { LibraryV2 } from "./LibraryV2";
 import { replaceIn } from "./replacePlan";
-import { forgetUnsavedLines } from "./unsavedLines";
+import { forgetUnsavedLines, sameWords } from "./unsavedLines";
 import { canRun, runAction } from "../actions/registry";
 import { listenToWindowsMenuKeys } from "../actions/windowsKeys";
 
@@ -21,6 +21,7 @@ const ITEM: LibraryItem = makeItem("s1", {
   title: "Kick-off", duration_ms: 3_730_000, client: { id: "c1", name: "Acme" },
   transcript: { final_status: "completed", final_transcript_id: "tr-1", live_available: false, preview: "Hello" },
 });
+const LINE_1 = "Hello, this is Sam.";
 const tools = () => screen.getByRole("toolbar", { name: "Transcript tools" });
 const lines = () => [...document.querySelectorAll(".el-segment__text")].map((p) => p.textContent);
 
@@ -115,7 +116,7 @@ describe("transcript tools", () => {
     fireEvent.change(box, { target: { value: "Hello, this is Sam from Acme." } });
     fireEvent.keyDown(box, { key: "Enter", metaKey: true });
     await act(flushAsync);
-    expect(callsOf("transcript_edit")).toEqual([{ id: "tr-1", index: 0, text: "Hello, this is Sam from Acme." }]);
+    expect(callsOf("transcript_edit")).toEqual([{ id: "tr-1", index: 0, text: "Hello, this is Sam from Acme.", was: LINE_1 }]);
     expect(lines()[0]).toBe("Hello, this is Sam from Acme.");
     expect(tools().textContent).not.toMatch(/Final transcript/);
     fireEvent.click(screen.getByRole("button", { name: /^Edit line 2:/ }));
@@ -171,7 +172,7 @@ describe("transcript tools", () => {
     respond("transcript_detail", makeTranscript({ id: "tr-2", segments: [{ channel: 1, speaker: "Me", start_ms: 0, end_ms: 1000, text: "Standup words." }] }));
     rerender(<LibraryV2 openRequest={{ id: "s2", seq: 2 }} />);
     await act(flushAsync);
-    expect(callsOf("transcript_edit")).toEqual([{ id: "tr-1", index: 0, text: "Hello, this is Sam from Acme." }]);
+    expect(callsOf("transcript_edit")).toEqual([{ id: "tr-1", index: 0, text: "Hello, this is Sam from Acme.", was: LINE_1 }]);
     // Its answer arrives late: Standup's lines stay on screen.
     const late = makeTranscript({ id: "tr-1" });
     late.segments = late.segments.map((x, i) => (i === 0 ? { ...x, text: "Hello, this is Sam from Acme." } : x));
@@ -230,7 +231,7 @@ describe("transcript tools", () => {
       respondWith("transcript_edit", saves);
       fireEvent.click(within(lineOne()).getByRole("button", { name: "Try again" }));
       await act(flushAsync);
-      expect(callsOf("transcript_edit")).toEqual([{ id: "tr-1", index: 0, text: typed }, { id: "tr-1", index: 0, text: typed }]);
+      expect(callsOf("transcript_edit")).toEqual([{ id: "tr-1", index: 0, text: typed, was: LINE_1 }, { id: "tr-1", index: 0, text: typed, was: LINE_1 }]);
       expect(screen.queryByRole("textbox", { name: "Edit line" })).toBeNull();
       expect(lines()[0]).toBe(typed);
       expect(lineOne()).not.toHaveTextContent("wasn't saved");
@@ -527,8 +528,50 @@ describe("transcript tools", () => {
     });
   });
 
+  describe("the answer to a save got lost, and the person wants the old words back", () => {
+    const LOST = "The server took too long to answer. Try again in a moment.";
+    const old = "Hello, this is Sam.";
+    it.each([
+      ["typed back", (box: HTMLElement) => { fireEvent.change(box, { target: { value: old } }); fireEvent.blur(box); }],
+      ["Esc", (box: HTMLElement) => void fireEvent.keyDown(box, { key: "Escape" })],
+    ])("%s: they are sent too, for the server may have saved the first ones", async (_, back) => {
+      // It had: only its answer was lost.
+      const t = makeTranscript({ id: "tr-1" });
+      let there = t;
+      let lost = true;
+      respondWith("transcript_edit", (a) => {
+        const { index, text, was } = a as { index: number; text: string; was: string };
+        const now = there.segments[index].text;
+        if (!sameWords(now, was) && !sameWords(now, text)) return Promise.reject({ code: "line_changed", message: "changed", transcript: there });
+        there = { ...there, segments: there.segments.map((s, i) => (i === index ? { ...s, text } : s)) };
+        return lost ? Promise.reject(LOST) : there;
+      });
+      await open();
+      fireEvent.click(within(tools()).getByRole("button", { name: "Edit text" }));
+      fireEvent.click(screen.getByRole("button", { name: /^Edit line 1:/ }));
+      const box = () => screen.getByRole("textbox", { name: "Edit line" });
+      fireEvent.change(box(), { target: { value: "Hello, this is Farah." } });
+      fireEvent.blur(box());
+      await act(flushAsync);
+      lost = false;
+      back(box());
+      await act(flushAsync);
+      expect(callsOf("transcript_edit").map((c) => [c.text, c.was])).toEqual([["Hello, this is Farah.", old], [old, old]]);
+      // So the page shows what the server has, and the person decides.
+      expect(lines()[0]).toBe("Hello, this is Farah.");
+      const waits = document.querySelector<HTMLElement>(".el-line-waiting")!;
+      expect(waits).toHaveTextContent(old);
+      fireEvent.click(within(waits).getByRole("button", { name: "Try again" }));
+      await act(flushAsync);
+      expect(there.segments[0].text).toBe(old);
+      expect(lines()[0]).toBe(old);
+      expect(document.querySelector(".el-line-waiting")).toBeNull();
+    });
+  });
+
   describe("a line that has a newer text than the one that was typed over: never hidden, never overwritten by itself", () => {
     const NO_NET = "You're offline. Check your internet connection and try again.";
+    const CHANGED = "This line has a newer text now. What you typed wasn't saved.";
     const mine = "one Sam mine";
     /** The server: its own words, a change made on another device (`first`), and whether it can be reached. */
     let there = makeTranscript({ id: "tr-1" });
@@ -570,8 +613,10 @@ describe("transcript tools", () => {
       first("one Sam");
       respondWith("transcript_detail", () => there);
       respondWith("transcript_edit", (a) => {
-        const { index, text } = a as { index: number; text: string };
+        const { index, text, was } = a as { index: number; text: string; was: string };
         if (!net) return Promise.reject(NO_NET);
+        const now = there.segments[index].text;
+        if (!sameWords(now, was) && !sameWords(now, text)) return Promise.reject({ code: "line_changed", message: CHANGED, transcript: there });
         // As the server keeps them: spaces and line breaks in a row are one space.
         there = { ...there, segments: there.segments.map((s, i) => (i === index ? { ...s, text: text.replace(/\s+/g, " ").trim() } : s)) };
         return there;
@@ -621,6 +666,273 @@ describe("transcript tools", () => {
       expect(there.segments[0].text).toBe(mine);
       expect(lines()[0]).toBe(mine);
       expect(waiting()).toBeNull();
+    });
+
+    it("changed on another device and this page doesn't know it: the server saves nothing over it, the page shows it, the words wait under it", async () => {
+      net = true;
+      first("one Tom");
+      await type(mine);
+      expect(there.segments[0].text).toBe("one Tom");
+      expect(lines()[0]).toBe("one Tom");
+      expect(waiting()).toHaveTextContent(mine);
+      expect(within(waiting()!).queryByRole("alert"), "nothing failed: the box itself says why").toBeNull();
+      expect(screen.queryByText("Line saved")).toBeNull();
+      // A third change before Try again is found too: what goes with it is the text that stands there now.
+      first("one Tim");
+      await press("Try again");
+      expect(there.segments[0].text).toBe("one Tim");
+      expect(lines()[0]).toBe("one Tim");
+      expect(waiting()).toHaveTextContent(mine);
+      await press("Try again");
+      expect(there.segments[0].text).toBe(mine);
+      expect(lines()[0]).toBe(mine);
+      expect(waiting()).toBeNull();
+      expect(callsOf("transcript_edit").map((c) => [c.text, c.was])).toEqual([[mine, "one Sam"], [mine, "one Tom"], [mine, "one Tim"]]);
+    });
+
+    it("another device has written the same words: they are saved, nobody is asked", async () => {
+      net = true;
+      first(mine);
+      await type(mine);
+      expect(lines()[0]).toBe(mine);
+      expect(waiting()).toBeNull();
+      expect(screen.queryByRole("textbox", { name: "Edit line" })).toBeNull();
+    });
+
+    it("another version of the transcript is there by now: the page shows it, the words wait under its line at the same moment", async () => {
+      net = true;
+      const was = there.segments[1];
+      const improved = makeTranscript({ id: "tr-2", segments: [
+        { ...was, speaker: "Me", start_ms: 0, end_ms: was.start_ms - 10, text: "First." },
+        { ...was, start_ms: was.start_ms - 5, end_ms: was.start_ms + 5, text: "A breath." },
+        { ...was, start_ms: was.start_ms + 5, end_ms: was.end_ms + 400, text: "Hi Samuel, thanks for calling back." },
+        { ...was, start_ms: was.end_ms + 400, end_ms: was.end_ms + 900, text: "Last." },
+      ] });
+      respondWith("transcript_edit", (a) => {
+        const { id, index, text } = a as { id: string; index: number; text: string };
+        if (id === "tr-1") return Promise.reject({ code: "transcript_replaced", message: "This recording has a newer version.", transcript: improved });
+        return { ...improved, segments: improved.segments.map((s, i) => (i === index ? { ...s, text } : s)) };
+      });
+      fireEvent.click(within(tools()).getByRole("button", { name: "Edit text" }));
+      fireEvent.click(screen.getByRole("button", { name: /^Edit line 2:/ }));
+      fireEvent.change(screen.getByRole("textbox", { name: "Edit line" }), { target: { value: "Hi Sam, thanks." } });
+      act(() => screen.getByRole("textbox", { name: "Edit line" }).blur());
+      await act(flushAsync);
+      expect(lines()).toEqual(["First.", "A breath.", "Hi Samuel, thanks for calling back.", "Last."]);
+      const third = document.querySelectorAll<HTMLElement>("li.el-segment")[2];
+      const box = within(third).getByRole("group", { name: "This line has a newer text now. What you typed wasn't saved:" });
+      expect(box).toHaveTextContent("Hi Sam, thanks.");
+      await press("Try again", third);
+      expect(callsOf("transcript_edit").at(-1)).toEqual({ id: "tr-2", index: 2, text: "Hi Sam, thanks.", was: "Hi Samuel, thanks for calling back." });
+      expect(lines()[2]).toBe("Hi Sam, thanks.");
+      expect(screen.queryByRole("group", { name: /newer text now/ })).toBeNull();
+    });
+
+    describe("the page reads another version by itself", () => {
+      const was = makeTranscript({ id: "tr-1" }).segments[0];
+      /** A better version: one more line before, and the first line's words at their old moment. */
+      const better = (text: string) => makeTranscript({ id: "tr-2", segments: [
+        { ...was, start_ms: 0, end_ms: 20, text: "Good morning." }, { ...was, start_ms: 30, end_ms: was.end_ms, text }, ...there.segments.slice(1),
+      ] });
+      /** The Library knows the new version by now, and the page is opened (again). */
+      const showBetter = async (version: TranscriptDetail) => {
+        const moved = { ...ITEM, transcript: { ...ITEM.transcript!, final_transcript_id: version.id } };
+        respond("library_list", [moved]);
+        respond("library_refresh", [moved]);
+        respondWith("transcript_detail", (a) => ((a as { id: string }).id === version.id ? version : { ...there, kind: "previous" }));
+        await again();
+      };
+      const second = () => document.querySelectorAll<HTMLElement>("li.el-segment")[1];
+
+      it("words that could not be sent wait there under the line at the same moment, with their reason", async () => {
+        await type(mine);
+        await showBetter(better("one Sam, better"));
+        expect(lines().slice(0, 2)).toEqual(["Good morning.", "one Sam, better"]);
+        const box = within(second()).getByRole("group", { name: "This line has a newer text now. What you typed wasn't saved:" });
+        expect(box).toHaveTextContent(mine);
+        expect(box).toHaveTextContent(NO_NET);
+        net = true;
+        respondWith("transcript_edit", (a) => better((a as { text: string }).text));
+        await press("Try again", second());
+        expect(callsOf("transcript_edit").at(-1)).toEqual({ id: "tr-2", index: 1, text: mine, was: "one Sam, better" });
+        expect(lines()[1]).toBe(mine);
+        expect(screen.queryByRole("group", { name: /newer text now/ })).toBeNull();
+      });
+
+      it("where that line has the words they were typed over, they stand in it, not saved yet", async () => {
+        await type(mine);
+        await showBetter(better("one Sam"));
+        expect(within(second()).getByRole("textbox", { name: "Edit line" })).toHaveValue(mine);
+        expect(second()).toHaveTextContent(`The line wasn't saved: ${NO_NET}`);
+      });
+
+      it("words that wait under a newer text go along too, and back again with the version before", async () => {
+        net = true;
+        first("one Tom");
+        await type(mine);
+        expect(waiting()).toHaveTextContent(mine);
+        // All of it is one long line there, and Try again fails.
+        net = false;
+        await showBetter(makeTranscript({ id: "tr-2", segments: [{ ...was, end_ms: there.segments[2].end_ms, text: "one Tom, and all the rest" }] }));
+        await press("Try again");
+        expect(waiting()).toHaveTextContent(NO_NET);
+        // "Use this version": the first one is the recording's again, and the words are under the line they were typed in.
+        await showBetter(there);
+        expect(lines()[0]).toBe("one Tom");
+        expect(waiting()).toHaveTextContent(mine);
+      });
+
+      it("words on their way when it comes: refused, they wait there too", async () => {
+        let refuse: (why: string) => void = () => undefined;
+        respondWith("transcript_edit", () => new Promise((_, no) => { refuse = no; }));
+        await type(mine);
+        await showBetter(better("one Sam, better"));
+        expect(screen.queryByRole("group", { name: /newer text now/ }), "nobody knows yet").toBeNull();
+        refuse(NO_NET);
+        await act(flushAsync);
+        expect(within(second()).getByRole("group", { name: /newer text now/ })).toHaveTextContent(mine);
+      });
+
+      it("two lines' words that are one line there both show; and words on their way when the version before is back wait in it", async () => {
+        first("Yes.");
+        there = { ...there, segments: there.segments.map((s, i) => (i === 1 ? { ...s, text: "Yes." } : s)) };
+        await again();
+        await type("Yes, 5,000.");
+        fireEvent.click(screen.getByRole("button", { name: /^Edit line 2:/ }));
+        const box = screen.getAllByRole("textbox", { name: "Edit line" }).at(-1)!;
+        fireEvent.change(box, { target: { value: "Yes, Friday." } });
+        act(() => box.blur());
+        await act(flushAsync);
+        await showBetter(makeTranscript({ id: "tr-2", segments: [{ ...was, end_ms: there.segments[3].end_ms, text: "Yes." }] }));
+        expect(screen.getByRole("textbox", { name: "Edit line" })).toHaveValue("Yes, 5,000.");
+        expect(document.querySelector(".el-line-waiting")).toHaveTextContent("Yes, Friday.");
+        // On its way, and the first version comes back before the answer.
+        let refuse: (why: string) => void = () => undefined;
+        respondWith("transcript_edit", () => new Promise((_, no) => { refuse = no; }));
+        await press("Discard", document.querySelector<HTMLElement>(".el-line-waiting")!);
+        await press("Try again");
+        await showBetter(there);
+        await showBetter(makeTranscript({ id: "tr-3", segments: there.segments.slice(1) }));
+        await showBetter(makeTranscript({ id: "tr-2", segments: [{ ...was, end_ms: there.segments[3].end_ms, text: "Yes." }] }));
+        refuse(NO_NET);
+        await act(flushAsync);
+        expect(screen.getByRole("textbox", { name: "Edit line" })).toHaveValue("Yes, 5,000.");
+      });
+
+      it("another version that is only looked at takes nothing along, also when it has the very words; another recording neither", async () => {
+        await type(mine);
+        await showBetter({ ...better(mine), kind: "alternate" });
+        expect(screen.queryByRole("textbox", { name: "Edit line" })).toBeNull();
+        await showBetter(there);
+        expect(screen.getByRole("textbox", { name: "Edit line" })).toHaveValue(mine);
+        cleanup();
+        const other = makeItem("s2", { title: "Standup", transcript: { final_status: "completed", final_transcript_id: "tr-9", live_available: false, preview: "Hi" } });
+        respond("library_list", [ITEM, other]);
+        respond("library_refresh", [ITEM, other]);
+        respondWith("transcript_detail", (a) => ((a as { id: string }).id === "tr-9" ? makeTranscript({ id: "tr-9" }) : there));
+        render(<LibraryV2 openRequest={{ id: "s2", seq: 1 }} />);
+        await act(flushAsync);
+        await act(flushAsync);
+        expect(screen.getByRole("heading", { level: 1, name: "Standup" })).toBeInTheDocument();
+        expect(screen.queryByRole("group", { name: /newer text now/ })).toBeNull();
+        await again();
+        expect(screen.getByRole("textbox", { name: "Edit line" })).toHaveValue(mine);
+      });
+
+      it("while a line has the keyboard it waits: no word goes astray, and nothing is sent to a line nobody chose", async () => {
+        net = true;
+        const version = better("one Sam, better");
+        const moved = { ...ITEM, transcript: { ...ITEM.transcript!, final_transcript_id: "tr-2" } };
+        const arrives = async () => {
+          respondWith("transcript_detail", (a) => ((a as { id: string }).id === "tr-2" ? version : { ...there, kind: "previous" }));
+          respondWith("transcript_edit", () => Promise.reject({ code: "transcript_replaced", message: "x", transcript: version }));
+          respond("library_list", [moved]);
+          respond("library_refresh", [moved]);
+          await emitEvent("library:updated", 1);
+          await act(flushAsync);
+        };
+        const box = edit();
+        expect(box).toHaveFocus();
+        fireEvent.change(box, { target: { value: "one S" } });
+        await arrives();
+        expect(screen.getByRole("textbox", { name: "Edit line" })).toBe(box);
+        expect(lines()).toHaveLength(there.segments.length);
+        fireEvent.change(box, { target: { value: mine } });
+        act(() => box.blur());
+        await act(flushAsync);
+        await act(flushAsync);
+        expect(callsOf("transcript_edit").map((c) => [c.id, c.text])).toEqual([["tr-1", mine]]);
+        expect(lines().slice(0, 2)).toEqual(["Good morning.", "one Sam, better"]);
+        expect(within(second()).getByRole("group", { name: /newer text now/ })).toHaveTextContent(mine);
+      });
+
+      it("a line opened and left without a word, or with Esc: the other version comes then", async () => {
+        net = true;
+        for (const leave of [(box: HTMLElement) => act(() => box.blur()), (box: HTMLElement) => void fireEvent.keyDown(box, { key: "Escape" })]) {
+          const box = edit();
+          const version = better("one Sam, better");
+          const moved = { ...ITEM, transcript: { ...ITEM.transcript!, final_transcript_id: "tr-2" } };
+          respondWith("transcript_detail", (a) => ((a as { id: string }).id === "tr-2" ? version : there));
+          respond("library_list", [moved]);
+          await emitEvent("library:updated", 1);
+          await act(flushAsync);
+          expect(lines()).toHaveLength(there.segments.length);
+          leave(box);
+          await act(flushAsync);
+          expect(lines()).toHaveLength(version.segments.length);
+          expect(callsOf("transcript_edit")).toEqual([]);
+          respond("library_list", [ITEM]);
+          await again();
+        }
+      });
+
+      it("a refused line brings it while the next one has the keyboard: that one is not touched, and the window says where the words wait", async () => {
+        const version = better("one Sam, better");
+        let refuse: () => void = () => undefined;
+        respondWith("transcript_edit", () => new Promise((_, no) => { refuse = () => no({ code: "transcript_replaced", message: "x", transcript: version }); }));
+        await type(mine);
+        fireEvent.click(screen.getByRole("button", { name: /^Edit line 2:/ }));
+        const box = screen.getByRole("textbox", { name: "Edit line" });
+        fireEvent.change(box, { target: { value: "Hi Sam" } });
+        refuse();
+        await act(flushAsync);
+        expect(screen.getByRole("textbox", { name: "Edit line" })).toBe(box);
+        expect(box).toHaveValue("Hi Sam");
+        expect(document.body).toHaveTextContent("Your changes to Kick-off weren't saved: What you typed stays in its line until you close this window.");
+      });
+
+      it("a refusal brings it: the Library hears of it at once, and the page reads nothing twice", async () => {
+        net = true;
+        const version = better("one Sam, better");
+        respondWith("transcript_edit", () => Promise.reject({ code: "transcript_replaced", message: "x", transcript: version }));
+        const moved = { ...ITEM, transcript: { ...ITEM.transcript!, final_transcript_id: "tr-2" } };
+        // As the core does: the list is kept, and every page hears of it and reads it.
+        respondWith("library_refresh", () => {
+          respond("library_list", [moved]);
+          void emitEvent("library:updated", 1);
+          return [moved];
+        });
+        const read = () => callsOf("transcript_detail").length;
+        const synced = callsOf("library_refresh").length;
+        const before = read();
+        await type(mine);
+        await act(flushAsync);
+        await act(flushAsync);
+        expect(callsOf("library_refresh").length).toBeGreaterThan(synced);
+        expect(read()).toBe(before);
+        expect(within(second()).getByRole("group", { name: /newer text now/ })).toHaveTextContent(mine);
+        // Left and opened again: the new version, and the words under its line.
+        await showBetter(version);
+        expect(within(second()).getByRole("group", { name: /newer text now/ })).toHaveTextContent(mine);
+      });
+    });
+
+    it("another version without a line yet: the words stay open in their line, with the reason", async () => {
+      net = true;
+      respondWith("transcript_edit", () => Promise.reject({ code: "transcript_replaced", message: "This recording has a newer version of its text now.", transcript: makeTranscript({ id: "tr-2", status: "processing", segments: [] }) }));
+      await type(mine);
+      expect(screen.getByRole("textbox", { name: "Edit line" })).toHaveValue(mine);
+      expect(screen.getByRole("textbox", { name: "Edit line" })).toHaveAccessibleDescription(/This recording has a newer version of its text now\./);
     });
 
     it("Discard drops them for good; the new text stays", async () => {

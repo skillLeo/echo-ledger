@@ -3,8 +3,16 @@
 Server: `web/` (Laravel). Clients: `desktop/` (Tauri, all HTTP in Rust) and `mobile/` (Kotlin, OkHttp).
 If implementation and this file disagree, fix one of them in the same change — never leave drift.
 
-**Contract revision: 2.0.0-dd (2026-12-28; accepted when merged)** — bumped whenever a section below changes; briefs name the revision they build on. After the freeze, only its owner changes this file, always with a bump.
-2.0.0-TBD (proposed 2027-01-01, accepted when merged; built on 2.0.0-dd; see "`POST /api/devices/sign-out`"): signing out in an app ends that sign-in on the server too. Until now the app only forgot its key, and the server kept it valid for up to 400 days. One new address, for the key that asks; no answer of another address changes, and an app that does not call it works as before. **Clients:** sign out on the device first and always, also without internet; keep the old key until the server has answered `204` or `401`, and try again later after every other answer.
+**Contract revision: 2.0.0-dp (2027-01-01; accepted when merged)** — bumped whenever a section below changes; briefs name the revision they build on. After the freeze, only its owner changes this file, always with a bump.
+2.0.0-dp (proposed 2027-01-01, accepted when merged; built on 2.0.0-do; see "`POST /api/usage`"; docs/API_ASSIST.md 1.10.17): the last speech of a practice is the practice's, also when the next practice runs already. The relay token of a running practice holds all that is left of the month's Practice budget, so a report that came some seconds after the end of the practice before was stored as `dictation` and took minutes of the plan. Held is not spent: the report is `practice` as without a next one, within the same limits (the practice's own time and a minute, 5 minutes after its end, what the month's Practice budget has left). No field and no code is new; the apps need no change.
+2.0.0-do (proposed 2027-01-01, accepted when merged; built on 2.0.0-dn; see "Editing transcripts (since v1.1)" and the error table): a suggested fix that is accepted or dismissed, Find and replace, Restore and an edit of a line never change a version that the recording does not show any more. When an Improve or "Use this version" made another one its transcript, they answer `409 transcript_replaced` with the `transcript` of now, and nothing is saved. The address says which version the app shows, so this is so for every app, and for an edit without `was` too, which was saved in the version before until now. Only an edit without `was` from Android, where the apps up to 2.4.0 send none, is still saved there: their sheet stays open after a refusal, and its next press would send the same line number into the newer version, where another sentence can stand. A suggested fix of a version that is deleted at that moment is `404 suggestion_not_found`, accepted or dismissed. No request changes and no code is new. **Clients** (Mac, Windows and Android): show the `transcript` of the answer in the place of the old one, with its own suggested fixes, and say why nothing was changed; what the person typed into Find and replace stays in its fields.
+2.0.0-dn (proposed 2027-01-01, accepted when merged; built on 2.0.0-dm; see "Activity centre (since v1.1)"): when an account is erased, what other people's Activity says about that person goes with it: a recording they sent (`shared_with_you`), and for staff their unusual use and budget alerts. An item about an upgrade request stays, with the amount and the reference, without who it was; its `actor` is `null`. No field, request or code is new.
+2.0.0-dm (proposed 2027-01-01, accepted when merged; built on 2.0.0-dl; see "`PATCH /api/clients/{id}/memory/{item}`", "`POST /api/transcripts/{id}/replace`" and "`POST /api/transcripts/{id}/suggestions/{suggestion}`"): a memory line whose words a person changed stays when the notes of its call are written again, as a pinned one always did. Its words are not added a second time, and everything else the notes say stands there too, marked "(verify)" at the moment of a changed line. A transcript's line longer than 5000 characters keeps all its words when some of them are replaced, by Find and replace, a suggested fix or a text replacement of the vocabulary; before, it ended there. `replace` answers with the additional field `left` when lines stay as they are because they would get too long. A suggested fix is never cut, and one that cannot be made any more is `404 suggestion_not_found`. No code is new and no request changes. The apps need no change.
+2.0.0-dl (proposed 2027-01-01, accepted when merged; built on 2.0.0-dk; see "Sending to a teammate (since v1.5)"): a recording that was sent gives its sound, never the file of a film somebody imported. For the person it was sent to, `playback_url` (`GET /api/sessions/{id}`) is `null` when the file is not proven to hold sound only, as a share link gives no audio then; its transcript, bookmarks and screens are as before. `POST /api/shared-with-me/{id}/save` copies such a recording without its audio and counts no storage for it; while it has no finished transcript a project's copy leaves it out, and the answer's new `left_out` is how many were; `409 nothing_to_export` when there is nothing else to copy, of a recording or of a project. Your own recordings answer as before, and so does every sound that was sent. No request changes and no code is new. **Clients**: say what `left_out` counts when it is above 0, and show no player where `playback_url` is `null`.
+2.0.0-dk (proposed 2027-01-01, accepted when merged; built on 2.0.0-dj; see "`PATCH /api/transcripts/{id}`" and the error table): an edit of a line never goes over newer words without a question. Each edit may carry `was`, the words that stood in that line in front of the person. When the line says something else by now, on another device or after Find and replace, the answer is the new `409 line_changed`; when an Improve or "Use this version" made another version the recording's transcript, it is the new `409 transcript_replaced`. Both have the line's `index` and the `transcript` of now, and nothing of the request is saved. An app that does not send `was` gets every answer as before. **Clients** (the web console, Mac, Windows and Android): send `was`, show the newer words and keep what the person typed.
+2.0.0-dj (proposed 2027-01-01, accepted when merged; built on 2.0.0-dh; see "`POST /api/devices/sign-out`"): signing out in an app ends that sign-in on the server too. Until now the app only forgot its key, and the server kept it valid for up to 400 days. One new address, for the key that asks; no answer of another address changes, and an app that does not call it works as before. **Clients:** sign out on the device first and always, also without internet; keep the old key until the server has answered `204` or `401`, and try again later after every other answer.
+2.0.0-di (proposed 2027-01-01, accepted when merged; built on 2.0.0-dh; see "`not_read`: what an answer was made without"; docs/API_ASSIST.md 1.10.14): an answer says what the AI was not given. Every Ask may have the additional field `not_read`, only when something was left out (and, about a very long recording, `more` and `may_be_incomplete`), and the same in words at the end of `answer`, so an app that does not know the field shows it too. Ask about one recording reads all of it; `not_read` is there only when that failed. Ask about a project gives the newest 200 lines of the memory, pinned ones first. The search of a project and across recordings reads a call's stored translations too. No field, no code and no request changes: an answer made from everything is as it was. The apps need no change.
+2.0.0-dh (proposed 2027-01-01, accepted when merged; built on 2.0.0-dd; `de` to `dg` belong to other branches; see "`GET /api/clients/{id}/workspace`"; docs/API_ASSIST.md 1.10.13): a line that comes from a Call Assistant report is what the model proposed, not what was agreed. It is not in the project's `memory`, the overview, Ask, the bundle ("Copy for AI") or the connector's `get_project_brief`; a report adds no such line. The account's export has the stored ones in a project's `memory.json`, with the kind `proposal`. No field, no code and no shape changes: a list can only be shorter. The apps need no change.
 2.0.0-dd (proposed 2026-12-28, accepted when merged; built on 2.0.0-dc; see "`POST /api/stt/token`"): captions in a language that a person chose, Urdu or Arabic, can go to Soniox first and to AssemblyAI second. One switch for each language in Admin, both off: while a switch is off, or for an app that does not send `changes_engine`, no answer changes. A start where Soniox is first has `keeps_sound` in its answer, whoever takes it; Soniox's own grant has `falls_back`. No request changes and no code is new.
 2.0.0-dc (proposed 2026-12-28, accepted when merged; built on 2.0.0-db; see "v2.1: flags, Activity, upload retries, the badge, states and the profile"): `GET /api/account` has `spoken_to_as`, whether the person is a man (`"him"`), a woman (`"her"`) or has not said it (`null`), and `PATCH /api/account` takes it. Arabic and Urdu have other words for each. Only while Madad's `md_window` or `md_people` is on for the person: for everybody else no answer changes, and the field is one the server does not know. Additions only.
 2.0.0-db (proposed 2026-12-28, accepted when merged; built on 2.0.0-da; see "Sign-up and sign-in with an email code"): EchoLedger is for people of 18 and over. `POST /api/auth/sign-up` takes `adult`, the tick "I am 18 or older" beside the Terms. An app that asks sends `true`, and the server keeps the time; any other value is `422 validation_failed`. An older app sends no `adult`: its account is made as before and the time stays empty. An app that sends it to an older server is not refused. No answer changes, no birth date is asked for, and nobody who has an account is asked.
@@ -197,7 +205,7 @@ Every addition below is marked **(since v1.1)**.
 | 404 | `notes_not_found` | Since v1.4: `GET sessions/{id}/notes` for a recording without notes | Offer to write them (`POST sessions/{id}/notes`) |
 | 404 | `memory_not_found` | Since v1.4: the memory line is unknown or belongs to another client | Refresh the workspace |
 | 404 | `file_not_found` | Since v1.4: the client file is unknown or already deleted | Refresh the workspace |
-| 404 | `suggestion_not_found` | Since v1.4: the suggested fix is unknown or was already accepted or dismissed | Refresh the transcript |
+| 404 | `suggestion_not_found` | Since v1.4: the suggested fix is unknown or was already accepted or dismissed; since 2.0.0-dm also when its words are gone from the line | Refresh the transcript |
 | 404 | `rule_not_found` | Since v1.5: the filing rule is unknown or belongs to another project | Refresh the rules |
 | 409 | `rule_exists` | Since v1.5: another project already has a rule with that kind and value | Show which project has it |
 | 409 | `screen_limit_reached` | Since 2.0.0-aj: a recording keeps at most 400 screen moments (`too_many_screens` from older servers, also for 120 in an hour) | Drop that one screen; keep sending the others |
@@ -217,8 +225,10 @@ Every addition below is marked **(since v1.1)**.
 | 409 | `too_many_open_uploads` | 50 or more unfinished recordings exist for this device | Finish pending uploads, then retry |
 | 409 | `too_many_open_sessions` | 10 or more sessions of this device are still `recording` | Finish or discard them, then retry |
 | 409 | `current_device` | `DELETE devices/{id}` for the device making the request | Sign out in the device's own settings (`POST devices/sign-out`) |
-| 409 | `nothing_to_export` | `sessions/export`: none of the chosen recordings has a finished transcript | Permanent for those recordings |
+| 409 | `nothing_to_export` | `sessions/export`: none of the chosen recordings has a finished transcript. Since 2.0.0-dl also `shared-with-me/{id}/save` of a film without one, or of a project that holds nothing else | Permanent for those recordings until they have one |
 | 409 | `duplicate_recording` | `POST /api/sessions` with `skip_duplicate`: the same file (by SHA-256) is already a live recording of this workspace; `session_id` names it (since v1.4) | Mark the import as skipped (already in the Library); do not retry |
+| 409 | `line_changed` | Since 2.0.0-dk: `PATCH transcripts/{id}` with `was`: the line says something else by now. Nothing of the request was saved; `index` names the line, `transcript` is the transcript as it is now | Show the newer words in the line and keep what was typed beside it; when the person asks for it, send it again with the newer words as `was` |
+| 409 | `transcript_replaced` | Since 2.0.0-dk: `PATCH transcripts/{id}` with `was`, since 2.0.0-do also without it, except from Android: the recording shows another version by now (an Improve, "Use this version"). Nothing was saved; `index` as above, `transcript` is that version, with its own `id`. Since 2.0.0-do also `transcripts/{id}/suggestions/{suggestion}`, `/replace` and `/restore`, without `index` | Show that version and keep what was typed beside its line at the same moment of the recording (the last one that starts at or before the middle of the old line); send it to that `id` only when the person asks for it, never by the old line number, which can be another sentence there. For the other three show it with its own suggested fixes, say why nothing was changed, and never send the same again by yourself |
 | 409 | `views_unavailable` | `transcripts/{id}/views`: the transcript is not finished, or no Anthropic key is set (since v1.2); since 2.0.0-bf also the server's AI paused, the workspace's views budget for the month used up, or a transcript too long for views (the `message` says which) | Add the key, or wait for the transcript; otherwise show the `message` |
 | 409 | `audio_in_trash` | Since 2.0.0-al: `sessions/{id}/retranscribe`, Transcribe or a copy of a recording whose audio is in the Trash (`audio_deleted_at`) | Offer Restore audio (`POST /api/sessions/{id}/audio/restore`) |
 | 409 | `audio_gone` | Since 2.0.0-al: `sessions/{id}/audio/restore` after the Trash let go of the audio | Permanent: the audio is erased; the transcript stays |
@@ -348,7 +358,7 @@ Codes are 8 Crockford-base32 chars, displayed `7KQ2-M9XD`; the server ignores hy
 `200 {"token": "…", "token_expires_at": "…"}`; the old token is revoked immediately. The new token carries exactly the
 abilities of the token that asked for it, never more **(since v1.1)**.
 
-### `POST /api/devices/sign-out` — `config:read` (since 2.0.0-TBD)
+### `POST /api/devices/sign-out` — `config:read` (since 2.0.0-dj)
 The device signs itself out: the key that asks stops working at once, and its place in the plan is free. No body; ids in
 it are ignored, because a device can only end its own sign-in. The device stays in the lists for 30 days as "Signed out",
 with its recordings, like one that was signed out from the website. `204`. It answers also while the account is suspended,
@@ -1517,7 +1527,7 @@ device answers `403 not_allowed`.
   grants open (the token's lifetime, at most 4 hours, plus 5 minutes) with that much time left between them, oldest
   first, all of the practice's reports within its own time and a minute, the practice not deleted nor ended more than
   5 minutes before (one still marked on ends where its app's last token ran out), and the report's cost within what
-  Practice's budget has left. Otherwise it is stored as `dictation` (the answer says so), on the
+  Practice's budget has left (since 2.0.0-dp what the relay token of a next practice holds is left, not spent). Otherwise it is stored as `dictation` (the answer says so), on the
   channels it reports or the device's latest speech token had, whichever is more; a session of theirs that is not a
   practice, or none, too; another person's or an unknown id → `404 session_not_found`, nothing stored. Live Translate reports (since v1.3) use provider `soniox` only, with `streamed_ms` = the
   time the Soniox stream was open; they count against Live Translate's own budget, and since 2.0.0-cb in the server's
@@ -2806,12 +2816,19 @@ Share links can now be for a project too, and say who may open them.
   `shared` smart folder (`GET /api/library?folder=shared`), not in the normal library sync. They can be played and
   read, not edited: `GET /api/sessions/{id}` (with `client`, `device` and `filed_by` null), `POST
   /api/sessions/{id}/opened`, `GET /api/transcripts/{id}`, `GET /api/transcripts/{id}/views` and the signed
-  `playback_url` work; every edit, export and share route answers `404`.
+  `playback_url` work; every edit, export and share route answers `404`. Since 2.0.0-dl `playback_url` is `null` for a
+  recording of somebody else whose file is not proven to hold sound only (an imported video has its pictures, its place
+  and its camera in it): it is read, not played.
 - The recipient's activity gets `shared_with_you` ("Ana sent you Call with Omar", the note as its text);
   `session_id` is the sent recording (opened read-only), null for a project.
 - `POST /api/shared-with-me/{id}/save` — `sessions:write`: copies it into your own workspace (a recording with its
   audio, final transcript and views; a project with its recordings) → `201 {"session_id": "…"}` or
-  `{"client_id": "…"}`; the copy is yours and independent of the original.
+  `{"client_id": "…"}`; the copy is yours and independent of the original. Since 2.0.0-dl a file that is not proven to
+  hold sound only is not copied and takes no storage: the copy has the transcript, and `recordings` is empty. While such
+  a recording has no finished transcript there is nothing of it to copy: a project's copy leaves it out, and
+  `{"client_id": "…", "left_out": 2}` says how many were (0 when none; not in the answer for a recording). When that
+  leaves nothing, for the recording itself and for a project that holds only such ones, `409 nothing_to_export`. A copy
+  saved before keeps its file.
 - `DELETE /api/shared-with-me/{id}` → `204` (takes it off your list; the sender's recording stays).
 
 ### Request links (since v1.5)
@@ -3183,6 +3200,12 @@ segment keeps `start_ms` / `end_ms` and loses its `words` (their timings no long
 provider's text as the `original` revision; every change adds a revision (the newest 50 are kept besides the
 original). Each change bumps the session's `updated_at`, so other devices sync it.
 
+Since 2.0.0-do an edit (but see `PATCH` for older Android apps), a suggested fix, Find and replace and Restore are only for the
+version that the recording shows now: its final transcript, or its live captions while that one has no words yet. When an Improve
+replaced the one in the address, another version was chosen or the final words have come, they answer `409 transcript_replaced`
+with `{"code", "message", "transcript": {…}}`, the transcript the recording shows now, and nothing is saved. `message` says it to
+the person.
+
 Speaker names are per session, keyed by the speaker label used in the segments (`"Me"`, `"Client"`,
 `"Speaker B"`…). Clients show `speaker_names[segment.speaker] ?? segment.speaker`. A session of a client starts with
 the names remembered for that client; the session's own names win.
@@ -3192,6 +3215,23 @@ the names remembered for that client; the session's own names win.
 whitespace runs collapse) → `200` transcript. `422 segment_not_found` for an index that does not exist,
 `422 segment_empty` for an empty text. Unchanged text saves nothing.
 
+- **Since 2.0.0-dk** an edit may carry `was`, the words that stood in that line in front of the person when they began to
+  change it: `{"edits": [{"index": 0, "text": "Corrected text", "was": "The words the person saw"}]}` (up to 100,000
+  characters, since an engine's line can be longer than an edit). When others stand there by now, nothing of the whole
+  request is saved:
+  - `409 transcript_replaced`: an Improve replaced this transcript, or an earlier version was chosen, so the recording shows
+    another one. This one is looked for first, and since 2.0.0-do also without `was`, except from Android: the apps up to
+    2.4.0 send none, and their edit is saved in the transcript of the address, as before.
+  - `409 line_changed`: the line says something else (another device, Find and replace, Restore, a suggested fix). Spaces and
+    line breaks never count, nor do direction marks at the ends of a line, a Show as view, or what a second engine found out
+    about the words. A line that says `text` already is no clash.
+
+  Both answer `{"code", "message", "index": 0, "transcript": {…}}`: the first of the request's edits that clashes (for
+  `transcript_replaced` that is the first of all), and the transcript the recording shows now, with the fields of a `200`
+  (for `transcript_replaced` its `id` is not the one in the address). To save the same words all the same, when the person
+  asks for it, send them again with the newer words as `was`: a change in between is found again. Without `was` (or with
+  `null` or an empty one, unless the line is empty) no newer words are looked for: the edit goes over them, as before.
+  `409 transcript_not_ready`, `422 segment_not_found` and `422 segment_empty` come first.
 - **Since v1.4:** for a recording filed under a client the answer also carries top-level `"learn": [{"from": "la
   ravel", "to": "Laravel", "client_id": "01JB…", "client_name": "Acme"}]`: the words the edit changed (1–4 words, not
   just punctuation, at most 3, none the client already has a rule for, and since 2.0.0-cs none that changes a number, an
@@ -3205,15 +3245,22 @@ vocabulary (keyterms, contacts, the people and terms of its brief) and flags lik
 the open ones as `"suggestions": [{"id": 0, "index": 1, "from": "la ravel", "to": "Laravel", "reason": "framework",
 "status": "open"}]` (`index` = the segment). Nothing changes until a person decides: `{"accept": true}` replaces the
 words in that segment (an edit, with a revision); `{"accept": false}` dismisses it. `200` transcript;
-`404 suggestion_not_found` when it is unknown or already decided.
+`404 suggestion_not_found` when it is unknown or already decided, and since 2.0.0-dm when it cannot be made any more because
+its words are gone from the line: nothing changes then, and it is not listed any more. Each version counts its own from 0: for
+one that the recording does not show any more the answer is `409 transcript_replaced` (above), whatever the number.
 
 ### `POST /api/transcripts/{id}/replace` — `sessions:write` (since v1.1)
 `{"find": "acme", "replace": "Acme Ltd", "match_case": false, "whole_word": false}` → `200 {"replaced": 3,
-"transcript": {…}}`. The search is literal (no patterns) and Unicode-aware; `replaced: 0` saves nothing.
+"transcript": {…}}`. The search is literal (no patterns) and Unicode-aware; `replaced: 0` saves nothing. A line may be longer
+than the 5000 characters of an edit (an engine writes them so), and since 2.0.0-dm it keeps all its words. Replaced words make
+no line longer than 100,000 characters and all lines of a transcript together no longer than 1,000,000 (or than they are): a
+line that would get too long stays as it is and is not in `replaced`. `left` is then the number of such lines; without one the
+field is not there. When the words stand only in such lines, nothing is saved: `422 validation_failed`, with a `message` to
+show. The text replacements of the vocabulary keep the same bounds. `409 transcript_replaced` as above.
 
 ### `POST /api/transcripts/{id}/restore` — `sessions:write` (since v1.1)
 Puts the provider's original text back (`edited_at` becomes `null`) and records a `restore` revision. A transcript
-that was never edited is returned unchanged.
+that was never edited is returned unchanged. `409 transcript_replaced` as above.
 
 ### `GET /api/transcripts/{id}/revisions` — `library:read` (since v1.1)
 `200 {"data": [{"id","source","author","created_at"}]}`, newest first; `source` is `original`, `edit`, `replace` or
@@ -3700,6 +3747,8 @@ An item that points at no real line is dropped. Decisions, changes and points to
 `memory` lists pinned lines first, then the newest; `notes` the last 10; `files` newest first. A file's
 `request_submission_id` (since 2.0.0-cc) is the request message it came with (its message, a screenshot or a document). `kind` is scope |
 decision | question | change; `source.type` is call (with `at_ms`) | file | user. `404 client_not_found`.
+A line that comes from a Call Assistant report is what the model proposed, not what was agreed: it is not in `memory`, the
+overview, Ask, the bundle or `get_project_brief` (the account's export has it, with the kind `proposal`).
 
 ### `PUT /api/clients/{id}/brief` — `sessions:write` (since v1.4)
 `{"sections": {"goal": "…", "scope": ["…"], …}}`: a person's edit (goal ≤ 300 characters, lists of at most 20 lines of
@@ -3714,8 +3763,11 @@ queue. `202 {"data": <brief with "status": "working">}`; `403 ai_budget_reached`
 `201 {"data": <memory line>}` with `source.type` `user`.
 
 ### `PATCH /api/clients/{id}/memory/{item}` — `sessions:write` (since v1.4)
-`{"text": "…", "pinned": true}` (each optional). Pinned lines stay when a call's notes are written again.
-`200 {"data": <memory line>}`; `404 memory_not_found`.
+`{"text": "…", "pinned": true}` (each optional). A line that a person pinned, or since 2.0.0-dm gave other words, stays when
+its call's notes are written again; every other line of the call is made new and has another `id`. What a person can expect:
+the words of such a line are not added a second time under its `kind`, and everything else the notes say stands there too. A
+line that is new there, at the same moment as one a person changed, has "(verify)" behind it.
+`200 {"data": <memory line>}`; `404 memory_not_found`, also for a line that was made new meanwhile.
 
 ### `DELETE /api/clients/{id}/memory/{item}` — `sessions:write` (since v1.4)
 `204`; `404 memory_not_found`.
@@ -3744,7 +3796,9 @@ back to that message (since 2.0.0-cr).
 ### `POST /api/clients/{id}/ask` — `sessions:write`, throttled (20/min/person) (since v1.4)
 `{"question": "When do we launch?", "language": "en"}` (`language` en | roman_urdu, default en; question 3–500
 characters). The server picks the passages of the client's transcripts and files that match the question best (about
-12) and sends them with the brief and memory. `200 {"data": {"answer": "Launch is on November 15.", "citations":
+12) and sends them with the brief and memory. Since 2.0.0-di a call is searched in its own words and in its stored
+translations (the "Show as" views), and what is sent is always what was said; of a long memory the newest 200 lines go,
+the pinned ones first. `200 {"data": {"answer": "Launch is on November 15.", "citations":
 [{"type": "call", "session_id": "01JB…", "title": "Kick-off · Oct 30", "at_ms": 125000, "quote": "…"},
 {"type": "file", "file_id": "01JE…", "title": "scope.pdf", "page": 2, "quote": "…"}]}}`. `403 ai_budget_reached`,
 `409 ai_unavailable`, `502 provider_error`.
@@ -3754,6 +3808,43 @@ Since 2.0.0-bg every Ask (this one, a recording's, across recordings and a call'
 the first answer again; without one, the same question (case and spacing aside, the same `language`) within 10
 seconds does. Nothing is billed twice. While the first is still being answered the second is `409 ask_in_progress`;
 a request that failed is not kept, so asking again asks again.
+
+### `not_read`: what an answer was made without (since 2.0.0-di)
+Every Ask (a project's, a recording's, across recordings and a call's) has this additional field next to `answer` and
+`citations` when something was left out that the answer could have needed. Without it, every line was read for the
+answer. A long recording is read in parts first, and only the lines that matter go on to the answer: that counts as
+read, and `more` says when there may be more of them. `answer` then ends with an empty line and the same in words, in
+the `language` that was asked for (`en`, `roman_urdu`), and in English for a question about a call, which has none:
+"Minutes 30 to 91 were not read."
+- `ms`, `of_ms`: how much of the recordings was left out, of how much they have, each from its first line to its last.
+  The lines are counted, so a long line of one side does not hide the other's.
+- `parts`: for one recording or call, the stretches left out, `[{"from_ms", "to_ms"}]`; `[]` for several recordings.
+- `recordings`, `recordings_read`: for several recordings, how many were searched and how many the answer is made from.
+- `older_recordings`: recordings that were not searched, because Ask goes back 60 recordings of a project and 100 of a
+  person; `memory_lines`: the oldest lines of a project's memory that were left out. Each only when there are some.
+
+An Ask about a project, a recording or across recordings has 50 seconds for all of it, as the apps wait a minute. What
+was not read by then is named in `not_read`; when no answer came by then it is `502 provider_error`. When the month's AI
+budget ends while a long recording is read, the answer is made from the parts that were read.
+
+One recording: `{"answer": "They agreed on the blue one.\n\nMinutes 12 to 47 were not read.", "citations": […], "not_read":
+{"ms": 2100000, "of_ms": 3600000, "parts": [{"from_ms": 720000, "to_ms": 2820000}]}}`. A project: `"not_read": {"ms":
+12660000, "of_ms": 12900000, "parts": [], "recordings": 14, "recordings_read": 3, "memory_lines": 35}`.
+
+### `more`: there may be more than one answer could look at (since 2.0.0-di)
+An Ask about one recording has this additional field, always `true`, when the recording was read in parts and one
+reading named as many lines as it may (40), or the lines that were named have no room in one answer: then there may be
+more about the question. The answer is made from the lines that matter most. It is no sign of missing minutes: those
+stand in `not_read`, which can be beside it. `answer` then ends with the same in words, in its `language`: "There may be
+more about this in the recording than one answer could look at."
+
+### `may_be_incomplete`: a list that may not hold everything (since 2.0.0-di)
+An Ask about one recording has this additional field, always `true`, when the question asks for a list, a count or for
+everything about something ("Which prices came up?", "How often ...?"), or may ask for one, and the recording was so
+long that it was read in parts (from about two hours): the lines that were named may not be all there are. `answer` then
+ends with the same in words, in its `language`: "This may not be complete, because the recording is very long. To check,
+ask about one of them, or about a part of the call." It is no sign of missing minutes either. A recording that was read
+whole in one go never has it. `not_read` and `more` can stand beside it.
 
 ### Ask about a recording and across recordings (since 2.0.0-o)
 The same Ask as a project's (`POST /api/clients/{id}/ask`): the same request (`{"question": "…", "language": "en"}`,
@@ -3768,20 +3859,23 @@ usage ledger (Ask on the Usage page), with the recording (and its project) when 
 budget. Nothing of the question or answer is logged.
 
 ### `POST /api/sessions/{id}/ask` — `sessions:write`, throttled (20/min/person) (since 2.0.0-o)
-Asks about one recording of the person's in this workspace: the passages of its finished transcript that match the
-question best (about 12 windows of 8 lines), with the recording's own call notes when it has them; nothing of any other
-recording, project brief, memory or file. `200 {"data": {"answer": "They chose the second plan.", "citations": [{"type":
-"call", "session_id": "01JB…", "title": "Kick-off · Oct 30", "at_ms": 125000, "quote": "…"}]}}`. `404 session_not_found`
-for a recording that is not the person's (another person's, another workspace's, or in the Bin); `409 no_transcript`
-when it has no finished transcript; `422` for the question; `403 feature_not_in_plan`, `403 ai_budget_reached`, `409
-ai_unavailable`, `502 provider_error`.
+Asks about one recording of the person's in this workspace: its finished transcript with the recording's own call notes
+when it has them; nothing of any other recording, project brief, memory or file. Since 2.0.0-di every line of it is read
+(until then about 12 windows of 8 lines), a long recording (from about two hours) in parts one after the other, of which
+the lines that matter go on to the answer; each part is a `client_ask_find` row in the usage ledger beside the answer's
+`client_ask`. When a reading fails, the answer is made from the pieces that match the question best, in the recording's
+own words or in its stored translations, and `not_read` names the minutes that were not read. `200 {"data": {"answer":
+"They chose the second plan.", "citations": [{"type": "call", "session_id": "01JB…", "title": "Kick-off · Oct 30",
+"at_ms": 125000, "quote": "…"}]}}`. `404 session_not_found` for a recording that is not the person's (another person's,
+another workspace's, or in the Bin); `409 no_transcript` when it has no finished transcript; `422` for the question;
+`403 feature_not_in_plan`, `403 ai_budget_reached`, `409 ai_unavailable`, `502 provider_error`.
 
 ### `POST /api/ask` — `sessions:write`, throttled (20/min/person) (since 2.0.0-o)
-Asks across all of the person's own recordings in this workspace: the same search over their latest 100 recordings with
-a finished transcript (never a teammate's, nor one in the Bin), read ten at a time, the best passages of
-any of them, each citation naming its recording (`session_id`). `200` as above; `409 no_transcript` when none of their
-recordings has a finished transcript; `422` for the question; `403 feature_not_in_plan`, `403 ai_budget_reached`, `409
-ai_unavailable`, `502 provider_error`.
+Asks across all of the person's own recordings in this workspace: a project's search (the words of the calls and, since
+2.0.0-di, their stored translations) over their latest 100 recordings with a finished transcript (never a teammate's,
+nor one in the Bin), read ten at a time, the best passages of any of them, each citation naming its recording
+(`session_id`). `200` as above; `409 no_transcript` when none of their recordings has a finished transcript; `422` for
+the question; `403 feature_not_in_plan`, `403 ai_budget_reached`, `409 ai_unavailable`, `502 provider_error`.
 
 ### `GET /api/clients/{id}/bundle?notes=` — `library:read` (since v1.4)
 "Copy for AI": `200 {"data": {"text": "# Acme: project context\n\n## Brief\n…\n## Memory\n…\n## Recent call notes\n…"}}`
@@ -4416,7 +4510,8 @@ saved): see "Storage (since 2.0.0-al)"; it opens the app's storage settings. Sin
 `storage_addon_ended` (on the end day) open Get more storage with the same pack and period chosen (Renew). Since 2.0.0-aq,
 `plan_trial`: the free trial started or ended (see "Free trial and student offer (since 2.0.0-aq)"); it opens Plan &
 billing. Since 2.0.0-cc, `request_received`: a message sent with one of the person's request links, with
-`request_submission_id` (`null` on every other kind; see "Request messages (since 2.0.0-cc)"). Recordings in the undo bin make none. Read notifications are kept 90 days, unread ones 180. Device apps poll and show
+`request_submission_id` (`null` on every other kind; see "Request messages (since 2.0.0-cc)"). Recordings in the undo bin make none. Read notifications are kept 90 days, unread ones 180. Since 2.0.0-dn an item about a person whose account is erased goes earlier, or
+stays without them (an upgrade request's, for staff; `actor` is `null` then). Device apps poll and show
 new ones as OS notifications that open `session_id`, outside the quiet hours the person chose on that device.
 
 ### `GET /api/activity?limit=` — `library:read` (since v1.1)

@@ -19,14 +19,31 @@ $asked = (array) json_decode((string) file_get_contents('php://input'), true);
 $stream = ($asked['stream'] ?? false) === true;
 file_put_contents($dir.'/asked', ($asked['model'] ?? '?').' '.($stream ? 'stream' : 'whole')."\n", FILE_APPEND | LOCK_EX);
 
+$says = trim((string) file_get_contents($dir.'/says'));
+// A company that hangs. Not for ever, so that a limit that does not hold is a red test and not one that never ends.
+$silence = 8;
+if ($says === 'hangs') { // It takes the question and says nothing, not even that it heard it.
+    sleep($silence);
+
+    return;
+}
+$stops = static function () use ($silence): void { // It is silent in the middle of its answer.
+    while (ob_get_level() > 0) {
+        ob_end_flush();
+    }
+    flush();
+    sleep($silence);
+};
+
 // Each way the company says that the account gets no more answers, as its documentation words them (January 2027).
-[$status, $error] = match (trim((string) file_get_contents($dir.'/says'))) {
+[$status, $error] = match ($says) {
     'no_credit' => [400, ['type' => 'invalid_request_error', 'message' => 'Your credit balance is too low to access the Anthropic API. Please go to Plans & Billing to upgrade or purchase credits.']],
     'billing' => [402, ['type' => 'billing_error', 'message' => 'There is an issue with your billing or payment information.']],
     'own_limit' => [400, ['type' => 'invalid_request_error', 'message' => 'You have reached your specified API usage limits. You will regain access on 2027-02-01 at 00:00 UTC.']],
     'tier_limit' => [429, ['type' => 'rate_limit_error', 'message' => 'You have reached your API usage limits: your organization has crossed its monthly API usage threshold.', 'details' => ['error_code' => 'enforced_spend_limit_reached']]],
     // A mistake in the request itself: it must not look like an empty account.
     'bad_request' => [400, ['type' => 'invalid_request_error', 'message' => 'messages.0.content: Input should be a valid list']],
+    'broken' => [500, ['type' => 'api_error', 'message' => 'Internal server error']],
     default => [200, null],
 };
 header('Content-Type: application/json');
@@ -54,7 +71,9 @@ $usage = ['input_tokens' => 100, 'output_tokens' => 10, 'cache_read_input_tokens
 $message = ['id' => 'msg_pretend', 'type' => 'message', 'role' => 'assistant', 'model' => $asked['model'] ?? 'claude-haiku-5-5', 'stop_reason' => 'end_turn', 'stop_sequence' => null,
     'content' => [['type' => 'text', 'text' => $text]], 'usage' => $usage];
 if (! $stream) {
-    echo json_encode($message);
+    $whole = (string) json_encode($message);
+    echo $says === 'stops' ? substr($whole, 0, intdiv(strlen($whole), 2)) : $whole;
+    $says === 'stops' && $stops();
 
     return;
 }
@@ -68,4 +87,9 @@ foreach ([
     ['type' => 'message_stop'],
 ] as $event) {
     echo 'event: '.$event['type']."\ndata: ".json_encode($event)."\n\n";
+    if ($says === 'stops' && $event['type'] === 'content_block_delta') {
+        $stops();
+
+        return;
+    }
 }

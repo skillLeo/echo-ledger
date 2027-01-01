@@ -62,6 +62,7 @@ import com.echoledger.mobile.ui.MainViewModel
 import com.echoledger.mobile.ui.PlaceNames
 import com.echoledger.mobile.ui.ProjectMenuDialogs
 import com.echoledger.mobile.ui.ProjectTree
+import com.echoledger.mobile.ui.design.saysItsYear
 import com.echoledger.mobile.ui.placeText
 import com.echoledger.mobile.ui.v2.ask.V2AskScreen
 import com.echoledger.mobile.ui.v2.components.EchoAvatar
@@ -1361,6 +1362,7 @@ fun ProjectRow(
         } ?: Modifier,
         meta = listOfNotNull(recordingsCount(recordings), folders.takeIf { it > 0 }?.let { foldersCount(it) }, last).joinToString(", "),
         leading = { EchoAvatar(icon = EchoIcons.Folder) },
+        metaWhole = saysItsYear(lastCall),
         onClick = onOpen,
         onLongClickLabel = onMenu?.let { menuLabel },
         onLongClick = onMenu,

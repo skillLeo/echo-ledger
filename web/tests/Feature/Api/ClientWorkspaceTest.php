@@ -97,11 +97,11 @@ describe('call notes and memory', function () {
         // No files: the brief grows from the calls.
         Queue::assertPushed(RefreshClientBriefJob::class);
 
-        // Writing the notes again replaces the memory lines of that call, except a pinned one.
+        // Writing the notes again replaces the memory lines of that call, except a pinned one, whose point is not added again.
         ClientMemoryItem::query()->where('kind', 'decision')->update(['pinned' => true]);
         app(ClientWorkspace::class)->makeNotes($session);
-        expect(ClientMemoryItem::query()->count())->toBe(4)
-            ->and(ClientMemoryItem::query()->where('kind', 'decision')->count())->toBe(2);
+        expect(ClientMemoryItem::query()->count())->toBe(3)
+            ->and(ClientMemoryItem::query()->where('kind', 'decision')->sole()->pinned)->toBeTrue();
     });
 
     it('marks a number of the notes that nobody said, in the recording and in the project\'s memory', function (string $name) {

@@ -40,6 +40,7 @@
         <h2>{{ __('Encryption') }}</h2>
         <ul>
             <li>{{ __('On your phone, a recording is stored encrypted until it has been uploaded.') }}</li>
+            <li>{{ __('On your computer, a recording waits as a normal file in your own user folder until it has been uploaded. Then it is deleted there. A copy of a recording you play can stay there until you sign out.') }}</li>
             <li>{{ __('The apps and the website talk to our server only over encrypted connections (TLS).') }}</li>
             <li>{{ __('On the server, the audio is encrypted with a key kept apart from the server\'s own login details.') }}</li>
         </ul>

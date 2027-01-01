@@ -179,6 +179,37 @@ describe("Waiting recordings", () => {
     for (const name of ["Transcribe", "Save audio only", "Delete"]) expect(within(row("p1")).getByRole("button", { name })).toBeInTheDocument();
   });
 
+  it("a recording of another account says only that, and can be kept or deleted: no name, project or language of it", async () => {
+    const theirs = makePendingItem("p2", { title: null, callerName: null, clientId: null, clientName: null, firstLine: null, recovered: true, someoneElses: true });
+    // Asked for with its title open, as the card after the call does.
+    await renderLibrary([makePendingItem("p1", { title: "Board call" }), theirs, makePendingItem("p3")], [], { id: "p2", rename: true, seq: 1 });
+    await waitFor(() => expect(row("p2")).toHaveClass("highlight"));
+    expect(within(row("p2")).getByTestId("someone-elses")).toHaveTextContent("This recording may have been made with another account. You can keep it or delete it.");
+    expect(row("p2")).not.toHaveTextContent("Recovered after a problem");
+    for (const name of ["Rename", "Choose project"]) {
+      expect(within(row("p2")).queryByRole("button", { name })).toBeNull();
+      expect(within(row("p1")).getByRole("button", { name })).toBeInTheDocument();
+    }
+    expect(within(row("p2")).queryByRole("combobox")).toBeNull();
+    expect(within(row("p2")).queryByRole("textbox")).toBeNull();
+    for (const name of ["Transcribe", "Save audio only", "Delete"]) expect(within(row("p2")).getByRole("button", { name })).toBeEnabled();
+    fireEvent.click(screen.getByRole("button", { name: "Transcribe all" }));
+    await waitFor(() => expect(callsOf("pending_keep")).toEqual([{ id: "p1" }, { id: "p3" }]));
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Transcribe all" })).toBeNull());
+    expect(row("p2")).toBeInTheDocument();
+  });
+
+  it("a title still being typed as another person signs in is not sent for their list", async () => {
+    await renderLibrary([makePendingItem("p1", { title: "Board call" })], [], { id: "p1", rename: true, seq: 1 });
+    const field = within(row("p1")).getByRole("textbox", { name: "Title" });
+    fireEvent.change(field, { target: { value: "Rent of Zainab" } });
+    await emitEvent("pending:changed", [makePendingItem("p1", { title: null, callerName: null, clientName: null, firstLine: null, someoneElses: true })]);
+    fireEvent.blur(field);
+    await flushAsync();
+    expect(callsOf("pending_rename")).toEqual([]);
+    expect(row("p1")).not.toHaveTextContent("Zainab");
+  });
+
   it("Save audio only keeps one as audio, not transcribed", async () => {
     const { notify } = await renderLibrary([makePendingItem("p1")]);
     fireEvent.click(within(row("p1")).getByRole("button", { name: "Save audio only" }));
@@ -584,7 +615,7 @@ describe("Uploads that need you", () => {
     expect(heading.closest(".queue-head")).toHaveTextContent("1");
     expect(within(uploadRow("u1")).getByText("Zoom call")).toBeInTheDocument();
     expect(within(uploadRow("u1")).getByText("Zoom · Today · 10:00 AM · 12:30")).toBeInTheDocument();
-    expect(within(uploadRow("u1")).getByText("The server could not verify this upload.")).toHaveClass("error-text");
+    expect(within(uploadRow("u1")).getByText("Upload interrupted. Your recording is safe on this computer.")).toHaveClass("error-text");
     expect(screen.queryByTestId("upload-u2")).not.toBeInTheDocument();
     expect(screen.queryByTestId("upload-u3")).not.toBeInTheDocument();
   });
@@ -630,7 +661,7 @@ describe("Uploads that need you", () => {
   it("follows uploads:changed from the core", async () => {
     await renderLibrary([], []);
     await emitEvent("uploads:changed", [failed("u7", { lastError: "Server returned 413: too large" })]);
-    expect(within(uploadRow("u7")).getByText("Server returned 413: too large")).toBeInTheDocument();
+    expect(within(uploadRow("u7")).getByText("This file is too large for the server. It is still on this computer.")).toBeInTheDocument();
     await emitEvent("uploads:changed", [failed("u7", { state: "verifying" })]);
     expect(within(uploadRow("u7")).getByText("Checking upload…")).toBeInTheDocument();
   });

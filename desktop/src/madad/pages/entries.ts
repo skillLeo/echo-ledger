@@ -1,6 +1,6 @@
 // What the server says about one thing somebody promised, offered or said yes to (docs/MADAD_API.md, MM-05 and MM-04a), in the words of
 // both pages, before and after a call. An entry that cannot be read is left out, and nobody is named for what nobody knows.
-import { dayText, valueText } from "../cards";
+import { dayText, isOtherYear, valueText } from "../cards";
 import { proofText } from "../cards/cardText";
 import type { CardValue, Names, Proof } from "../store/events";
 import { word, type WindowLang, type WordKey } from "../words";
@@ -58,7 +58,7 @@ export function entriesIn(lang: WindowLang, name: string) {
     if (!text) return [];
     const from = (entry.proof[0] && proofText(entry.proof[0], lang)?.source) ?? "";
     const topic = entry.topic.names[lang];
-    const due = "due" in entry && typeof entry.due === "string" ? dayText(entry.due, lang) : undefined;
+    const due = "due" in entry && typeof entry.due === "string" ? dayText(entry.due, lang, { year: isOtherYear(entry.due) }) : undefined;
     // Its topic stands above the question already.
     const says = text.startsWith(`${topic}: `) ? text.slice(topic.length + 2) : text;
     return [{ id: entry.id, text, from, ...(isUnchecked(entry) && { look: { id: entry.id, topic, text: says, exact: exactOf(entry) ?? due ?? "", from, unchecked: true } }) }];
@@ -66,7 +66,7 @@ export function entriesIn(lang: WindowLang, name: string) {
   const open = (entry: OpenEntry): Known[] => {
     const topic = entry.topic.names[lang];
     if (entry.what === "promise") {
-      const day = entry.due && dayText(entry.due, lang);
+      const day = entry.due && dayText(entry.due, lang, { year: isOtherYear(entry.due) });
       const who = !entry.by ? word("before.promised", lang) : entry.by === "me" ? word("before.mePromised", lang) : word("before.theyPromised", lang, { name });
       const says = [who, (entry.times ?? 0) > 1 && word("before.times", lang, { n: entry.times! }), day && word(entry.late && !isUnchecked(entry) ? "before.late" : "before.due", lang, { day })];
       return known(entry, `${topic}: ${says.filter(Boolean).join(COMMA[lang])}`);

@@ -10,6 +10,7 @@ use App\Services\Madad\Costs\CallCosts;
 use App\Services\Madad\EngineKeys;
 use App\Services\Madad\Engines;
 use App\Services\SettingsRepository;
+use Illuminate\Support\Arr;
 use Tests\Feature\Security\Support\ApiClient;
 
 /*
@@ -261,4 +262,55 @@ it('names nobody and holds no key in what the relay gets', function (): void {
     foreach (['pretend-key', '"by"', '"at"', '"on"', '"name"'] as $never) {
         expect($answer)->not->toContain($never);
     }
+});
+
+describe('the twenty seconds that were saved with the switch of "Before the call"', function (): void {
+    beforeEach(function (): void {
+        $this->update = require database_path('migrations/2027_04_04_000001_names_and_sentences_before_a_call_have_a_minute.php');
+        $this->saved = fn (string $id = 'before_call'): ?array => Setting::query()->where('key', "madad.ask.{$id}")->first()?->value;
+    });
+
+    it('become a minute at the update, whether the row is on or off, and nothing else of it changes', function (bool $on): void {
+        switchAsk('before_call', $on, 20_000, 3, 30);
+        $was = ($this->saved)();
+        $this->update->up();
+
+        expect(Arr::except(($this->saved)(), ['timeout_ms', 'raised_from']))->toBe(Arr::except($was, 'timeout_ms'))
+            ->and(Arr::only((array) app(AiSteps::class)->row('before_call'), ['on', 'timeout_ms', 'most_asks', 'most_cents']))->toBe(['on' => $on, 'timeout_ms' => 60_000, 'most_asks' => 3, 'most_cents' => 30]);
+
+        // Run once more it finds nothing to do, and the way back gives the row as it was.
+        $raised = ($this->saved)();
+        $this->update->up();
+        expect(($this->saved)())->toBe($raised);
+        $this->update->down();
+        expect(($this->saved)())->toBe($was);
+    })->with(['on' => true, 'off' => false]);
+
+    it('leaves every other number as it is, and every other row', function (string $id, int $ms): void {
+        switchAsk($id, true, $ms);
+        $was = ($this->saved)($id);
+        $this->update->up();
+        expect(($this->saved)($id))->toBe($was);
+        $this->update->down();
+        expect(($this->saved)($id))->toBe($was);
+    })->with([
+        'less' => ['before_call', 19_999], 'more' => ['before_call', 20_001], 'an admin chose 45 s' => ['before_call', 45_000], 'an admin chose the minute' => ['before_call', 60_000],
+        'the questions after a call' => ['after_call', 20_000],
+    ]);
+
+    it('are not brought back over a number that an admin saved after the update', function (int $ms): void {
+        switchAsk('before_call', true, 20_000);
+        $this->update->up();
+        switchAsk('before_call', true, $ms);
+        $this->update->down();
+
+        expect(($this->saved)()['timeout_ms'])->toBe($ms);
+    })->with(['another one' => 45_000, 'the same minute' => 60_000]);
+
+    it('need no row: where nobody saved one, none is made', function (): void {
+        $this->update->up();
+        $this->update->down();
+
+        expect(($this->saved)())->toBeNull();
+    });
 });

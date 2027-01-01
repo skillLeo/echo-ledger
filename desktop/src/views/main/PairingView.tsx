@@ -75,7 +75,7 @@ export function PairingView({ onPaired, notify, notice, onUseAccount, serverUrl 
       </button>
       {onUseAccount && <button type="button" className="btn text small sign-in-pair" onClick={onUseAccount}>{t("Sign in with an account instead")}</button>}
       {defaultServer && <SignInAdvanced open={advanced} onToggle={() => setAdvanced((a) => !a)}>{serverField}{nameField}</SignInAdvanced>}
-      <p className="small muted row" style={{ marginTop: 14 }}><ShieldIcon size={14} />{t("Your data is encrypted on this computer.")}</p>
+      <p className="small muted row" style={{ marginTop: 14 }}><ShieldIcon size={14} />{t("Your sign-in is kept encrypted on this computer.")}</p>
     </SignInFrame>
   );
 }

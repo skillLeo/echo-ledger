@@ -53,6 +53,7 @@ describe("Share Check words", () => {
 
   it("dates older checks and says when nothing was checked", () => {
     expect(checkedWhen(new Date(2026, 10, 2).toISOString(), NOW)).toBe("on 2 Nov");
+    expect(checkedWhen(new Date(2026, 10, 2).toISOString(), new Date(2027, 0, 1))).toBe("on 2 Nov 2026");
     expect(lastCheckLine(null, "macOS 27.3", "macos", NOW)).toBe("Not checked yet");
     expect(demoLeft(540)).toBe("9 min left");
     expect(demoLeft(null)).toBeNull();

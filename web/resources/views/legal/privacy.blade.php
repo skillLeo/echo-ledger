@@ -36,13 +36,14 @@
             <li><strong>Your recordings are yours.</strong> We use them only to provide the service to you.</li>
             <li><strong>We never sell your data</strong> and never use it for advertising.</li>
             <li><strong>Nobody sees your recordings unless you share them</strong>: not other people in your workspace, not its owners or admins, not our staff.</li>
-            <li><strong>They are encrypted at every step</strong>: on your phone, on the way to our server, and in storage.</li>
+            <li><strong>They are encrypted</strong> on your phone, on the way to our server, and in storage.</li>
             <li><strong>You can export or delete everything</strong> at any time.</li>
         </ul>
 
         <h2>How your recordings are protected</h2>
         <ul>
             <li><strong>On your phone:</strong> a recording is stored encrypted until it has been uploaded.</li>
+            <li><strong>On your computer:</strong> a recording waits as a normal file in your own user folder until it has been uploaded. Then it is deleted there. A copy of a recording you play can stay there until you sign out.</li>
             <li><strong>On the way:</strong> the apps and the website talk to our server only over encrypted connections (TLS). The content-delivery network in front of our site (our hosting provider's, or Cloudflare's) carries this traffic to deliver the site and block attacks; it does not keep what it carries.</li>
             <li><strong>In storage:</strong> the audio is encrypted on our server with a key kept separately from the server's own login details; transcripts, notes and project files are kept on the same server behind your account.</li>
             <li><strong>Access:</strong> only you, and the people you choose to share a recording with, can open it. The admin panel of @brand shows how much each account uses, never what it recorded. If you ask for help with a recording, you can let support look for a limited time (Settings → Privacy & data → Support access); every look is logged and shown to you.</li>
@@ -133,7 +134,7 @@
         <h2>How long we keep it</h2>
         <ul>
             <li>Recordings: for as long as your plan keeps them (shown on <a href="{{ route('site.pricing') }}">Pricing</a>), unless you keep them forever or delete them sooner. Deleted ones wait {{ \App\Models\CaptureSession::binDuration() }} in Trash, then they are erased. The speech engines' copies are deleted as soon as the transcript comes back, where the engine allows it.</li>
-            <li>Your account: until you delete it; 7 days later it is erased with everything only it owns. Security records of what happened in your account (for example a sign-in or a deleted recording) are kept 90 days after that with your name, email and internet address removed, so only a random number and the event remain, and are then deleted.</li>
+            <li>Your account: until you delete it; 7 days later it is erased with everything only it owns. {{ __('A recording you sent that a teammate saved stays with that teammate.') }} {{ __('A message you wrote on a teammate\'s request link stays with that teammate.') }} Security records of what happened in your account (for example a sign-in or a deleted recording) are kept 90 days after that with your name, email and internet address removed, so only a random number and the event remain, and are then deleted.</li>
             <li>Device reports you send from Help: 90 days after your phone or computer last sent one.</li>
             <li>The free trial: we keep a keyed hash of your email address (and of your Google account, if you sign in with it), never the address itself, also after your account is erased, so the free trial is given only once per person.</li>
             <li>An export of your data: 24 hours.</li>

@@ -6,7 +6,9 @@ use App\Enums\SessionStatus;
 use App\Enums\TranscriptKind;
 use App\Enums\TranscriptStatus;
 use App\Filament\Admin\Pages\Settings;
+use App\Filament\Infolists\TranscriptPlayerEntry;
 use App\Filament\Pages\Search;
+use App\Filament\Resources\CaptureSessions\Pages\ListCaptureSessions;
 use App\Filament\Resources\CaptureSessions\Pages\ViewCaptureSession;
 use App\Filament\Resources\CaptureSessions\RelationManagers\ShareLinksRelationManager;
 use App\Filament\Resources\Clients\Pages\EditClient;
@@ -17,7 +19,9 @@ use App\Models\ShareLink;
 use App\Models\Transcript;
 use App\Models\TranscriptRevision;
 use App\Services\Accounts\WebProof;
+use App\Services\Retranscriber;
 use App\Services\SettingsRepository;
+use App\Services\TranscriptEditor;
 use Filament\Actions\Testing\TestAction;
 use Filament\Facades\Filament;
 use Illuminate\Support\Facades\Queue;
@@ -59,6 +63,50 @@ describe('editing', function () {
         expect(toolsPage($this)->instance()->saveSegment(0, '  ')['error'])->toContain('cannot be empty');
         $this->session->finalTranscript->update(['status' => TranscriptStatus::Processing]);
         expect(toolsPage($this)->instance()->saveSegment(0, 'x')['error'])->toBe('Only a finished transcript can be edited.');
+    });
+
+    it('never saves a line over words the person has not seen: the player gets them, and Try again goes over them', function () {
+        $page = toolsPage($this);
+        $shown = TranscriptPlayerEntry::payload($this->session->fresh())['id'];
+        $text = fn (): string => $this->session->finalTranscript()->first()->segments[1]['text'];
+        // Another tab, or a phone, was faster.
+        app(TranscriptEditor::class)->edit($this->session->finalTranscript->fresh(), [1 => 'The invoice is due on Monday.']);
+
+        $clash = $page->call('saveSegment', 1, 'The invoice is due on Friday.', 'The invoice is due Friday.', $shown)->effects['returns'][0];
+        expect($clash['clash'])->toBeTrue()->and($clash)->not->toHaveKeys(['error', 'learn', 'vocab'])
+            ->and($clash['segments'][1]['text'])->toBe('The invoice is due on Monday.')->and($clash['id'])->toBe($shown)
+            ->and($text())->toBe('The invoice is due on Monday.')->and(TranscriptRevision::query()->where('source', 'edit')->count())->toBe(1);
+
+        // Changed once more in between: found again.
+        app(TranscriptEditor::class)->edit($this->session->finalTranscript->fresh(), [1 => 'The invoice is due on Tuesday.']);
+        $again = $page->call('saveSegment', 1, 'The invoice is due on Friday.', $clash['segments'][1]['text'], $clash['id'])->effects['returns'][0];
+        expect($again['clash'])->toBeTrue()->and($again['segments'][1]['text'])->toBe('The invoice is due on Tuesday.');
+
+        $saved = $page->call('saveSegment', 1, 'The invoice is due on Friday.', $again['segments'][1]['text'], $again['id'])->effects['returns'][0];
+        expect($saved)->not->toHaveKey('clash')->and($saved['learn'])->toBeArray()->and($text())->toBe('The invoice is due on Friday.');
+    });
+
+    it('never saves a line of the version before into the better one: another sentence can stand there', function (bool $sameWords) {
+        $old = $this->session->finalTranscript;
+        $shown = TranscriptPlayerEntry::payload($this->session->fresh())['id'];
+        $better = Transcript::query()->create(['capture_session_id' => $this->session->id, 'kind' => TranscriptKind::Alternate, 'provider' => 'soniox', 'status' => TranscriptStatus::Completed,
+            'segments' => [['channel' => 1, 'speaker' => 'Me', 'start_ms' => 0, 'end_ms' => 900, 'text' => $sameWords ? 'Hello acme limited.' : 'Hello.'], ['channel' => 1, 'speaker' => 'Me', 'start_ms' => 900, 'end_ms' => 2_000, 'text' => 'This is Sam.']]]);
+        $page = toolsPage($this);
+        app(Retranscriber::class)->choose($better);
+
+        $clash = $page->call('saveSegment', 0, 'Hello Acme Limited.', 'Hello acme limited.', $shown)->effects['returns'][0];
+
+        expect($clash['clash'])->toBeTrue()->and($clash['id'])->toBe($better->id)->and(array_column($clash['segments'], 'text'))->toBe(array_column($better->segments, 'text'))
+            ->and($old->fresh()->segments[0]['text'])->toBe('Hello acme limited.')->and($better->fresh()->segments[0]['text'])->toBe($better->segments[0]['text'])
+            ->and(TranscriptRevision::query()->count())->toBe(0);
+    })->with(['other words there' => false, 'the same words there by chance' => true]);
+
+    it('saves as before for a page that was open before it knew to ask', function () {
+        $page = toolsPage($this);
+        app(TranscriptEditor::class)->edit($this->session->finalTranscript->fresh(), [1 => 'The invoice is due on Monday.']);
+
+        $state = $page->call('saveSegment', 1, 'The invoice is due on Friday.')->effects['returns'][0];
+        expect($state)->not->toHaveKey('clash')->and($state['segments'][1]['text'])->toBe('The invoice is due on Friday.');
     });
 
     it('renames speakers, remembers them for the client and refreshes the player', function () {
@@ -132,6 +180,23 @@ describe('share links', function () {
             ->callTableAction('revoke', $link);
 
         expect($link->fresh()->revoked_at)->not->toBeNull();
+    });
+
+    it('says the year of a recording and of a link of another year, on the old pages', function () {
+        $this->travelTo('2026-10-24 09:00:00');
+        toolsPage($this)->callAction('share', data: ['expires_in' => 3_600]);
+        $link = ShareLink::query()->sole();
+        $this->session->forceFill(['started_at' => '2026-10-24 09:00:00'])->save();
+        $head = fn (): string => (string) toolsPage($this)->instance()->getSubheading();
+        $drawer = fn (): string => $this->panelComponent(ListCaptureSessions::class)->set('selected', $this->session->id)->html();
+        $named = fn (): string => (string) $this->panelComponent(ShareLinksRelationManager::class, ['ownerRecord' => $this->session, 'pageClass' => ViewCaptureSession::class])
+            ->instance()->getTable()->getRecordTitle($link);
+        foreach (['2026-12-30 09:00:00' => 'Oct 24', '2027-01-02 09:00:00' => 'Oct 24, 2026'] as $now => $day) {
+            $this->travelTo($now);
+            expect($head())->toContain($day.' · ')
+                ->and($drawer())->toMatch('~el-meta">\s*'.$day.' · ~')
+                ->and($named())->toStartWith('share link '.$day.', ');
+        }
     });
 
     it('lists several links of a recording with the recording loaded once, not again for each link', function () {

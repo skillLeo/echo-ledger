@@ -1,6 +1,13 @@
 //! App lock (plan B16): Windows Hello or Touch ID, with a PIN as the fallback. Locking only hides the app; a running
-//! recording, captions and uploads carry on. The PIN is stored as a salted PBKDF2 hash in `app_lock.json`, never in
-//! the settings the UI reads, and repeated wrong PINs make the next try wait.
+//! recording, captions and uploads carry on. The PIN is a salted PBKDF2 hash, never in the settings the UI reads, and
+//! repeated wrong PINs make the next try wait.
+//!
+//! Whether the lock is on, and the PIN's hash, stand in the system's key store beside the sign-in ([`AppLock`],
+//! `net::secrets`): a file in the app's folder can be deleted or changed by anybody at an open computer. While the lock is
+//! on, the sign-in stands in one piece with it, where versions before 2.4.1 do not look: whoever deletes or changes the lock,
+//! or starts one of those, is signed out. It belongs to that sign-in and ends with it. Both are read at the start; what is
+//! changed outside while EchoLedger runs does not count ([`Lock::known`]). settings.json says the same again, for what reads
+//! the settings.
 
 pub mod os;
 
@@ -22,6 +29,8 @@ const PBKDF2_ITERATIONS: u32 = 210_000;
 const FREE_TRIES: u32 = 5;
 const FIRST_WAIT: Duration = Duration::from_secs(30);
 const MAX_WAIT: Duration = Duration::from_secs(300);
+/// From the PIN (or the computer's own check) to the button that changes the lock.
+const PROOF_FOR: Duration = Duration::from_secs(120);
 
 /// A PIN is 4 to 12 digits.
 pub fn pin_is_valid(pin: &str) -> bool {
@@ -84,7 +93,22 @@ pub fn idle_expired(enabled: bool, lock_after_minutes: u32, last_activity: Insta
     enabled && lock_after_minutes > 0 && now.saturating_duration_since(last_activity) >= Duration::from_secs(u64::from(lock_after_minutes) * 60)
 }
 
-/// `app_lock.json`: the PIN hash.
+/// The app lock as the key store has it.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AppLock {
+    pub pin_hash: String,
+    pub on: bool,
+}
+
+/// Never the hash.
+impl std::fmt::Debug for AppLock {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("AppLock").field("on", &self.on).finish_non_exhaustive()
+    }
+}
+
+/// `app_lock.json` of versions before 2.4.1: the PIN hash. Taken into the key store at the first start
+/// (`AppState::settle_app_lock`).
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LockFile {
     #[serde(default)]
@@ -108,11 +132,15 @@ pub struct Lock {
     locked: AtomicBool,
     pub attempts: Mutex<Attempts>,
     last_activity: Mutex<Instant>,
+    /// When the person at the open app last showed that it is theirs ([`Lock::prove`]).
+    proven: Mutex<Option<Instant>>,
+    /// The app lock of this run, none without a PIN; not known before it was read, or when it could not be.
+    known: Mutex<Option<Option<AppLock>>>,
 }
 
 impl Lock {
     pub fn new(locked: bool) -> Self {
-        Self { locked: AtomicBool::new(locked), attempts: Mutex::new(Attempts::default()), last_activity: Mutex::new(Instant::now()) }
+        Self { locked: AtomicBool::new(locked), attempts: Mutex::new(Attempts::default()), last_activity: Mutex::new(Instant::now()), proven: Mutex::new(None), known: Mutex::new(None) }
     }
 
     pub fn is_locked(&self) -> bool {
@@ -121,6 +149,8 @@ impl Lock {
 
     pub fn set_locked(&self, locked: bool) {
         self.locked.store(locked, Ordering::SeqCst);
+        // Whoever proved it before the lock came may be gone.
+        *self.proven.lock().unwrap_or_else(|p| p.into_inner()) = None;
         if !locked {
             self.touch();
         }
@@ -130,7 +160,26 @@ impl Lock {
         *self.last_activity.lock().unwrap_or_else(|p| p.into_inner()) = Instant::now();
     }
 
+    /// The app lock as it was read at the start and changed in EchoLedger since. None: it could not be read.
+    pub fn known(&self) -> Option<Option<AppLock>> {
+        self.known.lock().unwrap_or_else(|p| p.into_inner()).clone()
+    }
+
+    pub fn know(&self, lock: Option<AppLock>) {
+        *self.known.lock().unwrap_or_else(|p| p.into_inner()) = Some(lock);
+    }
+
     pub fn last_activity(&self) -> Instant {
         *self.last_activity.lock().unwrap_or_else(|p| p.into_inner())
+    }
+
+    /// The PIN or the computer's own check was right: one change of the lock may follow.
+    pub fn prove(&self, now: Instant) {
+        *self.proven.lock().unwrap_or_else(|p| p.into_inner()) = Some(now);
+    }
+
+    /// Whether the person just proved it, for one change: a second one asks again.
+    pub fn take_proof(&self, now: Instant) -> bool {
+        self.proven.lock().unwrap_or_else(|p| p.into_inner()).take().is_some_and(|at| now.saturating_duration_since(at) < PROOF_FOR)
     }
 }

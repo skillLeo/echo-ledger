@@ -14,6 +14,7 @@ use App\Models\CallDeclinedOffer;
 use App\Models\CallRule;
 use App\Models\CaptureSession;
 use App\Models\ClientFile;
+use App\Models\Device;
 use App\Models\LabelList;
 use App\Models\LabelListUndo;
 use App\Models\MissedRecording;
@@ -646,6 +647,11 @@ function isoApiCases(array $b): array
         'api.assist.sessions.suggestions.action' => ['POST', "/api/assist/sessions/{$b['assistSession']->id}/suggestions/s1/action", ['action' => 'used'], 404],
         'api.assist.sessions.ask' => ['POST', "/api/assist/sessions/{$b['assistSession']->id}/ask", ['question' => 'What did they say?'], 404],
         'api.assist.sessions.live' => ['POST', "/api/assist/sessions/{$b['assistSession']->id}/live", ['type' => 'turn_final', 'turn_id' => 'x', 'channel' => 'other', 'text' => 'HIJACK'], 404],
+        // Since 2.0.0-dj: only the key that asks ends; an id in the body is never read, and B's device stays signed in with its key.
+        // Last of all: after it A's own device is signed out.
+        'api.devices.sign-out' => ['POST', '/api/devices/sign-out', ['id' => $b['device']->id, 'device_id' => $b['device']->id],
+            fn (TestResponse $r): bool => $r->status() === 204 && $b['aliceDevice']->fresh()->signed_out_at !== null
+                && Device::query()->withoutGlobalScopes()->find($b['device']->id)?->signed_out_at === null],
     ];
 }
 

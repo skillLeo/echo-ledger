@@ -11,6 +11,7 @@ use App\Models\AssistSession;
 use App\Models\ClientMemoryItem;
 use App\Models\User;
 use App\Support\AssistName;
+use App\Support\NotRead;
 use Closure;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Carbon;
@@ -76,8 +77,9 @@ final class AssistRecords
     }
 
     /**
-     * Where [$session] ends when its app went away: where its last token ran out, so the time after is not counted (in
-     * HTTP mode at its last line, if that came later), and never later than now. Null while its app is there.
+     * Where [$session] ends when its app went away: where its last token ran out (RelayToken::lasts()), so the time after
+     * is not counted (in HTTP mode 15 minutes after it was asked for, or at its last line, if that came later), and never
+     * later than now. Null while its app is there.
      */
     public static function goneAt(AssistSession $session): ?Carbon
     {
@@ -86,8 +88,9 @@ final class AssistRecords
         if (! $token->lt($since)) {
             return null;
         }
-        $at = $token->copy()->addSeconds((int) config('assist.token_ttl_seconds', 900));
-        $line = $session->transport === AssistTransport::TRANSPORT_HTTP ? $session->turns()->max('created_at') : null;
+        $http = $session->transport === AssistTransport::TRANSPORT_HTTP;
+        $at = $token->copy()->addSeconds($http ? (int) config('assist.token_ttl_seconds', 900) : app(RelayToken::class)->lasts($token));
+        $line = $http ? $session->turns()->max('created_at') : null;
         if ($line !== null) {
             $line = Carbon::parse($line);
             if (! $line->lt($since)) {
@@ -156,6 +159,8 @@ final class AssistRecords
                 return false;
             }
             AssistSessionController::close($session, $end);
+            // What its token held is free now: a report that waited for it comes.
+            DB::afterCommit(fn () => MakeAssistReportJob::wake($session));
 
             return true;
         });
@@ -185,8 +190,8 @@ final class AssistRecords
             self::readLocked($session);
             $session->turns()->delete();
             $session->suggestions()->delete();
-            // The action items its report added to a project's memory go with it; lines a person pinned stay.
-            ClientMemoryItem::query()->withoutGlobalScopes()->where('assist_session_id', $session->id)->where('pinned', false)->delete();
+            // The lines of its report in a project's memory go with it, pinned ones too: no screen shows them (handedOn()).
+            ClientMemoryItem::query()->withoutGlobalScopes()->where('assist_session_id', $session->id)->delete();
             $session->forceFill(['report' => null, 'summary' => null, 'facts' => null, 'report_status' => 'none'])->save();
             $session->delete();
         });
@@ -208,6 +213,9 @@ final class AssistRecords
         $out = ['# '.($title !== '' ? $one($title) : $kind.' report'), ''];
         $out[] = self::md(sprintf('%s · %s · %s · %s', $kind, self::MEETING_TYPES[$report['meeting_type'] ?? 'general'] ?? 'Other meeting', $when, self::duration((int) ($report['seconds'] ?? 0), 'en')));
         $out[] = '';
+        if (is_array($report['not_read'] ?? null)) {
+            $out = [...$out, '**'.$one(NotRead::sentence($report['not_read'], 'en')).'** What was said there can be missing from this report.', ''];
+        }
         if (is_string($report['summary'] ?? null) && trim($report['summary']) !== '') {
             $out = [...$out, '## Summary', '', self::paragraphs($report['summary']), ''];
         }

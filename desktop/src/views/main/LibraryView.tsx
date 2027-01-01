@@ -1,8 +1,10 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useStickyHeight } from "../../lib/stickyHeight";
+import { isAnswerLost } from "../../lib/connection";
+import { useHeld } from "../../lib/useHeld";
 import { hoursWords, useTrashKeepHours } from "../../lib/trash";
 import { listen } from "@tauri-apps/api/event";
-import { api, errorMessage, type ClientFolder, type ExportFormat, type LearnOffer, type MeetingPackFormat, type ScreenMoment, type LibraryItem, type SearchResult, type SharedItem, type SmartFolder, type TranscriptDetail, type TranscriptionLanguage, type TranscriptSuggestion, type TranscriptView, type TranscriptViewsState } from "../../lib/ipc";
+import { api, errorMessage, newerTranscript, type ClientFolder, type ExportFormat, type LearnOffer, type MeetingPackFormat, type ScreenMoment, type LibraryItem, type SearchResult, type SharedItem, type SmartFolder, type TranscriptDetail, type TranscriptionLanguage, type TranscriptSuggestion, type TranscriptView, type TranscriptViewsState } from "../../lib/ipc";
 import { folderLabel, inFolderHere, LIBRARY_VIEWS, type LibraryView as LibraryViewKey } from "../../lib/folders";
 import { PageHeader } from "../../components/Page";
 import { Menu } from "../../components/Menu";
@@ -13,8 +15,10 @@ import { StateBanner } from "../../components/StateBanner";
 import { beginRecordingDrag, dragJustEnded, dragLabel } from "../../lib/dragMove";
 import { SharedWithMe, sentLine } from "./SharedWithMe";
 import { MoveRecordingsDialog, moveRecordings, movedText } from "./ProjectDialogs";
-import { playerLength, activeIndex, activeWord, continuesTurn, findMatches, hasUncertainWords, KEY_SECONDS, markParts, newTerms, playerKey, skipTarget, snippetParts, speakerLabels, speakerName, suggestionSpan, uncertainWord } from "../../lib/player";
-import { ExportMenu, FindBar, HistoryPanel, LearnOfferBar, PlayerControls, PlayerDock, ReplaceBar, SpeakersPanel, SuggestionPop, VocabularyHint, Waveform } from "./TranscriptTools";
+import { playerLength, activeIndex, activeWord, continuesTurn, findMatches, hasUncertainWords, KEY_SECONDS, newTerms, playerKey, skipTarget, snippetParts, speakerLabels, speakerName, uncertainWord } from "../../lib/player";
+import { fixPlaces, heardLine, piecesOf, viewLine, type Place } from "../../lib/lineMarks";
+import { ExportMenu, FindBar, HistoryPanel, LearnOfferBar, LineField, PlayerControls, PlayerDock, ReplaceBar, SpeakersPanel, SuggestionPop, VocabularyHint, WaitingLine, Waveform } from "./TranscriptTools";
+import { bringLines, giveUpLine, hasNewerText, inTurn, lineOutdated, lineRefused, lineSaved, momentOf, sendingLine, settleLines, useUnsavedLines, type UnsavedLine } from "../../v2/library/unsavedLines";
 import { ShareDialog } from "./ShareDialog";
 import { copiedTranscript, DEFAULT_UNSURE, formatDuration, formatWhen, timestamp, whenPart, whenParts, type UnsureMarkers } from "../../lib/format";
 import { bookmarksOf, namesOf, filterByTag, itemState, LIVE_STATUS_MS, libraryTags, needsLiveStatus, recordingName, searchItems, SORT_LABELS, sortItems, type Bookmark, type SortKey } from "../../lib/library";
@@ -105,6 +109,8 @@ function withUnsureMarks(text: string): ReactNode {
 
 /** Tooltips of what the engine was not sure of (kept as heard). */
 const UNSURE_WORD = "Not sure of this word. Click to hear it.";
+/** Where typed words are that were not saved, once their page was left. */
+const STAYS = "What you typed stays in its line until you close this window.";
 const UNSURE_LINE = "The engine was not sure of this line. Click to hear it.";
 
 /** List or Table, kept on this computer. */
@@ -474,7 +480,11 @@ export function LibraryView({ notify, focus = null, onFocusHandled, openRequest 
   // Which version is shown: the transcript (newest) or the other one (the previous transcript after Re-transcribe as).
   const [version, setVersion] = useState<"final" | "alternate">("final");
   const alternateId = current?.transcript?.alternate_status === "completed" ? current?.transcript?.alternate_transcript_id ?? null : null;
-  const finalId = version === "alternate" && alternateId ? alternateId : current?.transcript?.final_transcript_id ?? null;
+  /** A line being edited has the keyboard: a better version of the text waits until the person has left it. */
+  const [typing, setTyping] = useState<number | null>(null);
+  const typingNow = useRef(typing);
+  typingNow.current = typing;
+  const finalId = useHeld(version === "alternate" && alternateId ? alternateId : current?.transcript?.final_transcript_id ?? null, typing !== null, current?.id ?? null);
   const liveId = current?.transcript?.live_transcript_id ?? null;
   const [retranscribeLanguage, setRetranscribeLanguage] = useState<string>("");
   // "English only" on a recording with Urdu in it is said once (the engine would translate the Urdu).
@@ -524,10 +534,20 @@ export function LibraryView({ notify, focus = null, onFocusHandled, openRequest 
   const [rechecks, setRechecks] = useState<{ id: string | null; n: number }>({ id: null, n: 0 });
   const recheck = rechecks.id === transcribingFinalId ? rechecks.n : 0;
   const shownRead = useRef<string | null>(null);
+  /** The recording whose transcript stands on the page: for a moment still the last one, when another is opened. */
+  const transcriptOf = useRef<LibraryItem | null>(null);
+  /** Another version that a refusal brought with it (showNewer): it is on the page, the Library names it a moment later. */
+  const brought = useRef<string | null>(null);
   // The transcript this page reads (the live captions while the final one is made): while it is on its way the page
   // says so, never what an empty answer would mean (D-052).
   const readingTranscript = !transcript && !transcriptError && !!((isTranscribing(finalStatus) && liveId) || finalId || liveId);
   useEffect(() => {
+    // While the final transcript is still being made, the live captions (when there are any) are worth reading.
+    const id = (isTranscribing(finalStatus) && liveId) || finalId || liveId;
+    const here = id !== null && brought.current === id;
+    brought.current = null;
+    // Nothing is read again, and what is typed into Find and replace stays.
+    if (here) return;
     const token = ++selection.current;
     const latest = () => token === selection.current;
     setTranscript(null);
@@ -549,11 +569,13 @@ export function LibraryView({ notify, focus = null, onFocusHandled, openRequest 
     setLearn([]);
     setOpenSuggestion(null);
     playbackRefreshed.current = false;
-    // While the final transcript is still being made, the live captions (when there are any) are worth reading.
-    const id = (isTranscribing(finalStatus) && liveId) || finalId || liveId;
     shownRead.current = id ? readKey(id, sessionChanged, recheck) : null;
     if (id) {
-      api.transcript(id).then((t) => latest() && setTranscript(t)).catch(() => {
+      api.transcript(id).then((t) => {
+        if (!latest()) return;
+        transcriptOf.current = current ?? null;
+        setTranscript(t);
+      }).catch(() => {
         if (!latest()) return;
         setTranscript(null);
         setTranscriptError(true);
@@ -666,8 +688,14 @@ export function LibraryView({ notify, focus = null, onFocusHandled, openRequest 
 
   // Show as (since v1.2): the Roman Urdu, Urdu or English view instead of the original words, once the server made it.
   const [showAs, setShowAs] = useState<"original" | TranscriptView>("original");
-  const [views, setViews] = useState<TranscriptViewsState | null>(null);
   const transcriptId = transcript?.id ?? null;
+  // The views as last read, with the words they are of: another version, or the same one after a change, has its own.
+  const words = transcript ? `${transcript.id} ${transcript.edited_at ?? ""}` : null;
+  const wordsNow = useRef(words);
+  wordsNow.current = words;
+  const [viewsRead, setViewsRead] = useState<{ words: string | null; state: TranscriptViewsState } | null>(null);
+  const views = viewsRead?.words === words ? viewsRead.state : null;
+  const setViews = (state: TranscriptViewsState) => { if (wordsNow.current === words) setViewsRead({ words, state }); };
   // The transcript and recording on screen, for answers that come back late: an answer for another one is dropped
   // (D-157), never written over the one now open.
   const shownTranscript = useRef(transcriptId);
@@ -676,15 +704,28 @@ export function LibraryView({ notify, focus = null, onFocusHandled, openRequest 
   shownSession.current = current?.id ?? null;
   // The person picked a view (or Original) on this recording: views that become ready never switch it for them.
   const viewPicked = useRef(false);
-  // Another transcript starts on its original words. Set back while rendering it, not in an effect after: a view
-  // pressed the moment its buttons show would otherwise be set back to Original once its views had already come.
-  const [viewsOf, setViewsOf] = useState<string | null>(transcriptId);
-  if (viewsOf !== transcriptId) {
-    setViewsOf(transcriptId);
+  // Another transcript starts on its original words, and what was offered, opened or marked in the lines of the one before
+  // goes with them. Set back while rendering it, not in an effect after: a view pressed the moment its buttons show would
+  // otherwise be set back to Original once its views had already come.
+  const [linesOf, setLinesOf] = useState<string | null>(transcriptId);
+  if (linesOf !== transcriptId) {
+    setLinesOf(transcriptId);
     setShowAs("original");
-    setViews(null);
     viewPicked.current = false;
+    setLearn([]);
+    setVocabTerms([]);
+    setOpenSuggestion(null);
+    setPanelState((open) => (open.name === "history" || open.name === "speakers" ? { name: null, recording: null } : open));
+    // The player can go on meanwhile: the line of its moment.
+    const at = transcript && activeSegment >= 0 ? activeIndex(transcript.segments, nowMs) : -1;
+    setActiveSegment(at);
+    setActiveWordIndex(transcript && at >= 0 ? activeWord(transcript.segments[at].words, nowMs) : -1);
   }
+  // Words that were changed while a view of them is read (Find and replace, Restore) stand there as heard until it is read again.
+  useEffect(() => {
+    if (transcript && showAs !== "original" && !views) void chooseView(showAs, false);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [words]);
   useEffect(() => {
     // Open in the default view (console setting) when it is made for this recording.
     const summary = transcript?.views;
@@ -772,7 +813,7 @@ export function LibraryView({ notify, focus = null, onFocusHandled, openRequest 
   }, [views]);
   // The latest press: a failure only sets Original back when nothing was pressed since (D-157).
   const viewPress = useRef(0);
-  const chooseView = async (view: "original" | TranscriptView) => {
+  const chooseView = async (view: "original" | TranscriptView, picked = true) => {
     const press = ++viewPress.current;
     setShowAs(view);
     const id = transcriptId;
@@ -789,7 +830,8 @@ export function LibraryView({ notify, focus = null, onFocusHandled, openRequest 
         backToOriginal();
         return;
       }
-      if (state.status === "none" || state.status === "failed") state = await api.makeTranscriptViews(id);
+      // One that failed is made again only when somebody presses it: the page says so, with Try again.
+      if (state.status === "none" || (state.status === "failed" && picked)) state = await api.makeTranscriptViews(id);
       if (!stillHere()) return;
       setViews(state);
     } catch (e) {
@@ -832,7 +874,7 @@ export function LibraryView({ notify, focus = null, onFocusHandled, openRequest 
   };
 
   // Find: the lines as shown (a view's words when one is on), every match, and the one in focus.
-  const shownLines = useMemo(() => (transcript ? transcript.segments.map((s, i) => viewText(i) ?? s.text) : []),
+  const shownLines = useMemo(() => (transcript ? transcript.segments.map((s, i) => { const view = viewText(i); return view === null ? s.text : viewLine(view).text; }) : []),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [transcript, showAs, views]);
   const matches = useMemo(() => (findOpen ? findMatches(shownLines, findQuery) : []), [findOpen, shownLines, findQuery]);
@@ -1025,12 +1067,33 @@ export function LibraryView({ notify, focus = null, onFocusHandled, openRequest 
     setSelected(id);
   };
 
-  const saveLine = async (index: number, text: string) => {
-    if (!transcript || text.trim() === transcript.segments[index].text) return;
-    const before = transcript.segments[index].text;
+  // Words typed in a line that were not saved (no connection, or the line has a newer text by now: another device, a better
+  // version) wait under it, also when the recording was left meanwhile. Nothing of them goes out by itself.
+  const waitingLines = useUnsavedLines(transcriptId);
+  useLayoutEffect(() => {
+    if (!transcript || !transcriptOf.current || transcript.kind !== "final") return;
+    bringLines(transcriptOf.current.id, transcript);
+    settleLines(transcript.id, transcript.segments.map((s) => s.text));
+  }, [transcript]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const mounted = useRef(true);
+  useEffect(() => {
+    // Said again here: in a development build every effect ends once and starts anew.
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
+  /** As the page is drawn: a field that closes sends its words when another recording may have come already. */
+  const ofPage = transcriptOf.current;
+  /** Words typed over `base` go to the server. `waited`: they waited under the line, and go over what stands there now ("Try again"). */
+  const saveLine = async (index: number, text: string, base: string, waited?: UnsavedLine) => {
+    const session = ofPage;
+    if (!transcript || !session) return;
+    const before = waited ? transcript.segments[index].text : base;
     const id = transcript.id;
+    const line = sendingLine(id, index, { text, base, recording: session.id, moment: waited?.moment ?? momentOf(transcript.segments[index]) }, waited);
     try {
-      const { learn: offers, ...edited } = await api.editTranscript(id, index, text);
+      const { learn: offers, ...edited } = await inTurn(id, index, line, () => api.editTranscript(id, index, text, before));
+      lineSaved(id, index, line, edited);
       if (shownTranscript.current !== id) return;
       setTranscript(edited);
       // For a client's recording the server names the words worth a rule ("always write X as Y"); that offer takes
@@ -1039,7 +1102,21 @@ export function LibraryView({ notify, focus = null, onFocusHandled, openRequest 
       setLearn(rules);
       setVocabTerms(rules.length > 0 ? [] : newTerms(before, text));
     } catch (e) {
-      notify(errorMessage(e), true);
+      const onPage = mounted.current && shownTranscript.current === id;
+      const now = newerTranscript(e);
+      if (now?.segments.length) {
+        // Another sign-in meanwhile: its window has none of these words, and hears nothing of them.
+        if (!lineOutdated(id, index, line, now)) return;
+        // Another version waits while a line has the keyboard (`finalId`); the same one leaves what is typed there alone.
+        if (onPage && !(now.id !== id && typingNow.current !== null)) setTranscript(now);
+        else notify(`Your changes to ${recordingName(session.title)} weren't saved: ${STAYS}`, true, { kind: "recording", id: session.id });
+        if (now.id !== id) api.refreshLibrary().then(setItems).catch(() => undefined);
+        return;
+      }
+      const why = errorMessage(e);
+      if (!lineRefused(id, index, line, why)) return;
+      if (onPage) notify(why, true);
+      else notify(`Your changes to ${recordingName(session.title)} ${isAnswerLost(why) ? "may not be" : "weren't"} saved: ${why} ${STAYS}`, true, { kind: "recording", id: session.id });
     }
   };
 
@@ -1056,7 +1133,8 @@ export function LibraryView({ notify, focus = null, onFocusHandled, openRequest 
     }
   };
 
-  const openSuggestions = useMemo(() => (transcript?.suggestions ?? []).filter((s) => s.status === "open"), [transcript]);
+  // None in a version that is only looked at: nothing can be changed there.
+  const openSuggestions = useMemo(() => (transcript?.kind === "final" ? transcript.suggestions ?? [] : []).filter((s) => s.status === "open"), [transcript]);
   /**
    * A change's notice: today's words while its recording is still open; once another is open, the recording named and
    * the notice a way back to it.
@@ -1066,11 +1144,25 @@ export function LibraryView({ notify, focus = null, onFocusHandled, openRequest 
     else notify(away(recordingName(session.title)), false, { kind: "recording", id: session.id });
   };
 
+  /**
+   * `e` says that nothing was changed in version `id`, because the recording has another one by now: that one came along and takes
+   * its place, with its own suggested fixes. Not while a line has the keyboard; it comes from the Library then, as always.
+   */
+  const showNewer = (id: string, e: unknown) => {
+    const now = newerTranscript(e);
+    if (!now) return;
+    if (mounted.current && shownTranscript.current === id && typingNow.current === null) {
+      brought.current = now.id;
+      setTranscript(now);
+    }
+    api.refreshLibrary().then(setItems).catch(() => undefined);
+  };
+
   const decideSuggestion = async (suggestion: TranscriptSuggestion, accept: boolean) => {
     if (!transcript) return;
+    const id = transcript.id;
     setSuggestBusy(true);
     try {
-      const id = transcript.id;
       const session = current;
       const next = await api.decideSuggestion(id, suggestion.id, accept);
       const open = shownTranscript.current === id;
@@ -1082,6 +1174,7 @@ export function LibraryView({ notify, focus = null, onFocusHandled, openRequest 
       doneNotice(session, open, accept ? `Changed to “${suggestion.to}”` : "Suggestion dismissed",
         (name) => (accept ? `Changed to “${suggestion.to}” in “${name}”` : `Suggestion dismissed in “${name}”`));
     } catch (e) {
+      showNewer(id, e);
       notify(errorMessage(e), true);
     } finally {
       setSuggestBusy(false);
@@ -1090,14 +1183,15 @@ export function LibraryView({ notify, focus = null, onFocusHandled, openRequest 
 
   const replaceAll = async (find: string, replace: string, matchCase: boolean, wholeWord: boolean): Promise<number | null> => {
     if (!transcript) return null;
+    const id = transcript.id;
     try {
-      const id = transcript.id;
       const result = await api.replaceInTranscript(id, find, replace, matchCase, wholeWord);
       // The count is for the transcript the find bar is on; once another recording is open there is none to give.
       if (shownTranscript.current !== id) return null;
       setTranscript(result.transcript);
       return result.replaced;
     } catch (e) {
+      showNewer(id, e);
       notify(errorMessage(e), true);
       return null;
     }
@@ -1105,8 +1199,8 @@ export function LibraryView({ notify, focus = null, onFocusHandled, openRequest 
 
   const restore = async () => {
     if (!transcript) return;
+    const id = transcript.id;
     try {
-      const id = transcript.id;
       const session = current;
       const restored = await api.restoreTranscript(id);
       // Done either way; shown only while that transcript is still open.
@@ -1117,6 +1211,7 @@ export function LibraryView({ notify, focus = null, onFocusHandled, openRequest 
       }
       doneNotice(session, open, "The original transcript is back", (name) => `The original transcript of “${name}” is back`);
     } catch (e) {
+      showNewer(id, e);
       notify(errorMessage(e), true);
     }
   };
@@ -1247,32 +1342,25 @@ export function LibraryView({ notify, focus = null, onFocusHandled, openRequest 
   const lineContent = (i: number): ReactNode => {
     const s = transcript!.segments[i];
     const inView = viewText(i);
-    const lineMatches = matches.map((m, index) => ({ ...m, index })).filter((m) => m.seg === i);
-    if (lineMatches.length > 0) {
-      return markParts(shownLines[i], lineMatches).map((p, k) => (p.match === null ? <span key={k}>{p.text}</span> : (
-        <mark key={k} className={`find-hit ${p.match === currentMatch ? "current" : ""}`}>{p.text}</mark>
+    const found: Place<number>[] = matches.flatMap((m, index) => (m.seg === i ? [{ from: m.start, to: m.start + m.length, mark: index }] : []));
+    // Suggested fixes are decided by whoever may change the transcript, never on a recording a teammate sent, nor in a view.
+    const fixes = readOnly || inView !== null ? [] : fixPlaces(s.text, openSuggestions.filter((f) => f.index === i));
+    // Every mark that stands in the line shows, also over another one: fixes, found words, words the engine was not sure of.
+    if (found.length > 0 || fixes.length > 0) {
+      const line = inView !== null ? viewLine(inView) : heardLine(s.text, s.words);
+      const words = (from: number, to: number) => piecesOf(line.text, from, to, line.unsure).map((p) => (p.mark === undefined ? p.text : (
+        <span key={p.from} className="word uncertain" title={UNSURE_WORD}
+          onClick={p.mark && playbackUrl ? (e) => { e.stopPropagation(); seek(p.mark!.start_ms); } : undefined}>{p.text}</span>
+      )));
+      const search = (from: number, to: number) => piecesOf(line.text, from, to, found).map((p) => (p.mark === undefined ? <Fragment key={p.from}>{words(p.from, p.to)}</Fragment> : (
+        <mark key={p.from} className={`find-hit ${p.mark === currentMatch ? "current" : ""}`}>{words(p.from, p.to)}</mark>
+      )));
+      return piecesOf(line.text, 0, line.text.length, fixes).map((p) => (p.mark === undefined ? <Fragment key={p.from}>{search(p.from, p.to)}</Fragment> : (
+        <span key={p.from} className="suggest-mark" title={`Suggested: ${p.mark.to}${p.mark.reason ? ` (${p.mark.reason})` : ""}`} aria-expanded={openSuggestion === p.mark.id}
+          onClick={(e) => { e.stopPropagation(); setOpenSuggestion(openSuggestion === p.mark!.id ? null : p.mark!.id); }}>{search(p.from, p.to)}</span>
       )));
     }
     if (inView !== null) return withUnsureMarks(inView);
-    // Suggested fixes are decided by whoever may change the transcript, never on a recording a teammate sent.
-    const fixes = (readOnly ? [] : openSuggestions).filter((f) => f.index === i).map((f) => ({ f, span: suggestionSpan(s.text, f.from) })).filter((x) => x.span)
-      .sort((a, b) => a.span![0] - b.span![0]);
-    if (fixes.length > 0) {
-      const out: ReactNode[] = [];
-      let pos = 0;
-      for (const { f, span } of fixes) {
-        const [from, to] = span!;
-        if (from < pos) continue;
-        out.push(s.text.slice(pos, from));
-        out.push(
-          <span key={f.id} className="suggest-mark" title={`Suggested: ${f.to}${f.reason ? ` (${f.reason})` : ""}`} aria-expanded={openSuggestion === f.id}
-            onClick={(e) => { e.stopPropagation(); setOpenSuggestion(openSuggestion === f.id ? null : f.id); }}>{s.text.slice(from, to)}</span>,
-        );
-        pos = to;
-      }
-      out.push(s.text.slice(pos));
-      return out;
-    }
     // Words the engine was not sure of are underlined (a click plays from that word); the text stays as heard.
     if (s.words && s.words.length > 0 && (i === activeSegment || hasUncertainWords(s))) {
       return s.words.map((w, wi) => {
@@ -1756,17 +1844,20 @@ export function LibraryView({ notify, focus = null, onFocusHandled, openRequest 
                           const fix = pendingFix?.index === i ? (
                             <SuggestionPop key={`fix-${i}`} suggestion={pendingFix} busy={suggestBusy} onDecide={(accept) => void decideSuggestion(pendingFix, accept)} onClose={() => setOpenSuggestion(null)} />
                           ) : null;
+                          const waits = (waitingLines[i] ?? []).filter((l) => !l.saving || l.why !== null).map((l, k) => (
+                            <WaitingLine key={`waits-${i}-${k}`} line={l} newer={hasNewerText(l, s.text)} onSend={() => void saveLine(i, l.text, l.base, l)} onDrop={() => giveUpLine(transcript.id, i, l)} />
+                          ));
                           if (editing) {
-                            return (
-                              <div key={`${i}-${s.text}`} className={`${className} editing`} data-seg={i}>
+                            const line = (
+                              <div key={`${transcript.id}-${i}`} className={`${className} editing`} data-seg={i}>
                                 <SpeakerAvatar name={name} />
                                 <span className="seg-time">{timestamp(s.start_ms)}</span>
                                 <span className={`seg-spk spk-${s.channel === 2 ? 2 : 1}`} dir="auto">{name}</span>
-                                <textarea className="input seg-edit" dir="auto" rows={2} defaultValue={s.text} aria-label={`Line at ${timestamp(s.start_ms)}`}
-                                  onBlur={(e) => void saveLine(i, e.target.value)}
-                                  onKeyDown={(e) => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) (e.target as HTMLTextAreaElement).blur(); }} />
+                                <LineField text={s.text} sending={waitingLines[i]?.filter((l) => l.saving && l.why === null).pop()?.text} label={`Line at ${timestamp(s.start_ms)}`}
+                                  onTyping={(on) => setTyping(on ? i : null)} onSave={(words, base) => void saveLine(i, words, base)} />
                               </div>
                             );
+                            return waits.length ? [line, waits] : line;
                           }
                           // A row that seeks is a real button: it takes focus and Enter / Space activate it (A6.DU7).
                           const line = playbackUrl ? (
@@ -1776,7 +1867,7 @@ export function LibraryView({ notify, focus = null, onFocusHandled, openRequest 
                           );
                           const shots = screensAfter.get(i);
                           const below = shots ? <LineScreens key={`screens-${i}`} screens={shots} onOpen={openScreen} /> : null;
-                          return fix || below ? [line, fix, below] : line;
+                          return fix || below || waits.length ? [line, waits, fix, below] : line;
                         })}
                       </div>
                     </>

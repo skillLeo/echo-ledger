@@ -1228,7 +1228,7 @@ class Settings extends Page
         $mail = new MailServerChangedMail($line, self::getUrl(panel: 'admin'));
         app(MailSettings::class)->apply(); // the server it was, still saved
         foreach (User::query()->where('is_super_admin', true)->get() as $admin) {
-            app(ActivityFeed::class)->post($admin, ActivityFeed::SERVER_PROBLEM, 'The mail server was changed', $line, null, 'heroicon-o-shield-exclamation', url: $mail->url);
+            app(ActivityFeed::class)->post($admin, ActivityFeed::SERVER_PROBLEM, 'The mail server was changed', $line, null, 'heroicon-o-shield-exclamation', url: $mail->url, actor: $user instanceof User ? $user : null);
             try {
                 Mail::to($admin->email)->sendNow(clone $mail);
             } catch (Throwable $e) {

@@ -74,6 +74,7 @@ use Illuminate\Contracts\Support\Htmlable;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Blade;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\HtmlString;
 use Livewire\Attributes\Locked;
 use Livewire\Attributes\Url;
@@ -665,7 +666,8 @@ class ViewClient extends ViewRecord
 
     public function removeMemory(string $id): void
     {
-        $this->memoryItem($id)?->delete();
+        // Again when the database stops it for the notes of its call, as in the apps.
+        DB::transaction(fn () => $this->memoryItem($id)?->delete(), attempts: 3);
     }
 
     /** "Copy for AI": the brief, the memory and the latest call notes as one text. */
@@ -940,7 +942,7 @@ class ViewClient extends ViewRecord
                 'budget' => $service->budget($client->workspace_id),
                 'clientSpend' => $service->clientSpend($client),
                 'brief' => $this->brief(),
-                'memory' => ClientMemoryItem::query()->ofProjectMaker($client)->orderByDesc('pinned')->orderByDesc('happened_on')->orderByDesc('created_at')
+                'memory' => ClientMemoryItem::query()->handedOn($client)->orderByDesc('pinned')->orderByDesc('happened_on')->orderByDesc('created_at')
                     ->limit(300)->get()->groupBy('kind'),
                 'notes' => CallNote::query()->ofProjectMaker($client)->with('captureSession')->latest()->limit(5)->get(),
             ],

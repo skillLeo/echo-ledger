@@ -474,7 +474,7 @@ it('sends the writing model none of it: notes, brief, fixes, every Ask, Get read
     config(['assist_prep.digest_over_tokens' => 1]);
     AssistSession::query()->withoutGlobalScopes()->whereKey($b['assistSession']->id)->update(['status' => 'ended', 'ended_at' => now()]);
     // One answer with everything any of the requests asks for.
-    PrivateDoorsWire::listen([...prepClientResult(), 'title' => PRIVATE_DOORS_PLANT.' website', 'description' => 'A page', 'ocr_text' => 'A page', 'answer' => 'Yes.', 'lines' => [], 'fixes' => [],
+    PrivateDoorsWire::listen([...prepClientResult(), 'title' => PRIVATE_DOORS_PLANT.' website', 'description' => 'A page', 'ocr_text' => 'A page', 'answer' => 'Yes.', 'found' => true, 'lines' => [1], 'fixes' => [],
         'goal' => 'A website', ...array_fill_keys(['constraints', 'deadlines', 'budget', 'people', 'glossary', 'asked_for', 'changes', 'new_items', 'decisions', 'to_confirm', 'numbers',
             'my_actions', 'qa', 'mistakes', 'promises', 'grammar', 'action_items'], [])]);
     $live = fakeAssistModels();
@@ -489,6 +489,11 @@ it('sends the writing model none of it: notes, brief, fixes, every Ask, Get read
     $post("/api/clients/{$c}/ask", $question)->assertOk();
     $post("/api/sessions/{$s}/ask", $question)->assertOk();
     $post('/api/ask', $question)->assertOk();
+    // A recording that is too long for one reading: it is read in parts for the lines that matter.
+    $long = Fx::session($b['bob'], $b['device'], ['title' => 'Long call', 'client_id' => $c]);
+    Fx::transcript($long, 'x')->forceFill(['segments' => array_map(fn (int $i): array => ['channel' => 1, 'speaker' => 'Me', 'start_ms' => $i * 60_000, 'end_ms' => $i * 60_000 + 50_000,
+        'text' => PRIVATE_DOORS_PLANT.' '.str_repeat('the website is almost ready ', 60)], range(0, 199))])->save();
+    $post("/api/sessions/{$long->id}/ask", $question)->assertOk();
     $this->api($token)->post("/api/clients/{$c}/files", ['file' => UploadedFile::fake()->createWithContent('offer.pdf', pdfFixture(1))])->assertCreated();
     $this->api($token)->post("/api/clients/{$c}/files", ['file' => UploadedFile::fake()->image('offer.jpg', 40, 40)])->assertCreated();
     // Recordings filed in it: a title, the Roman Urdu and English views, a screen described.

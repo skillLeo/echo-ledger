@@ -149,17 +149,23 @@ fun dateGroup(iso: String?, today: LocalDate, zone: ZoneId = ZoneId.systemDefaul
     }
 }
 
-/** The time at the end of a row: "1:29 AM" today and yesterday, "Mon" this week, "Oct 22" before. */
+/** The time at the end of a row: "1:29 AM" today and yesterday, "Mon" this week, "Oct 22" before, "Oct 22 2026" in another year. */
 fun rowTime(iso: String?, today: LocalDate, zone: ZoneId = ZoneId.systemDefault(), locale: Locale = Locale.getDefault()): String {
     val at = runCatching { OffsetDateTime.parse(iso).atZoneSameInstant(zone) }.getOrNull() ?: return ""
     val day = at.toLocalDate()
     val pattern = when {
         !day.isBefore(today.minusDays(1)) -> "h:mm a"
         day.isAfter(today.minusDays(7)) -> "EEE"
-        else -> "MMM d"
+        day.year == today.year -> "MMM d"
+        else -> "MMM d yyyy"
     }
     return at.format(DateTimeFormatter.ofPattern(pattern, locale))
 }
+
+private val FOUR_DIGITS = Regex("""\d{4}""")
+
+/** Whether a row's [time] has its year ("Oct 22 2026"), and so needs more room: no other has four digits side by side. */
+fun saysItsYear(time: String?): Boolean = time != null && FOUR_DIGITS.containsMatchIn(time)
 
 /**
  * "2:02 · Acme": only the parts that exist. The language is not on the row (since 1.3.2): it is a Library filter and is

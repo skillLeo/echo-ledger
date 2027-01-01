@@ -41,6 +41,16 @@ it('is for people of 18 and over, in the Terms and in the Privacy Policy', funct
     'privacy' => ['/privacy', 'EchoLedger is not for children. You must be 18 or older to use it.'],
 ]);
 
+it('says what is true of a recording on a computer, on both public pages, and promises no encryption there', function (string $url, string $before) {
+    $page = html_entity_decode((string) preg_replace('/\s+/', ' ', strip_tags((string) $this->get($url)->assertOk()->getContent())), ENT_QUOTES);
+
+    expect($page)->toContain($before.'a recording waits as a normal file in your own user folder until it has been uploaded. Then it is deleted there. A copy of a recording you play can stay there until you sign out.')
+        ->not->toContain('at every step');
+})->with([
+    'privacy' => ['/privacy', 'On your computer: '],
+    'security' => ['/security', 'On your computer, '],
+]);
+
 it('lists every processor of recordings and what each receives', function () {
     $page = (string) $this->get('/privacy')->getContent();
 
@@ -87,6 +97,22 @@ function privacyWords(): string
 {
     return (string) preg_replace('/\s+/', ' ', (string) test()->get('/privacy')->assertOk()->getContent());
 }
+
+it('says what teammates keep of somebody whose account is erased, as the Delete page does', function () {
+    // Not of every recording they sent: one that nobody saved goes with the account.
+    $sent = 'A recording you sent that a teammate saved stays with that teammate.';
+    $written = "A message you wrote on a teammate's request link stays with that teammate.";
+    $read = fn (string $url): string => html_entity_decode((string) preg_replace('/\s+/', ' ', (string) $this->get($url)->assertOk()->getContent()), ENT_QUOTES);
+    $urdu = (array) json_decode((string) file_get_contents(lang_path('ur.json')), true);
+
+    // The policy is in English for everybody: nobody reads it half in Urdu.
+    expect($read('/privacy'))->toContain("7 days later it is erased with everything only it owns. {$sent} {$written} Security records of what happened in your account")
+        ->and($read('/privacy?lang=ur'))->toContain($sent)->toContain($written)
+        ->and($urdu[$written] ?? '')->toContain('ساتھی کے پاس رہتا ہے')
+        // The Delete page, in both languages.
+        ->and($read('/account/delete?lang=en'))->toContain("and your devices. {$sent}")
+        ->and($read('/account/delete?lang=ur'))->toContain($urdu[$sent] ?? 'not in Urdu');
+});
 
 it('says nothing of a call\'s sound on our own server while no call sends it there', function () {
     $this->travelTo('2027-01-15 09:00:00');

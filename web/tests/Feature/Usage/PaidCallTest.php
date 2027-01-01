@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use Anthropic\Client;
 use Anthropic\Core\Exceptions\APIConnectionException;
+use Anthropic\Core\Exceptions\APIException;
 use Anthropic\Core\Exceptions\InternalServerException;
 use Anthropic\Core\Exceptions\RateLimitException;
 use App\Enums\TranscriptKind;
@@ -43,6 +44,9 @@ final class ScriptedAnthropic
     /** @var list<RequestInterface> */
     public array $sent = [];
 
+    /** How many seconds it takes for each step. */
+    public int $takes = 0;
+
     /** @param  list<int|string>  $steps */
     public function __construct(public array $steps, private readonly string $text = '{"title":"Laptop sizes"}') {}
 
@@ -51,6 +55,7 @@ final class ScriptedAnthropic
         return new Client(apiKey: $key, requestOptions: ['middleware' => [function (RequestInterface $request): Response {
             $this->sent[] = $request;
             $step = array_shift($this->steps) ?? 'ok';
+            test()->travel($this->takes)->seconds();
 
             return match ($step) {
                 'timeout' => throw new NetworkTimeoutException('Operation timed out', $request),
@@ -165,6 +170,21 @@ it('stops after two more tries, and never sends a server error again or bills it
         ->toThrow(InternalServerException::class);
     expect($broken->sent)->toHaveCount(1)->and(lostTries())->toBe([]);
 });
+
+it('sends nothing again once the time is over that a job has besides one question', function (int|string $step, int $takes, int $tries) {
+    Sleep::fake(syncWithCarbon: true);
+    $this->freezeTime();
+    $provider = new ScriptedAnthropic(array_fill(0, 3, $step));
+    $provider->takes = $takes;
+    $began = now();
+
+    expect(fn () => scriptedTitleWriter($provider)->title('Hi', 'en'))->toThrow(APIException::class);
+    // Each question may take its whole time, and all of them together one question and what the jobs leave for it.
+    expect($provider->sent)->toHaveCount($tries)->and($began->diffInSeconds(now()))->toBeLessThanOrEqual(PaidCall::AGAIN_SECONDS + $takes);
+})->with([
+    'no room, said at once' => [529, 0, 3], 'said soon' => [429, 3, 3], 'said late' => [529, 20, 2], 'said nearly at the limit' => [429, 59, 1],
+    'no connection within its ten seconds' => ['refused', 10, 3],
+]);
 
 it('bills nobody for a timeout outside a paying job, and still sends it once', function () {
     $provider = new ScriptedAnthropic(['timeout', 'ok']);

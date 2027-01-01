@@ -48,6 +48,14 @@ class TranscriptPlayerEntry extends Entry
         return $record->primaryRecording?->stored_path !== null && $record->audio_deleted_at->gt(now()->subHours(CaptureSession::binHours())) ? 'trash' : 'gone';
     }
 
+    /** A copy of what a teammate sent that was saved without its audio (Teammates::save()): nothing of it is on its way or was deleted. */
+    public function savedWithoutAudio(): bool
+    {
+        $record = $this->getRecord();
+
+        return $record instanceof CaptureSession && $record->origin === CaptureSession::ORIGIN_SAVED && $record->primaryRecording === null;
+    }
+
     /** Restore audio shows for someone who may bring the recording back (its owner), never in read-only access. */
     public function canRestoreAudio(): bool
     {
@@ -70,7 +78,7 @@ class TranscriptPlayerEntry extends Entry
     /**
      * Everything the player shows; also sent to it after an edit (`el-transcript-updated`).
      *
-     * @return array{audio_url: string|null, segments: list<array<string, mixed>>, speaker_names: array<string, string>, kind: string|null,
+     * @return array{id: string|null, audio_url: string|null, segments: list<array<string, mixed>>, speaker_names: array<string, string>, kind: string|null,
      *     status: string|null, status_label: string|null, editable: bool, edited: bool, language: string, language_code: string|null, markers: list<array{at_ms: int, tag: string|null, note: string|null}>,
      *     pauses: list<array{at_ms: int, paused_ms: int}>, views: array<string, mixed>|null, views_locked: bool, duration_ms: int, audio_bytes: int|null,
      *     suggestions: list<array{id: int, line: int, from: string, to: string, reason: string}>, client: string|null,
@@ -79,7 +87,7 @@ class TranscriptPlayerEntry extends Entry
     public static function payload(?CaptureSession $record): array
     {
         if ($record === null) {
-            return ['audio_url' => null, 'segments' => [], 'speaker_names' => [], 'kind' => null, 'status' => null, 'status_label' => null, 'editable' => false,
+            return ['id' => null, 'audio_url' => null, 'segments' => [], 'speaker_names' => [], 'kind' => null, 'status' => null, 'status_label' => null, 'editable' => false,
                 'edited' => false, 'language' => LanguageChoice::label(null), 'language_code' => null, 'markers' => [], 'pauses' => [], 'views' => null, 'views_locked' => false, 'duration_ms' => 1,
                 'audio_bytes' => null, 'suggestions' => [], 'client' => null, 'screens' => []];
         }
@@ -119,6 +127,8 @@ class TranscriptPlayerEntry extends Entry
         }
 
         return [
+            // The version on screen: what a person types or decides in it is never taken for another one (ViewCaptureSession::saveSegment, decideFix).
+            'id' => $shown?->id,
             // Audio in the Trash (Free up space or retention, STO-B) plays nowhere: audioTrash() says so instead.
             'audio_url' => $primary?->isReady() && $record->audio_deleted_at === null ? route('admin.recordings.stream', ['recording' => $primary->id]) : null,
             'segments' => $segments,

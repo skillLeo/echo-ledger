@@ -131,6 +131,8 @@ it('reads the message page and the files page in the visitor\'s language, Englis
 });
 
 it('writes the message page\'s closing date and its file types as Urdu reads them', function () {
+    // Before the 5 March 2027 on which the link ends below.
+    $this->travelTo(Carbon::parse('2027-02-20 10:00:00', 'UTC'));
     servedMessagesOn($this);
     RequestLink::acrossPeople()->sole()->update(['expires_at' => Carbon::parse('2027-03-05 06:00', 'UTC')]);
     expect(servedIn($this, 'ur')[3])->toContain('مارچ 2027')->not->toMatch('/\bMar\b/')

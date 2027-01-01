@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use Illuminate\Database\DeadlockException;
 use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\DB;
@@ -89,8 +90,10 @@ function hasToWait(Closure $do): bool
 {
     try {
         $do();
-    } catch (QueryException $e) {
-        if (($e->errorInfo[1] ?? null) === 1205) {
+    } catch (QueryException|DeadlockException $e) {
+        // In a transaction inside another one the framework puts its own around it.
+        $told = $e instanceof DeadlockException ? $e->getPrevious() : $e;
+        if ($told instanceof QueryException && ($told->errorInfo[1] ?? null) === 1205) {
             return true;
         }
 

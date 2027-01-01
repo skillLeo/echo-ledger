@@ -6,7 +6,7 @@ namespace App\Services\Titles;
 
 use Anthropic\Client;
 use App\Services\CredentialVault;
-use App\Services\Madad\CompanyRoom;
+use App\Services\Usage\AiClient;
 use App\Services\Usage\PaidCall;
 use App\Services\Views\TranscriptViews;
 use App\Stt\LanguageChoice;
@@ -25,6 +25,9 @@ class ClaudeTitleWriter implements TitleWriter
 
     /** The longest answer: one short title. */
     public const MAX_OUTPUT = 400;
+
+    /** How long it may take; the job has more (MakeAutoTitleJob). */
+    private const SECONDS = 60.0;
 
     private const SYSTEM = <<<'TXT'
         You give a recording of a business call, meeting or voice note from Pakistan a short title from its transcript.
@@ -63,7 +66,7 @@ class ClaudeTitleWriter implements TitleWriter
                 'required' => ['title'],
                 'additionalProperties' => false,
             ]]],
-            requestOptions: ['timeout' => 60.0, 'maxRetries' => 0],
+            requestOptions: ['maxRetries' => 0],
         ), 'auto_title', 'claude', self::MODEL, self::PRICES[self::MODEL], PaidCall::tokensOf(self::SYSTEM, $content), self::MAX_OUTPUT);
         if ($message->stopReason === 'refusal') {
             throw new RuntimeException('The AI declined to name this recording.');
@@ -89,6 +92,6 @@ class ClaudeTitleWriter implements TitleWriter
 
     protected function client(string $key): Client
     {
-        return new Client(apiKey: $key, requestOptions: ['middleware' => [CompanyRoom::listener()]]);
+        return AiClient::within(self::SECONDS, $key);
     }
 }

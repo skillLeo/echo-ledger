@@ -8,6 +8,7 @@ use App\Models\Plan;
 use App\Services\Assist\AssistPlans;
 use App\Services\Assist\AssistTransport;
 use App\Services\SettingsRepository;
+use Illuminate\Support\Carbon;
 use Tests\Feature\Security\Support\ApiClient;
 use Tests\Feature\Security\Support\SecurityFixtures as Fx;
 
@@ -24,8 +25,9 @@ uses(ApiClient::class);
 beforeEach(function (): void {
     assistRelaySetUp();
     // A running session's time counts from its start to now: with the clock stopped, a start reads its whole allowance
-    // even when a second ticks over during the request.
-    $this->freezeTime();
+    // even when a second ticks over during the request. In the middle of a month, so the minutes before and after it
+    // count in the same month.
+    $this->travelTo(Carbon::parse('2026-12-15 08:00:00', 'UTC'));
 });
 
 /** What [$sessionId] cost, as the relay reports a suggestion. */

@@ -12,6 +12,7 @@ use App\Services\ActivityFeed;
 use App\Services\Assist\AssistBudget;
 use App\Services\Assist\AssistBudgetAlerts;
 use Illuminate\Notifications\DatabaseNotification;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Testing\TestResponse;
@@ -71,6 +72,8 @@ function budgetAlertStaff(): array
 }
 
 it('tells the staff who see usage once a month when a person passes 80% of their live budget, and nobody else', function () {
+    // In the middle of a month: the 30 days of Pro (assistPerson()) go on past the 2nd of the next month, below.
+    $this->travelTo(Carbon::parse('2026-12-15 08:00:00', 'UTC'));
     [$boss, $billing, $counter, $blind] = budgetAlertStaff();
     // Pro: $15 of live budget a month.
     $device = assistPerson('pro');

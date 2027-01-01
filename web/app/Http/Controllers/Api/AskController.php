@@ -10,6 +10,7 @@ use App\Models\CaptureSession;
 use App\Models\Device;
 use App\Services\ClientAi\ClientWorkspace;
 use App\Services\Usage\AskOnce;
+use App\Support\NotRead;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
@@ -33,8 +34,8 @@ final class AskController extends Controller
         }
         [$question, $language] = self::question($request);
 
-        return response()->json(['data' => AskOnce::answer(['recording', $device->user_id, $device->workspace_id, $session->id, $language], $question, AskOnce::key($request),
-            fn (): array => $this->workspace->askRecording($session, $question, $language))]);
+        return response()->json(['data' => NotRead::said(AskOnce::answer(['recording', $device->user_id, $device->workspace_id, $session->id, $language], $question, AskOnce::key($request),
+            fn (): array => $this->workspace->askRecording($session, $question, $language)), $language)]);
     }
 
     /** POST /api/ask */
@@ -43,8 +44,8 @@ final class AskController extends Controller
         $device = $this->device($request);
         [$question, $language] = self::question($request);
 
-        return response()->json(['data' => AskOnce::answer(['recordings', $device->user_id, $device->workspace_id, null, $language], $question, AskOnce::key($request),
-            fn (): array => $this->workspace->askAll($device->workspace_id, $device->user_id, $question, $language))]);
+        return response()->json(['data' => NotRead::said(AskOnce::answer(['recordings', $device->user_id, $device->workspace_id, null, $language], $question, AskOnce::key($request),
+            fn (): array => $this->workspace->askAll($device->workspace_id, $device->user_id, $question, $language)), $language)]);
     }
 
     /** @return array{0: string, 1: string} the question (3-500 characters) and the answer's language (en | roman_urdu) */

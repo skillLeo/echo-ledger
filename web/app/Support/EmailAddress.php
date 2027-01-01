@@ -55,6 +55,15 @@ final class EmailAddress
         return array_values(array_unique(array_filter([$ascii, is_string($unicode) && $unicode !== '' ? Str::beforeLast($ascii, '@').'@'.$unicode : '', Str::lower(trim($email))])));
     }
 
+    /**
+     * Finds [$email] in a text as a whole address, in any case: "ali@example.test" is not in "kali@example.test", nor in
+     * "ali@example.test.pk".
+     */
+    public static function whole(string $email): string
+    {
+        return '/(?<![\p{L}\p{M}\p{N}.!#$%&\'*+\/=?^_`{|}~-])'.preg_quote($email, '/').'(?![\p{L}\p{M}\p{N}-]|\.[\p{L}\p{N}])/iu';
+    }
+
     /** Whether the address is ASCII throughout once its domain is: what a new account's address must be. */
     public static function isAscii(string $email): bool
     {

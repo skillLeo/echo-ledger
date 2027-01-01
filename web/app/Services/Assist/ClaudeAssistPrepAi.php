@@ -7,9 +7,11 @@ namespace App\Services\Assist;
 use Anthropic\Client;
 use Anthropic\Core\Exceptions\AnthropicException;
 use App\Services\CredentialVault;
-use App\Services\Madad\CompanyRoom;
+use App\Services\Documents\DocumentText;
+use App\Services\Usage\AiClient;
 use App\Services\Usage\AiRest;
 use App\Services\Usage\AiResting;
+use App\Services\Usage\PaidCall;
 use Illuminate\Support\Facades\Log;
 
 /**
@@ -52,7 +54,7 @@ class ClaudeAssistPrepAi implements AssistPrepAi
                 ['type' => 'document', 'title' => mb_substr($name, 0, 200), 'source' => ['type' => 'base64', 'mediaType' => 'application/pdf', 'data' => base64_encode($pdf)]],
                 ['type' => 'text', 'text' => 'Copy the text of this document.'],
             ],
-        ]], 'read');
+        ]], 'read', pages: DocumentText::partPages());
         $text = self::text($message);
 
         return ['text' => $text, 'pages' => max(1, substr_count($text, '=== Page ')), ...self::usage($message)];
@@ -66,7 +68,7 @@ class ClaudeAssistPrepAi implements AssistPrepAi
                 ['type' => 'image', 'source' => ['type' => 'base64', 'mediaType' => $mime, 'data' => base64_encode($bytes)]],
                 ['type' => 'text', 'text' => 'Copy the text in this picture.'],
             ],
-        ]], 'read');
+        ]], 'read', pages: 1);
 
         return ['text' => self::text($message), ...self::usage($message)];
     }
@@ -97,8 +99,9 @@ class ClaudeAssistPrepAi implements AssistPrepAi
 
     /**
      * @param  list<array<string, mixed>>  $messages
+     * @param  int  $pages  so many pages at the most are in them as a file: what they cost is not in its letters
      */
-    private function send(string $model, string $system, array $messages, string $purpose, bool $structured = false): object
+    private function send(string $model, string $system, array $messages, string $purpose, bool $structured = false, int $pages = 0): object
     {
         $key = $this->vault->get('anthropic', 'api_key');
         if ($key === null || $key === '') {
@@ -108,27 +111,41 @@ class ClaudeAssistPrepAi implements AssistPrepAi
         if ($structured) {
             $output['format'] = ['type' => 'json_schema', 'schema' => AssistPrepBuild::schema()];
         }
+        $room = (int) config("assist_prep.max_output_tokens.{$purpose}", 6000);
         try {
             $message = AiRest::ask(fn () => $this->client($key)->beta->messages->create(
                 model: $model,
-                maxTokens: (int) config("assist_prep.max_output_tokens.{$purpose}", 6000),
+                maxTokens: $room,
                 system: [['type' => 'text', 'text' => $system, 'cacheControl' => ['type' => 'ephemeral']]],
                 messages: $messages,
                 outputConfig: $output,
-                requestOptions: ['timeout' => (float) self::REQUEST_SECONDS, 'maxRetries' => 0],
+                requestOptions: ['maxRetries' => 0],
             ));
         } catch (AiResting) {
             throw new AssistPrepFailed(AiRest::REASON);
         } catch (AnthropicException $e) {
             Log::warning('Get ready request failed', ['purpose' => $purpose, 'error' => mb_substr($e->getMessage(), 0, 300)]);
 
-            throw new AssistPrepFailed('unavailable', previous: $e);
+            throw new AssistPrepFailed('unavailable', PaidCall::mayBeBilled($e) ? self::most($model, $system, $messages, $room, $pages) : null, $e);
         }
         if ($message->stopReason === 'refusal' || $message->stopReason === 'max_tokens') {
             throw new AssistPrepFailed('unavailable', self::usage($message));
         }
 
         return $message;
+    }
+
+    /**
+     * What a question without an answer can have cost at the most: whoever asked books it, since it may have been paid.
+     *
+     * @param  list<array<string, mixed>>  $messages
+     * @return array{model: string, tokens: array{input: int, cached: int, written: int, output: int}, estimated: true}
+     */
+    private static function most(string $model, string $system, array $messages, int $room, int $pages): array
+    {
+        $read = $pages > 0 ? $pages * AssistPrepWork::READ_TOKENS_PER_PAGE : PaidCall::tokensOf((string) json_encode($messages, JSON_UNESCAPED_UNICODE));
+
+        return ['model' => $model, 'tokens' => ['input' => $read + PaidCall::tokensOf($system), 'cached' => 0, 'written' => 0, 'output' => $room], 'estimated' => true];
     }
 
     private static function text(object $message): string
@@ -170,6 +187,6 @@ class ClaudeAssistPrepAi implements AssistPrepAi
 
     protected function client(string $key): Client
     {
-        return new Client(apiKey: $key, requestOptions: ['middleware' => [CompanyRoom::listener()]]);
+        return AiClient::within(self::REQUEST_SECONDS, $key);
     }
 }

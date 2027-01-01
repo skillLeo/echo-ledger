@@ -45,6 +45,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
+import com.echoledger.mobile.ui.design.saysItsYear
 import com.echoledger.mobile.ui.v2.theme.EchoV2
 import com.echoledger.mobile.ui.v2.theme.largeText
 import com.echoledger.mobile.ui.v2.tokens.EchoTokens
@@ -75,11 +76,14 @@ fun EchoListRow(
     onClickLabel: String? = null,
     onLongClickLabel: String? = null,
     onLongClick: (() -> Unit)? = null,
+    /** [meta] says a day with its year: it takes all the lines it needs, under the [status], and is never cut. */
+    metaWhole: Boolean = false,
     onClick: (() -> Unit)? = null
 ) {
     val c = EchoV2.colors
     val type = EchoV2.type
     val margin = LocalPageMargin.current
+    val timeBelow = titleEnd?.takeIf { timeGoesBelow(it) }
     Row(
         modifier
             .fillMaxWidth()
@@ -133,12 +137,13 @@ fun EchoListRow(
                     modifier = Modifier.weight(1f)
                 )
                 marks?.let { EchoRowMarksSlot(it) }
-                titleEnd?.let { EchoRowTime(it) }
+                if (timeBelow == null) titleEnd?.let { EchoRowTime(it) }
             }
+            timeBelow?.let { EchoRowTime(it) }
             if (meta != null || metaEnd != null || status != null) {
                 // At the largest text sizes the status chip takes a line of its own, so the line's end (the length) is
                 // never cut short by it.
-                val statusApart = status != null && largeText()
+                val statusApart = status != null && (largeText() || metaWhole)
                 if (statusApart) status?.invoke()
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(EchoTokens.Space.s8)) {
                     if (!statusApart) status?.invoke()
@@ -146,7 +151,7 @@ fun EchoListRow(
                         meta.orEmpty(),
                         style = type.content(meta.orEmpty(), type.meta),
                         color = c.textSecondary,
-                        maxLines = 1,
+                        maxLines = if (metaWhole) Int.MAX_VALUE else 1,
                         overflow = TextOverflow.Ellipsis,
                         textAlign = startAlign(),
                         modifier = Modifier.weight(1f)
@@ -158,6 +163,10 @@ fun EchoListRow(
         trailing?.invoke()
     }
 }
+
+/** With larger text than normal a time with its year goes under the row's title, which would keep a few letters beside it. */
+@Composable
+internal fun timeGoesBelow(time: String): Boolean = LocalDensity.current.fontScale > 1f && saysItsYear(time)
 
 /** A hairline along the bottom edge, [inset] in from the start side (mirrored in right-to-left layouts). */
 private fun Modifier.rowDivider(inset: androidx.compose.ui.unit.Dp, colour: Color) = drawBehind {
@@ -307,7 +316,8 @@ fun EchoSettingRow(
                     // A people's-words row's value is a moment in a recording: a clock.
                     style = if (content) type.mono else type.meta,
                     color = c.textSecondary,
-                    maxLines = 2,
+                    // "23 Dec / 2026, / 10:00 AM" at the largest text.
+                    maxLines = if (saysItsYear(it)) 3 else 2,
                     overflow = TextOverflow.Ellipsis,
                     textAlign = TextAlign.End,
                     modifier = Modifier.widthIn(max = valueMax)

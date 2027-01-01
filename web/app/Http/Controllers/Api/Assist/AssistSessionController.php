@@ -29,6 +29,7 @@ use App\Services\Assist\PrepKeyTerms;
 use App\Services\Assist\RelayToken;
 use App\Services\Usage\AiPause;
 use App\Services\Usage\AskOnce;
+use App\Support\NotRead;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -319,8 +320,9 @@ final class AssistSessionController extends Controller
         $session = $this->find($request, $id);
         $device = $this->device($request);
 
-        return response()->json(AskOnce::answer(['call', $device->user_id, $device->workspace_id, $session->id], (string) $data['question'], AskOnce::key($request),
-            fn (): array => $ask->ask($session, (string) $data['question'])));
+        // What was left out is said in the text too: an app that knows no `not_read` shows it all the same.
+        return response()->json(NotRead::said(AskOnce::answer(['call', $device->user_id, $device->workspace_id, $session->id], (string) $data['question'], AskOnce::key($request),
+            fn (): array => $ask->ask($session, (string) $data['question']))));
     }
 
     /** @return array<string, mixed> a session as the apps read it */

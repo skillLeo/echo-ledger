@@ -1,12 +1,12 @@
 // What the v2 Library shows of the core's recordings (api.library(), the same list today's Library uses): the saved
 // views, the WhatsApp-style row and the day groups. Pure functions, so the rules are tested without a window.
 import type { BinItem, LibraryItem, ViewsSummary } from "../../lib/ipc";
-import { rowViewsLine } from "../../lib/progress";
+import { convertingText, rowViewsLine, transcribingLine, type Step } from "../../lib/progress";
 import { TRASH_KEEP_HOURS_FALLBACK, hoursWords } from "../../lib/trash";
 import { inSmartView, isWaiting } from "../../lib/organise";
 import { dayGroup, itemState, recordingName, searchItems, sortItems } from "../../lib/library";
 import { formatTime, rowDate } from "../../lib/format";
-import { partsText } from "../../lib/languages";
+import { failureLine } from "../../lib/languages";
 import { personInitials } from "../../lib/personInitials";
 import { facetsOf, kindOfItem, languageOf, sourceOf, statusOf, type Kind } from "./facets";
 import { language, PDI, RLI, t, tc } from "../../i18n";
@@ -68,7 +68,7 @@ export function dayGroups(items: LibraryItem[], now: Date = new Date()): { label
 
 /**
  * A row's state, in the glossary's words (docs/PLAN_V2_1_POLISH.md section 1; contract 2.0.0-r `facets.state`): Audio
- * only, Transcribing…, Failed · Retry (the only red on a row), Waiting to upload, Waiting (a call waiting for the person's
+ * only, Transcribing…, Transcription failed (the only red on a row), Waiting to upload, Waiting (a call waiting for the person's
  * choice after it), and No audio, grey too (nothing was heard: Retry would not help). A transcribed recording has none: its row
  * shows its first words.
  */
@@ -78,7 +78,7 @@ export type RowState = { key: RowStateKey; text: string; tone: "quiet" | "danger
 export const STATE_WORDS: Record<RowStateKey, string> = {
   get audio_only() { return t("Audio only"); },
   get transcribing() { return t("Transcribing…"); },
-  get failed() { return t("Failed · Try again"); },
+  get failed() { return t("Transcription failed"); },
   get no_audio() { return t("No audio"); },
   get waiting_to_upload() { return t("Waiting to upload"); },
   get waiting() { return t("Waiting"); },
@@ -87,10 +87,13 @@ const SERVER_STATES = new Set(["audio_only", "transcribing", "failed", "waiting_
 
 /**
  * A recording's state (null: transcribed) at [now]: the server's `facets.state` when it sent one, else from its one
- * Status.
+ * Status. One that stopped at the plan's transcription limit says that, without the red: nothing went wrong, and trying
+ * again can't help before the plan has room.
  */
 export function rowState(item: LibraryItem, now: number = Date.now()): RowState | null {
-  const state = (key: RowStateKey): RowState => ({ key, text: STATE_WORDS[key], tone: key === "failed" ? "danger" : "quiet" });
+  const limit = item.transcript?.final_error_code === "budget_exceeded";
+  const state = (key: RowStateKey): RowState => (key === "failed" && limit ? { key, text: failureLine("budget_exceeded"), tone: "quiet" }
+    : { key, text: STATE_WORDS[key], tone: key === "failed" ? "danger" : "quiet" });
   if (item.transcript?.final_error_code === "no_audio") return state("no_audio");
   const sent = facetsOf(item)?.state;
   // A call over and waiting for the person's choice (the session is `recording`, isWaiting): the contract's Status is
@@ -106,6 +109,24 @@ export function rowState(item: LibraryItem, now: number = Date.now()): RowState 
     case "not_transcribed": return state("audio_only");
     default: return state(item.status === "uploading" ? "waiting_to_upload" : "transcribing");
   }
+}
+
+/** What a recording on its way does now: in words without a number (`says`), and in percent where the app knows it (else null). */
+export type RowWay = { step: Step; percent: number | null; says: string };
+
+/**
+ * Where a recording is on its way (null: nowhere, it is ready or it stopped): going up (this computer's queue knows how
+ * far, lib/uploadsNow.ts), being transcribed (the parts done, when it is made in parts), or its default view being
+ * written (the lines done).
+ */
+export function wayOf(item: LibraryItem, state: RowState | null, views: ViewsSummary | null | undefined): RowWay | null {
+  if (state?.key === "waiting_to_upload") return { step: "upload", percent: null, says: state.text };
+  if (state?.key === "transcribing") {
+    const parts = item.transcript?.final_progress;
+    return { step: "transcribe", percent: parts && parts.total >= 2 ? Math.round((Math.min(parts.done, parts.total) / parts.total) * 100) : null, says: state.text };
+  }
+  const converting = state === null ? rowViewsLine(views) : null;
+  return converting?.state === "making" ? { step: "improve", percent: converting.percent, says: convertingText(converting.view, null) } : null;
 }
 
 /**
@@ -201,12 +222,26 @@ export type RowModel = {
   avatar: RowAvatar;
   /** Its screen moments, for the screens mark (0: none, or a server without them). */
   screens: number;
-  /** Its default view (Roman Urdu for an Urdu call) is being written, with a spinner, or could not be (U19). */
+  /** Its default view (Roman Urdu for an Urdu call) is being written, or could not be (U19). */
   converting: "making" | "failed" | null;
+  /** On its way: its mark has no colour yet, and the ring round it says how far it is (null: ready, or stopped). */
+  way: RowWay | null;
   /** The recording's own words at the end of `meta` (null: the line only says a state), and their language (heardLang). */
   words: string | null;
   wordsLang: string | undefined;
+  /** `meta` says which file it came from, not its first words (fileOf). */
+  from: boolean;
 };
+
+/**
+ * The file an imported recording came from, while nobody has opened it: it was brought in under that name and has one of
+ * its own now, from what was said, so whoever looks for the file still finds it. Null for any other recording, and where
+ * the server doesn't know the name.
+ */
+function fileOf(item: LibraryItem): string | null {
+  const file = item.file_name?.trim();
+  return file && item.opened === false && item.title_auto && item.title?.trim() && item.title.trim() !== file ? file : null;
+}
 
 /**
  * The language of a piece of a recording's transcript, for its letters and a screen reader's voice: an Arabic line in
@@ -228,14 +263,17 @@ export function rowModel(item: LibraryItem, now: Date = new Date(), views: Views
   // A ready transcript whose default view is still written says "Converting to Roman Urdu… 60%" in place of its first
   // words (they come in Urdu script until then); one that could not be written says so before them.
   const converting = state === null ? rowViewsLine(views) : null;
-  // Transcribing says which part it is on (classic's step line).
-  const parts = state?.key === "transcribing" ? partsText(item.transcript?.final_progress) : null;
+  // Transcribing says which part it is on, in the recording page's words (one line for both). When it will be ready stands
+  // at the row's end (readyIn.ts): the time of this step alone would be another number for the same thing.
+  const parts = item.transcript?.final_progress;
+  const transcribing = state?.key === "transcribing" ? transcribingLine(parts && { ...parts, eta_seconds: null }) : null;
   // Retention moved its audio to Trash (STO-A): said before its first words; the transcript stays.
   const audioGone = item.audio_deleted_at ? t("Audio in Trash") : null;
+  const file = state === null && converting === null ? fileOf(item) : null;
   const meta = converting?.state === "making" ? converting.text
-    : state === null ? [audioGone, converting?.text, preview ?? ""].filter(Boolean).join(" · ")
-      : parts ? `${state.text} ${parts}` : state.text;
-  const words = state === null && converting?.state !== "making" ? preview : null;
+    : state === null ? [audioGone, converting?.text, file ? t("from :name", { name: file }) : preview ?? ""].filter(Boolean).join(" · ")
+      : transcribing ?? state.text;
+  const words = state === null && converting?.state !== "making" && !file ? preview : null;
   const { title, fallback } = titleOf(item, kind);
   // From the caller's name, never from the app's words for none: an unknown caller shows the person, in any language.
   const initials = kind === "call" && !fallback ? initialsOf(title) : null;
@@ -246,8 +284,23 @@ export function rowModel(item: LibraryItem, now: Date = new Date(), views: Views
   };
   return {
     title, meta, state, when: rowWhen(item.started_at, now, timeOnly), duration: rowDuration(item.duration_ms), app, kind, avatar,
-    screens: item.screen_count ?? 0, converting: converting?.state ?? null, words, wordsLang: heardLang(item, words),
+    screens: item.screen_count ?? 0, converting: converting?.state ?? null, way: wayOf(item, state, views), words, wordsLang: heardLang(item, words), from: !!file,
   };
+}
+
+/** Whether a person chose its name: the server says whose it is, an older one only that it wrote the name itself. */
+const namedByPerson = (item: LibraryItem): boolean => (item.title_source ? item.title_source === "own" : !item.title_auto && !!item.title?.trim());
+
+/**
+ * A file this computer brought in, as the group Importing shows it: until it is ready under its file's name, though the
+ * server may have named it by now (a name the person gives it stands there at once), and with no time: nobody knows when
+ * it was made. Once it is ready it is a row like any other.
+ */
+export function comingModel(item: LibraryItem, views: ViewsSummary | null | undefined): RowModel {
+  const r = rowModel(item, undefined, views);
+  // Ready this moment: nobody has opened it since, whoever looked at it before.
+  if (!r.way) return rowModel({ ...item, opened: false }, undefined, views);
+  return { ...r, title: (!namedByPerson(item) && item.file_name?.trim()) || r.title, when: "", duration: "" };
 }
 
 /** The server's default for how long a deleted recording is kept (lib/trash.ts has the fallback). */

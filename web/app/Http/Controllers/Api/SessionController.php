@@ -486,9 +486,9 @@ final class SessionController extends Controller
             // Since v1.2: who the recording was with, as the device saw them.
             'caller' => self::caller($session),
             'speaker_names' => (object) app(TranscriptEditor::class)->speakerNames($session),
-            // (Since STO-B none while the audio is in Trash.)
-            'playback_url' => $primary?->isReady() && $session->audio_deleted_at === null ? URL::temporarySignedRoute('api.recordings.audio',
-                now()->addMinutes(MediaLinks::minutes($request->user())), ['recording' => $primary->id]) : null,
+            // (Since STO-B none while the audio is in Trash, and none to a film that a teammate sent: Teammates::givesFile().)
+            'playback_url' => $primary?->isReady() && $session->audio_deleted_at === null && Teammates::givesFile($session, $primary, (int) $request->user()?->user_id)
+                ? URL::temporarySignedRoute('api.recordings.audio', now()->addMinutes(MediaLinks::minutes($request->user())), ['recording' => $primary->id]) : null,
         ]);
     }
 

@@ -46,6 +46,7 @@ import com.echoledger.mobile.ui.design.EchoEmptyState
 import com.echoledger.mobile.ui.design.EchoTopBar
 import com.echoledger.mobile.ui.design.UndoSnackbar
 import com.echoledger.mobile.ui.design.tabular
+import com.echoledger.mobile.util.AppClock
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -54,11 +55,11 @@ import kotlinx.coroutines.delay
 
 /** Calls waiting for their choice (Transcribe, Save audio only or Delete), summed up in one line (since 1.3.2: one card instead of a row per call). */
 object WaitingSummary {
-    /** "4 calls waiting · oldest Oct 30 · 2:18 total" ("1 call waiting · Oct 30 · 0:36"). */
+    /** "4 calls waiting · oldest Oct 30 · 2:18 total" ("1 call waiting · Oct 30 · 0:36"; of another year "Oct 30 2026"). */
     fun line(waiting: List<LocalRecording>, zone: ZoneId = ZoneId.systemDefault()): String {
         if (waiting.isEmpty()) return ""
         val oldest = waiting.mapNotNull { runCatching { Instant.parse(it.startedAt) }.getOrNull() }.minOrNull()
-        val day = oldest?.atZone(zone)?.format(DateTimeFormatter.ofPattern("MMM d", Locale.ENGLISH))
+        val day = oldest?.atZone(zone)?.let { it.format(DateTimeFormatter.ofPattern(AppClock.withYear("MMM d", it), Locale.ENGLISH)) }
         val total = formatDuration(waiting.sumOf { it.durationMs }).ifEmpty { "0:00" }
         val count = if (waiting.size == 1) "1 call waiting" else "${waiting.size} calls waiting"
         return listOfNotNull(count, day?.let { if (waiting.size == 1) it else "oldest $it" }, "$total total").joinToString(" · ")
@@ -86,8 +87,6 @@ fun WaitingSummaryCard(waiting: List<LocalRecording>, onReview: () -> Unit, modi
             WaitingSummary.line(waiting),
             style = type.labelM.tabular(),
             color = c.textMuted,
-            maxLines = 1,
-            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f)
         )
         EchoButton("Review", onReview, kind = ButtonKind.Text)

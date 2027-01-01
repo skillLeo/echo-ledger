@@ -49,6 +49,17 @@ export const OpenIcon = (p: IconProps) => (
 export const BookmarkIcon = (p: IconProps) => (
   <Svg {...p}><path d="M7 4.5h10a1 1 0 0 1 1 1V20l-6-4-6 4V5.5a1 1 0 0 1 1-1z" /></Svg>
 );
+/**
+ * How far something is, as a thin ring: no glyph but a meter (v2/components/Ring.tsx names and colours it). It is drawn on a
+ * grid of its own size (`box`, in the page's pixels), so its line is as fine round a row's mark as beside a line's words.
+ */
+export const RingShape = ({ box, part }: { box: number; part: number }) => (
+  <svg viewBox={`0 0 ${box} ${box}`} fill="none" aria-hidden="true" focusable="false">
+    <circle className="el-ring__track" cx={box / 2} cy={box / 2} r={box / 2 - 1} />
+    <circle className={part > 0 ? "el-ring__arc" : "el-ring__arc el-ring__arc--none"} cx={box / 2} cy={box / 2} r={box / 2 - 1}
+      pathLength={100} strokeDasharray="100 100" strokeDashoffset={100 - part} strokeLinecap="round" />
+  </svg>
+);
 /** A warning (a Bluetooth microphone, a screen paused): the triangle; an error is Icons.tsx's AlertIcon. */
 export const WarningIcon = (p: IconProps) => (
   <Svg {...p}><path d="M12 4 3 19.5h18L12 4zM12 10v4.5M12 17.2v.3" /></Svg>

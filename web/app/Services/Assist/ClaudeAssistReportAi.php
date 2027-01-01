@@ -8,7 +8,7 @@ use Anthropic\Client;
 use Anthropic\Core\Exceptions\AnthropicException;
 use Anthropic\Core\Exceptions\APIConnectionException;
 use App\Services\CredentialVault;
-use App\Services\Madad\CompanyRoom;
+use App\Services\Usage\AiClient;
 use App\Services\Usage\AiRest;
 use App\Services\Usage\AiResting;
 use GuzzleHttp\Exception\ConnectException;
@@ -62,6 +62,23 @@ class ClaudeAssistReportAi implements AssistReportAi
           call, or "". Never add a price, a date, a name or a promise that was not said in the call.
         TXT;
 
+    /** Behind the instructions when a part of the call is not in the input (`not_read` says which minutes). */
+    private const NOT_READ = <<<'TXT'
+        The call was too long to give you all of it: "not_read" says which minutes are missing from the transcript. Never
+        write that something was not said, not agreed, not asked or not answered because you do not find it: it may be in
+        those minutes.
+        TXT;
+
+    /** Behind the instructions when there is little room for an answer about so many questions (`short_form`). */
+    private const SHORT = <<<'TXT'
+        This call has many questions and there is little room for your answer, so keep it short: in qa a verdict for every
+        index, and a better_answer only for the 12 weak or missed answers that matter most, at most 25 words each ("" for all
+        others). The summary, the promises and the action items stay as asked for.
+        TXT;
+
+    /** The stop reasons of an answer that did not come to its end: its own limit, or no room left in the model. */
+    public const CUT = ['max_tokens', 'model_context_window_exceeded'];
+
     private const LANGUAGES = [
         'urdu' => 'Urdu, in Urdu script',
         'roman_urdu' => 'Roman Urdu (Urdu in Latin letters, the way Pakistanis type it; English terms stay in English)',
@@ -76,17 +93,19 @@ class ClaudeAssistReportAi implements AssistReportAi
         if ($key === null || $key === '') {
             throw new AssistReportFailed(self::NOT_SET_UP);
         }
+        $instructions = self::instructions($input);
+        $room = (int) ($input['answer_room'] ?? config('assist.report.max_output_tokens', 6000));
         $input = self::prepared($input);
         $model = (string) config('assist.report.model', 'claude-sonnet-5-5');
         try {
             $message = AiRest::ask(fn () => $this->client($key)->beta->messages->create(
                 model: $model,
-                maxTokens: (int) config('assist.report.max_output_tokens', 6000),
-                system: [['type' => 'text', 'text' => self::INSTRUCTIONS, 'cacheControl' => ['type' => 'ephemeral']]],
+                maxTokens: $room,
+                system: [['type' => 'text', 'text' => $instructions, 'cacheControl' => ['type' => 'ephemeral']]],
                 messages: [['role' => 'user', 'content' => json_encode($input, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR)]],
                 outputConfig: ['effort' => 'medium', 'format' => ['type' => 'json_schema', 'schema' => self::schema()]],
                 // No retries here: every attempt is billed, and the report counts and charges each one it makes.
-                requestOptions: ['timeout' => self::TIMEOUT_SECONDS, 'maxRetries' => 0],
+                requestOptions: ['maxRetries' => 0],
             ));
         } catch (AiResting $e) {
             throw $e;
@@ -108,6 +127,12 @@ class ClaudeAssistReportAi implements AssistReportAi
         if ($message->stopReason === 'refusal') {
             throw new AssistReportFailed(self::UNAVAILABLE, $usage);
         }
+        // Cut on the way: what there is would read as the whole of it, so none of it is used.
+        if (in_array($message->stopReason, self::CUT, true)) {
+            Log::warning('Live Assist report was cut at its limit', ['stop_reason' => (string) $message->stopReason, 'output_tokens' => $usage['tokens']['output']]);
+
+            throw new AssistReportFailed(self::UNAVAILABLE, $usage, isCut: true);
+        }
         $text = '';
         foreach ($message->content as $block) {
             if (($block->type ?? null) === 'text') {
@@ -124,7 +149,13 @@ class ClaudeAssistReportAi implements AssistReportAi
 
     public function promptText(array $input): string
     {
-        return self::INSTRUCTIONS.json_encode(self::prepared($input), JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR).json_encode(self::schema(), JSON_THROW_ON_ERROR);
+        return self::instructions($input).json_encode(self::prepared($input), JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR).json_encode(self::schema(), JSON_THROW_ON_ERROR);
+    }
+
+    /** @param  array<string, mixed>  $input */
+    private static function instructions(array $input): string
+    {
+        return self::INSTRUCTIONS.(isset($input['not_read']) ? "\n\n".self::NOT_READ : '').(isset($input['short_form']) ? "\n\n".self::SHORT : '');
     }
 
     /**
@@ -145,10 +176,11 @@ class ClaudeAssistReportAi implements AssistReportAi
 
     /**
      * @param  array<string, mixed>  $input
-     * @return array<string, mixed> the input as sent: the language named in words
+     * @return array<string, mixed> the input as sent: the language named in words, without the room for the answer
      */
     private static function prepared(array $input): array
     {
+        unset($input['answer_room'], $input['short_form']);
         $input['translate_to'] = self::LANGUAGES[$input['translate_to'] ?? ''] ?? null;
 
         return $input;
@@ -176,6 +208,6 @@ class ClaudeAssistReportAi implements AssistReportAi
 
     protected function client(string $key): Client
     {
-        return new Client(apiKey: $key, requestOptions: ['middleware' => [CompanyRoom::listener()]]);
+        return AiClient::within(self::TIMEOUT_SECONDS, $key);
     }
 }

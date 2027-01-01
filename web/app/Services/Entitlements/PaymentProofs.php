@@ -5,8 +5,11 @@ declare(strict_types=1);
 namespace App\Services\Entitlements;
 
 use App\Exceptions\ApiError;
+use App\Filament\Admin\Pages\UpgradeRequestsPage;
 use App\Filament\Admin\Resources\Customers\Pages\ViewCustomer;
+use App\Mail\StaffNoticeMail;
 use App\Mail\UpgradeReceiptRequestedMail;
+use App\Models\AuditEvent;
 use App\Models\Plan;
 use App\Models\PromoCodeUse;
 use App\Models\UpgradeRequest;
@@ -14,14 +17,21 @@ use App\Models\UpgradeRequestProof;
 use App\Models\User;
 use App\Services\ActivityFeed;
 use App\Services\AuditLog;
+use App\Services\Deletions\Silence;
 use App\Services\Screens\ScreenStore;
 use App\Services\Screens\UnreadablePicture;
+use App\Services\SettingsRepository;
+use App\Services\Staff\StaffAccess;
 use App\Services\Storage\RecordingFiles;
 use GdImage;
 use Illuminate\Database\UniqueConstraintViolationException;
+use Illuminate\Notifications\DatabaseNotification;
+use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Str;
+use RuntimeException;
 use Throwable;
 
 /**
@@ -58,6 +68,12 @@ final class PaymentProofs
 
     /** The most an object stream of a PDF may inflate to while it is checked. */
     private const MAX_INFLATED = 32 * 1024 * 1024;
+
+    /**
+     * The audit log's entry that staff were asked to look for a payment that goes with a deleted account, which makes that
+     * come once: `account` says whose deletion it was, `told` how many of them have the email.
+     */
+    private const CHECK_ASKED = 'payment_check_asked';
 
     public function __construct(private readonly AuditLog $audit, private readonly RecordingFiles $files) {}
 
@@ -271,12 +287,129 @@ final class PaymentProofs
         $customer = $request->user;
         $subject = UpgradeRequests::subjectName($request);
         $said = $request->paid_at !== null ? 'after saying they paid' : 'with a receipt added but not sent';
-        $amount = $request->amount_due_pkr !== null ? Plan::rupees($request->amount_due_pkr) : (string) $request->amount_due;
-        $payment = ($amount !== '' ? "{$amount} · " : '')."{$request->reference_code}."
-            .($request->payment_reference !== null ? " Transaction ID {$request->payment_reference}." : '');
         app(UpgradeRequests::class)->alertStaffAbout("Refund may be due: {$subject}",
-            "{$customer->name} ({$customer->email}) cancelled their request for {$subject} {$said}. {$payment} The payment was not confirmed yet. Look whether the money came; if yes, send it back.",
+            "{$customer->name} ({$customer->email}) cancelled their request for {$subject} {$said}. ".self::paymentToLookFor($request, $request->payment_reference),
             $customer, ViewCustomer::getUrl(['record' => $customer], panel: 'admin'), 'Open their page');
+    }
+
+    /** "Rs 2,999 · EL-7K2Q9M. Transaction ID FT26313ABC7781.", and what staff do about it. */
+    private static function paymentToLookFor(UpgradeRequest $request, ?string $transaction): string
+    {
+        $amount = $request->amount_due_pkr !== null ? Plan::rupees($request->amount_due_pkr) : (string) $request->amount_due;
+
+        return ($amount !== '' ? "{$amount} · " : '')."{$request->reference_code}."
+            .($transaction !== null ? " Transaction ID {$transaction}." : '')
+            .' The payment was not confirmed yet. Look whether the money came; if yes, send it back.';
+    }
+
+    /**
+     * [$user]'s account is being deleted, and open requests go with it that may have been paid for (as cancel() counts them):
+     * its own in every workspace, and those of others in a workspace only it is in. The staff who answer upgrade requests hear
+     * of each once, bell and email: when the deletion is asked for, as the request still shows the receipt and the customer's
+     * address then. The hourly run (EraseAccounts) and the erasure itself ([$goesNow]) say what could not be said before.
+     *
+     * No name and no address in it, because staff still have it when the account is gone: "For a refund we keep the payment's
+     * reference and amount" (the Privacy Policy). Never throws: the deletion goes on without it.
+     */
+    public function tellOfDeletion(User $user, bool $goesNow = false): void
+    {
+        if (Silence::on()) {
+            return; // a restored copy is brought up to date: they heard of it the first time
+        }
+        rescue(function () use ($user, $goesNow): void {
+            $alone = $user->workspaces()->has('members', '=', 1)->pluck('workspaces.id');
+            $requests = UpgradeRequest::query()->where(fn ($q) => $q->where('user_id', $user->id)->orWhereIn('workspace_id', $alone))
+                ->where('status', UpgradeRequest::PENDING)->whereNull('cancelled_at')->pluck('id');
+            foreach ($requests as $id) {
+                // One run at a time, so two at once say it once.
+                rescue(fn () => Cache::lock('payment-check:'.$id, 600)->get(fn () => $this->tellOfRequestThatGoes($id, $user->id, $goesNow)));
+            }
+        });
+    }
+
+    /**
+     * [$user]'s account is kept after all: the bell lets go of what tellOfDeletion() said, as the requests are open as
+     * before. Never throws.
+     */
+    public function deletionCalledOff(User $user): void
+    {
+        rescue(function () use ($user): void {
+            $staff = User::query()->where(fn ($q) => $q->where('is_super_admin', true)->orWhereNotNull('staff_role_id'))->pluck('id');
+            DatabaseNotification::query()->where('notifiable_type', $user->getMorphClass())->whereIn('notifiable_id', $staff)
+                ->where('dedupe_key', 'like', self::CHECK_ASKED.":{$user->id}:%")->delete();
+        });
+    }
+
+    /**
+     * An open request that goes with an account. Nothing without a payment said or a receipt, nor when they heard of it for
+     * this deletion; and while there is time once a day at most, as an account can be kept and deleted again without end.
+     */
+    private function tellOfRequestThatGoes(string $requestId, int $accountId, bool $goesNow): void
+    {
+        // As they are now: the hourly run reads many accounts before it comes to this one, and it may have been kept since.
+        $request = UpgradeRequest::query()->with(['user', 'proofs', 'storageAddon'])->where('status', UpgradeRequest::PENDING)->whereNull('cancelled_at')->find($requestId);
+        $account = User::query()->find($accountId);
+        if ($request === null || $account === null || ! ($goesNow || $account->isBeingDeleted())) {
+            return;
+        }
+        $paidAt = $request->paid_at ?? $request->proofs->last()?->created_at;
+        // Whose deletion it was: a request can go with its person's account, and with that of whose workspace it is in.
+        $kept = (int) AuditEvent::query()->where('user_id', $account->id)->where('event', 'account_deletion_cancelled')->max('id');
+        $asked = AuditEvent::query()->where('event', self::CHECK_ASKED)->where('subject_id', $request->id)->get();
+        $told = $asked->filter(fn (AuditEvent $entry): bool => ($entry->meta['told'] ?? 0) > 0);
+        $ofThis = fn (AuditEvent $entry): bool => $entry->id > $kept && ($entry->meta['account'] ?? null) === $account->id;
+        if ($paidAt === null || $told->contains($ofThis) || (! $goesNow && $told->contains(fn (AuditEvent $entry): bool => $entry->created_at->gt(now()->subDay())))) {
+            return;
+        }
+        // Before anyone is told, so that nobody is told twice; when the account goes now, also without it. In the server's
+        // name: the customer's own entries lose the request before their account is gone (AccountEraser).
+        $write = fn (): AuditEvent => AuditEvent::query()->create(['event' => self::CHECK_ASKED, 'actor' => 'system', 'subject_type' => 'upgrade_request', 'subject_id' => $request->id,
+            'summary' => AuditLog::label(self::CHECK_ASKED).": {$request->reference_code}", 'meta' => ['account' => $account->id, 'told' => 0]]);
+        $entry = $asked->first($ofThis) ?? ($goesNow ? rescue($write) : $write());
+        $mailed = $this->askStaffToLook($request, $account, $paidAt);
+        if ($mailed > 0) {
+            $entry?->forceFill(['meta' => ['account' => $account->id, 'told' => $mailed]])->save();
+        } elseif ($goesNow) {
+            // Before that the next run tries again, and the bell keeps the one it may have by now.
+            report(new RuntimeException("Nobody could be told that a payment may have to go back: {$request->reference_code}."));
+        }
+    }
+
+    /** Bell and email to each member of staff who answers upgrade requests, the bell once for a deletion; returns how many get the email. */
+    private function askStaffToLook(UpgradeRequest $request, User $account, Carbon $paidAt): int
+    {
+        $day = fn (Carbon $at): string => $at->copy()->setTimezone(app(SettingsRepository::class)->displayTimezone())->format('M j, Y');
+        $until = $account->deletes_at?->isFuture() === true ? $day($account->deletes_at) : null;
+        $subject = UpgradeRequests::subjectName($request);
+        [$goes, $left] = $until !== null
+            ? ["An account is being deleted, and a customer's request for {$subject} goes with it.", "Until {$until} the account can still be kept, and the request shows what they sent and how to reach them."]
+            : ["An account was deleted, and a customer's request for {$subject} went with it.", 'Only this notice is left of the request.'];
+        $said = $request->paid_at !== null ? "They said on {$day($paidAt)} that they paid:" : "They added a receipt on {$day($paidAt)} but did not send it:";
+        $title = "Refund may be due: {$subject}";
+        // The transaction ID is as the customer typed it: not when it is an address.
+        $transaction = str_contains((string) $request->payment_reference, '@') ? null : $request->payment_reference;
+        $body = "{$goes} {$said} ".self::paymentToLookFor($request, $transaction)." {$left}";
+        [$customer, $url, $button] = match (true) {
+            $until !== null => [$request->user, UpgradeRequestsPage::getUrl(panel: 'admin'), 'Open upgrade requests'],
+            // Somebody else's, whose own account stays.
+            $request->user_id !== $account->id => [$request->user, ViewCustomer::getUrl(['record' => $request->user], panel: 'admin'), 'Open their page'],
+            default => [null, UpgradeRequestsPage::getUrl(panel: 'admin'), 'Open upgrade requests'],
+        };
+        $key = self::CHECK_ASKED.":{$account->id}:".($account->deletion_requested_at?->getTimestamp() ?? 0).":{$request->id}";
+        $staff = User::query()->where(fn ($q) => $q->where('is_super_admin', true)->orWhereNotNull('staff_role_id'))->get()
+            ->filter(fn (User $member): bool => StaffAccess::can('upgrades.manage', $member));
+        $mailed = 0;
+        foreach ($staff as $member) {
+            // Each on their own, which UpgradeRequests::alertStaffAbout() does not do: one who cannot be told keeps it from nobody else.
+            $mailed += rescue(function () use ($member, $key, $title, $body, $customer, $url, $button): int {
+                app(ActivityFeed::class)->once($member, 'upgrade_requested', $key, $title, $body, 'heroicon-o-arrow-trending-up', $url, $customer);
+                Mail::to($member->email)->queue(new StaffNoticeMail($title, $body, $url, $button));
+
+                return 1;
+            }, 0);
+        }
+
+        return $mailed;
     }
 
     /**

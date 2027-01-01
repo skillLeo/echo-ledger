@@ -5,6 +5,7 @@
 import { useEffect, useRef, useState } from "react";
 import { api, errorMessage, type ClientFolder, type TranscriptionLanguage } from "../../lib/ipc";
 import { MAIN_LANGUAGES, MORE_LANGUAGES, menuLabel } from "../../lib/languages";
+import { rememberFiles } from "../../lib/films";
 import { fileName, importNotice, importTitle, isImportable } from "../../lib/importFiles";
 import { projectLabel, projectTree, visibleRows } from "../../lib/projects";
 import { NO_TARGET, type Notify } from "../../lib/notice";
@@ -37,6 +38,8 @@ export function ImportSheetV2({ paths, notify, onClose, project = "" }: { paths:
   const start = async () => {
     setBusy(true);
     try {
+      // Their rows show what they are, a film or a sound: the queue has only their names.
+      rememberFiles(paths);
       // Every path goes to the core, which decides what can be imported and counts the rest.
       const summary = await api.importVoiceNotes(paths, projectId || null, (language || null) as TranscriptionLanguage | null);
       notify(importNotice(summary), summary.queued === 0 && summary.duplicates === 0, summary.queued > 0 ? { kind: "page", page: "activity" } : NO_TARGET);

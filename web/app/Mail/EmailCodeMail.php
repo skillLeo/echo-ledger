@@ -12,11 +12,13 @@ use App\Support\Brand;
  */
 final class EmailCodeMail extends AccountMail
 {
+    /** @param  int|null  $accountId  whose new address it goes to: it goes when that account is erased (WhoseJob) */
     public function __construct(
         public readonly string $code,
         public readonly string $purpose,
         public readonly int $minutes,
         public readonly ?string $url = null,
+        public readonly ?int $accountId = null,
     ) {}
 
     protected function subjectLine(): string

@@ -37,6 +37,8 @@ function waitingSummaryFor(User $owner): ?string
 }
 
 beforeEach(function () {
+    // The calls below are of October 2026: in another year each day would say its year.
+    $this->travelTo(Carbon::parse('2026-11-15 12:00:00', 'UTC'));
     // Karachi is UTC+5: a call started late on Oct 29 UTC is on Oct 30 in the console's zone.
     app(SettingsRepository::class)->set('display.timezone', 'Asia/Karachi');
 });

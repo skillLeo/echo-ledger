@@ -30,7 +30,7 @@ describe("PairingView", () => {
     expect(screen.getByText(/Devices → Pair a device/)).toBeInTheDocument();
     expect(server().value).toBe("https://");
     expect(code()).toHaveFocus();
-    expect(screen.getByText("Your data is encrypted on this computer.")).toBeInTheDocument();
+    expect(screen.getByText("Your sign-in is kept encrypted on this computer.")).toBeInTheDocument();
     expect(document.body.textContent).not.toMatch(/token|keychain/i);
   });
 

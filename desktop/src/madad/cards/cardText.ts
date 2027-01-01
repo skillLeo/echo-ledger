@@ -6,7 +6,7 @@ import { proof as places } from "../../../../tokens/words/values.json";
 import type { CardValue, CheckCard, HiddenCard, Names, Proof, Say, Topic } from "../store/events";
 import { word, type WindowLang, type WordKey } from "../words";
 import { soundAlike } from "./readings";
-import { dayText, timeText, valueText } from "./valueText";
+import { dayText, isOtherYear, timeText, valueText } from "./valueText";
 
 export type AnyCard = CheckCard | HiddenCard;
 
@@ -119,14 +119,14 @@ export function sentenceOf(card: AnyCard, lang: WindowLang, { name, readings = [
     }
     case 4: {
       const { date, country: code, reason, holiday } = card.vars;
-      const [day, country] = [dayText(date, lang), countryText(code, lang)];
+      const [day, country] = [dayText(date, lang, { year: isOtherYear(date) }), countryText(code, lang)];
       if (reason === "weekend") return filled("card.weekend", lang, { day, country });
       if (isExpected(card)) return filled("card.holidayExpected", lang, { day, country, holiday: named(holiday, lang) });
       return filled("card.holidayNamed", lang, { day, country, holiday: named(holiday, lang) }) ?? filled("card.holiday", lang, { day, country });
     }
     case 5: {
       const { by, what, due } = card.vars;
-      const promise = { what: named(what, lang), day: dayText(due, lang) };
+      const promise = { what: named(what, lang), day: dayText(due, lang, { year: isOtherYear(due) }) };
       return by === "me" ? filled("card.youPromised", lang, promise) : filled("card.theyPromised", lang, { ...promise, name: name ? own(name) : word("before.they", lang) });
     }
     case 6: {
@@ -154,7 +154,7 @@ export function sentenceOf(card: AnyCard, lang: WindowLang, { name, readings = [
 export function noteOf(card: AnyCard, lang: WindowLang, { readings = [], spoken }: Around = {}): string | undefined {
   if (isHidden(card)) return undefined;
   if (card.check === 7) return readings.length === 2 && /^en\b/.test(spoken ?? "") && soundAlike(readings[0], readings[1]) ? word("card.soundAlike", lang) : undefined;
-  if (card.check === 4) return card.vars.days?.length ? undefined : filled("card.better", lang, { day: card.vars.better && dayText(card.vars.better, lang) });
+  if (card.check === 4) return card.vars.days?.length ? undefined : filled("card.better", lang, { day: card.vars.better && dayText(card.vars.better, lang, { year: isOtherYear(card.vars.better) }) });
   if (card.check === 6) {
     // Contract 1.8.0: the same number is also another one than before, and there is no second card for it.
     const was = card.vars.agreed ?? card.vars.before;
@@ -162,7 +162,7 @@ export function noteOf(card: AnyCard, lang: WindowLang, { readings = [], spoken 
   }
   if (card.check !== 5) return undefined;
   const { new_due, times } = card.vars;
-  const parts = [filled("card.newDay", lang, { day: new_due && dayText(new_due, lang) }), times && times > 1 ? word("card.times", lang, { count: times }) : undefined];
+  const parts = [filled("card.newDay", lang, { day: new_due && dayText(new_due, lang, { year: isOtherYear(new_due) }) }), times && times > 1 ? word("card.times", lang, { count: times }) : undefined];
   return parts.filter(Boolean).join(" · ") || undefined;
 }
 
@@ -246,7 +246,7 @@ export function proofText(proof: Proof, lang: WindowLang): ProofText | undefined
     case "voice_note": {
       // "Voice note" has to stay: its minute is no minute of a call.
       const at = proof.kind === "call" && whenText(proof.at, lang, true) ? proof.at.slice(0, 10) : undefined;
-      const day = at && dayText(at, lang, { short: true, weekday: false, year: Number(at.slice(0, 4)) !== new Date().getFullYear() });
+      const day = at && dayText(at, lang, { short: true, weekday: false, year: isOtherYear(at) });
       return { icon: "phone", quote: { text: quoted(proof.quote), lang: proof.quote_lang }, ...from([places[proof.kind][lang], whenText(proof.at, lang, true)], minuteIn(proof.start_ms, lang)), ...(day && { day }) };
     }
     case "document":
@@ -254,7 +254,7 @@ export function proofText(proof: Proof, lang: WindowLang): ProofText | undefined
     case "rule":
       return { icon: "lock", quote: { text: quoted(proof.text), lang: "" }, source: word("proof.rule", lang) };
     case "calendar": {
-      const about = [proof.names?.[lang], dayText(proof.date, lang)].filter(Boolean).join(" · ");
+      const about = [proof.names?.[lang], dayText(proof.date, lang, { year: isOtherYear(proof.date) })].filter(Boolean).join(" · ");
       // The list of the weekend days has a name that says nothing to most people: what it is stands before it.
       const weekend = /^Unicode CLDR\b/.test(proof.source);
       const source = weekend ? `${word("proof.weekendDays", lang)} · ${own("Unicode CLDR")}` : own(proof.source);

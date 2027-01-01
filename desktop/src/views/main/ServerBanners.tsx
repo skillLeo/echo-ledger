@@ -4,14 +4,14 @@
 // line: recordings and uploads wait, nothing failed.
 import { useState } from "react";
 import { api, errorMessage, MAINTENANCE_TEXT, UPDATE_REQUIRED_TEXT, type AnnouncementNotice, type AppUpdateNotice, type ServerNotices } from "../../lib/ipc";
-import { clockTime } from "../../lib/format";
+import { clockTime, dayMonth } from "../../lib/format";
 import { AlertIcon, BellIcon, RefreshIcon } from "../../components/Icons";
 import { Notice } from "../../components/Notice";
 import { StateBanner } from "../../components/StateBanner";
 import { LearnMore } from "../../components/LearnMore";
 import { useBannerTurn } from "../../components/BannerSlot";
 import { NO_TARGET, type Notify } from "../../lib/notice";
-import { dateLocale, isRtl, t } from "../../i18n";
+import { t } from "../../i18n";
 
 const CLOSED_KEY = "echoledger-announcements-closed";
 /** How many closed announcements are remembered (the oldest are forgotten first). */
@@ -49,7 +49,7 @@ export function backAbout(until: string | null | undefined, now: Date = new Date
   const sameDay = at.toDateString() === now.toDateString();
   return sameDay
     ? t("Back about :time.", { time: clockTime(at) })
-    : t("Back about :date, :time.", { date: at.toLocaleDateString(isRtl() ? dateLocale() : [], { month: "short", day: "numeric" }), time: clockTime(at) });
+    : t("Back about :date, :time.", { date: dayMonth(at, now), time: clockTime(at) });
 }
 
 /**

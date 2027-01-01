@@ -5,8 +5,10 @@ declare(strict_types=1);
 namespace App\Services;
 
 use App\Enums\SttProviderKey;
+use App\Enums\TranscriptKind;
 use App\Enums\TranscriptStatus;
 use App\Exceptions\ApiError;
+use App\Http\Resources\TranscriptResource;
 use App\Models\CaptureSession;
 use App\Models\Transcript;
 use App\Models\TranscriptRevision;
@@ -16,6 +18,7 @@ use App\Support\NumberWords;
 use Closure;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 
 /**
  * Transcript editing (docs/API.md "Editing transcripts", since v1.1): segment text edits, find and replace,
@@ -29,19 +32,103 @@ final class TranscriptEditor
 
     public const MAX_SEGMENT_CHARS = 5000;
 
+    /** The words a person saw in a line (`was`): an engine writes longer lines than an edit may be. */
+    public const MAX_SEEN_CHARS = 100_000;
+
     public const MAX_SPEAKER_CHARS = 60;
+
+    /** The longest a line may get, or what it has when that is more. An app sends less as one (MAX_SEGMENT_CHARS), an engine often writes more. */
+    public const MAX_LINE_CHARS = 100_000;
+
+    /** The same for all lines of a call together when words in them are replaced: about 18 hours of talk, and still saved in one piece. */
+    public const MAX_CALL_CHARS = 1_000_000;
+
+    /** A suggested fix has less on each side. Up to 2.4.0 a longer one was cut to this, and would take letters out of its line. */
+    private const MAX_FIX_CHARS = 100;
+
+    /** What a person reads when words were not replaced in a line, or in none ([replace]). */
+    public const STAYS = 'A line stays as it is when the text would get too long.';
 
     /** What a line knows about its words: how sure the engine was of each, and what a second one heard or could not hear there. An edit takes all of it away. */
     private const MARKS = ['words' => true, 'uncertain' => true, 'check' => true, DoubleCheck::SECOND_READING => true, DoubleCheck::NOT_HEARD => true];
 
     /**
-     * Replaces the text of the given segments (index => text) and saves a revision.
+     * Replaces the text of the given segments (index => text) and saves a revision. [$was]: the words that stood there in front
+     * of the person; when other ones do by now, or the recording shows another version, nothing is saved ([assertSeen]).
      *
      * @param  array<int, string>  $edits
+     * @param  array<int, string>  $was
      */
-    public function edit(Transcript $transcript, array $edits, ?string $author = null, string $source = TranscriptRevision::EDIT): Transcript
+    public function edit(Transcript $transcript, array $edits, ?string $author = null, string $source = TranscriptRevision::EDIT, array $was = [], bool $isAndroid = false): Transcript
     {
-        return $this->change($transcript, $source, $author, fn (array $segments): array => self::withEdits($segments, $edits));
+        return $this->change($transcript, $source, $author, function (array $segments, Transcript $now) use ($edits, $was, $isAndroid): array {
+            $edited = self::withEdits($segments, $edits);
+            self::assertSeen($now, $segments, $edited, array_intersect_key($was, $edits), array_key_first($edits), $isAndroid);
+
+            return $edited;
+        });
+    }
+
+    /**
+     * Refuses an edit of a version that the recording does not show any more ([replacedBy]), and one made over other words than
+     * those that stand there now (docs/API.md "Editing transcripts"), with the transcript the recording shows now. Whether the
+     * words are others only [$was] tells, which apps up to 2.4.0 do not send; empty ones count as not sent, unless the line is
+     * empty. A line that says the new words already is no clash.
+     *
+     * @param  list<array<string, mixed>>  $lines  as they are now
+     * @param  list<array<string, mixed>>  $edited
+     * @param  array<int, string>  $was
+     */
+    private static function assertSeen(Transcript $now, array $lines, array $edited, array $was, ?int $first, bool $isAndroid): void
+    {
+        $says = static fn (array $line): string => self::words((string) ($line['text'] ?? ''));
+        $seen = array_filter(array_map(self::words(...), $was), static fn (string $words, int $i): bool => $words !== '' || $says($lines[$i]) === '', ARRAY_FILTER_USE_BOTH);
+        // Phones up to 2.4.0 send no words and are not refused: their sheet stays open, and its next press would hit another sentence of the newer version. From 2.4.1 on they send them.
+        $newer = $isAndroid && $seen === [] ? null : self::replacedBy($now);
+        if ($newer !== null) {
+            throw new ApiError(409, 'transcript_replaced', "This recording has a newer version of its text now. What you typed wasn't saved.",
+                ['index' => $first, 'transcript' => new TranscriptResource($newer)]);
+        }
+        foreach ($seen as $index => $words) {
+            if ($words !== $says($lines[$index]) && $says($edited[$index]) !== $says($lines[$index])) {
+                throw new ApiError(409, 'line_changed', "This line has a newer text now. What you typed wasn't saved.",
+                    ['index' => $index, 'transcript' => new TranscriptResource($now)]);
+            }
+        }
+    }
+
+    /**
+     * The version that the recording shows now instead of [$now] (an Improve or "Use this version" made it its transcript, or the
+     * final words came after the captions); null while it is this one. Asked under the row's lock: whoever makes another version
+     * the recording's transcript locks the row of this one too. Only the final words do not lock the captions' row: for those
+     * the final transcript is locked here, so a change of the captions waits for words that are just being saved, and finds them.
+     */
+    public static function replacedBy(Transcript $now): ?Transcript
+    {
+        $shown = $now->kind === TranscriptKind::Final ? $now : self::shownBy($now->captureSession, isLocked: $now->kind === TranscriptKind::Live);
+
+        return $shown === null || $shown->is($now) ? null : $shown;
+    }
+
+    /** Refuses a change of a version that nobody sees any more: the person would read that it is done, and the recording would show the old words. */
+    private static function assertShown(Transcript $now): void
+    {
+        $newer = self::replacedBy($now);
+        if ($newer !== null) {
+            throw new ApiError(409, 'transcript_replaced', 'This recording has a newer version of its text now. Nothing was changed.', ['transcript' => new TranscriptResource($newer)]);
+        }
+    }
+
+    /** The transcript a recording shows now: its final one, or its captions while that one has no words yet. */
+    private static function shownBy(CaptureSession $session, bool $isLocked): ?Transcript
+    {
+        $asked = $session->finalTranscript();
+        if ($isLocked) {
+            $asked->lockForUpdate();
+        }
+        $final = $asked->first();
+
+        return $final !== null && $final->segments ? $final : $session->liveTranscript()->first() ?? $final;
     }
 
     /**
@@ -58,6 +145,11 @@ final class TranscriptEditor
             $clean = self::cleanText($text);
             if ($clean === '') {
                 throw new ApiError(422, 'segment_empty', 'A segment cannot be empty. Delete the words you do not want instead.');
+            }
+            // Never cut: the words at its end would be gone without a sign.
+            $most = max(self::MAX_LINE_CHARS, mb_strlen((string) ($segments[$index]['text'] ?? '')));
+            if (mb_strlen($clean) > $most) {
+                throw new ApiError(422, 'validation_failed', 'Use at most :max characters.', values: ['max' => number_format($most)]);
             }
             if (($segments[$index]['text'] ?? null) === $clean) {
                 continue;
@@ -76,9 +168,10 @@ final class TranscriptEditor
     }
 
     /**
-     * Find and replace across every segment. Returns the number of replacements (0 saves nothing).
+     * Find and replace across every segment. Returns the number of replacements (0 saves nothing), and of the lines that stay
+     * as they are because the text would get too long ([replaced]). When the words stand only in such lines it is refused.
      *
-     * @return array{0: Transcript, 1: int}
+     * @return array{0: Transcript, 1: int, 2: int}
      */
     public function replace(Transcript $transcript, string $find, string $replace, bool $matchCase = false, bool $wholeWord = false, ?string $author = null): array
     {
@@ -87,23 +180,66 @@ final class TranscriptEditor
             throw new ApiError(422, 'find_empty', 'Type the text to find.');
         }
         $pattern = self::pattern($find, $matchCase, $wholeWord);
-        $count = 0;
-        $changed = $this->change($transcript, TranscriptRevision::REPLACE, $author, function (array $segments) use ($pattern, $replace, &$count): array {
+        $count = $left = 0;
+        $changed = $this->change($transcript, TranscriptRevision::REPLACE, $author, function (array $segments, Transcript $now) use ($pattern, $find, $replace, &$count, &$left): array {
+            self::assertShown($now);
             $edits = [];
-            $count = 0;
+            $count = $left = 0;
+            $room = self::roomIn($segments);
             foreach ($segments as $index => $segment) {
                 $text = (string) ($segment['text'] ?? '');
-                $replaced = preg_replace_callback($pattern, static fn (): string => $replace, $text, -1, $n);
-                if ($n > 0 && $replaced !== null && self::cleanText($replaced) !== '') {
-                    $edits[$index] = $replaced;
-                    $count += $n;
+                $replaced = self::replaced($text, $pattern, $find, $replace, mb_strlen($text), $room);
+                if ($replaced === null) {
+                    $left++;
+                } elseif ($replaced[1] > 0 && self::cleanText($replaced[0]) !== '') {
+                    $edits[$index] = $replaced[0];
+                    $count += $replaced[1];
                 }
+            }
+            if ($count === 0 && $left > 0) {
+                throw new ApiError(422, 'validation_failed', self::STAYS);
             }
 
             return self::withEdits($segments, $edits);
         });
 
-        return [$changed, $count];
+        return [$changed, $count, $left];
+    }
+
+    /**
+     * [$text] with every match of [$pattern], as long as [$find] is, written as [$replace]; and how many there were. Null when
+     * it would get too long, which is worked out before a word is written: one letter may stand in a line a thousand times. A
+     * line may get to MAX_LINE_CHARS, one that had more ([$had]) no longer than that; and all lines of a call together have
+     * [$room] (roomIn), of which this one takes what it needs.
+     *
+     * @return array{0: string, 1: int}|null
+     */
+    public static function replaced(string $text, string $pattern, string $find, string $replace, int $had, int &$room): ?array
+    {
+        $matches = (int) preg_match_all($pattern, $text);
+        $more = max(0, $matches * (mb_strlen($replace) - mb_strlen($find)));
+        if ($more > $room || mb_strlen($text) + $more > max(self::MAX_LINE_CHARS, $had)) {
+            return null;
+        }
+        $room -= $more;
+
+        return [$matches === 0 ? $text : preg_replace_callback($pattern, static fn (): string => $replace, $text) ?? $text, $matches];
+    }
+
+    /** Whether a suggested fix is whole: one that had to be cut is never offered, and never made. */
+    public static function isWholeFix(string $from, string $to): bool
+    {
+        return max(mb_strlen($from), mb_strlen($to)) < self::MAX_FIX_CHARS;
+    }
+
+    /**
+     * How much longer all lines of a call may get together when words in them are replaced.
+     *
+     * @param  list<array<string, mixed>>  $segments
+     */
+    public static function roomIn(array $segments): int
+    {
+        return max(0, self::MAX_CALL_CHARS - array_sum(array_map(static fn (array $s): int => mb_strlen((string) ($s['text'] ?? '')), $segments)));
     }
 
     /**
@@ -160,6 +296,7 @@ final class TranscriptEditor
     {
         $isRestored = DB::transaction(function () use ($transcript, $author): bool {
             $now = $transcript->newQueryWithoutScopes()->whereKey($transcript->getKey())->lockForUpdate()->firstOrFail();
+            self::assertShown($now);
             $original = self::originalOf($now);
             if ($original === null) {
                 return false;
@@ -351,7 +488,7 @@ final class TranscriptEditor
      * Saves what [$make] makes of the segments as they are now, read under the transcript's row lock, with a revision: two
      * edits at the same moment follow each other, and neither takes the other's words back.
      *
-     * @param  Closure(list<array<string, mixed>>): list<array<string, mixed>>  $make
+     * @param  Closure(list<array<string, mixed>>, Transcript): list<array<string, mixed>>  $make  gets the segments and their row
      */
     private function change(Transcript $transcript, string $source, ?string $author, Closure $make, bool $onlyFinished = true): Transcript
     {
@@ -361,11 +498,11 @@ final class TranscriptEditor
                 $this->assertEditable($now);
             }
             $lines = $now->segments ?? [];
-            $segments = $make($lines);
+            $segments = $make($lines, $now);
+            $transcript->setRawAttributes($now->getAttributes(), true); // also with nothing to save: the answer shows the words of now
             if ($segments === $lines) {
                 return false;
             }
-            $transcript->setRawAttributes($now->getAttributes(), true);
             self::keepOriginal($transcript, $lines, $segments);
             unset($lines);
             $text = self::plainText($segments);
@@ -410,7 +547,6 @@ final class TranscriptEditor
         return implode("\n", array_map(static fn (array $s): string => ((string) ($s['speaker'] ?? '')).': '.((string) ($s['text'] ?? '')), $segments));
     }
 
-    /** Trimmed, line breaks and runs of spaces collapsed, at most [MAX_SEGMENT_CHARS] characters. */
     /**
      * The words an edit of a line brought in that the vocabulary may want, as the apps offer them after an edit (player.ts
      * newTerms): new ones of 2 letters or more that start with a capital or hold a digit, at most 3. No bare number, date or
@@ -439,11 +575,19 @@ final class TranscriptEditor
         return array_slice($terms, 0, 3);
     }
 
+    /** Trimmed, line breaks and runs of spaces collapsed. */
     public static function cleanText(string $text): string
     {
-        $text = trim(preg_replace('/\s+/u', ' ', $text) ?? '');
+        return trim(preg_replace('/\s+/u', ' ', $text) ?? '');
+    }
 
-        return mb_substr($text, 0, self::MAX_SEGMENT_CHARS);
+    /**
+     * A text as it is compared with another one, however long: spaces never count, and neither does what the framework takes off
+     * both ends of all that an app sends (marks of direction, say).
+     */
+    private static function words(string $text): string
+    {
+        return Str::trim(preg_replace('/\s+/u', ' ', $text) ?? '');
     }
 
     /** A literal search pattern, optionally case-sensitive and whole-word (Unicode letters and digits). */

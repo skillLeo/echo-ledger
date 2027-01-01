@@ -341,7 +341,7 @@ class ApiClient(
     }
 
     /**
-     * `POST /api/devices/sign-out` (since 2.0.0-TBD): ends the sign-in this client's key belongs to. True once it has ended:
+     * `POST /api/devices/sign-out` (since 2.0.0-dj): ends the sign-in this client's key belongs to. True once it has ended:
      * `204`, or the server's own 401, which says that it had before. Everything else says nothing about it: a firewall's page,
      * an older server's 405, a redirect (none is followed). [limitMs]: for the whole of it.
      */
@@ -876,7 +876,7 @@ class ApiClient(
     }
 
     /**
-     * `PATCH /api/transcripts/{id}` (since v1.1): line [index]'s new words. [was] (since 2.0.0-TBD): the words that stood there
+     * `PATCH /api/transcripts/{id}` (since v1.1): line [index]'s new words. [was] (since 2.0.0-dk): the words that stood there
      * when the person began, so that newer ones of another device are never written over.
      */
     suspend fun editLine(id: String, index: Int, text: String, was: String): EditedLine {

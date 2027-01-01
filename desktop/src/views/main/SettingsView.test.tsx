@@ -1,6 +1,6 @@
 // Settings (v1.7): the Overview landing with who you are, the plan's button per plan, the one state row, the sections and
 // rows of the registry on every page (and only those), search that lands on a single setting, and the rows' saves.
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { LEGACY_SECTIONS, SettingsView, settingsAvailability, settingsPages, signOutBody } from "./SettingsView";
 import { errorMessage, type Account, type AppStatus, type Entitlements, type Settings } from "../../lib/ipc";
@@ -147,6 +147,9 @@ describe("the Overview and who you are", () => {
   });
 
   it("puts the deletion first in the state row, with Cancel deletion", async () => {
+    // A day before it: another year's day is said with it.
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date(2026, 10, 18, 12) });
+    onTestFinished(() => void vi.useRealTimers());
     await setup({ e: sampleEntitlements("free"), account: { ...ACCOUNT, deletes_at: "2026-12-09T10:00:00Z" } });
     const row = await screen.findByTestId("state-row");
     expect(row).toHaveAttribute("data-state", "deleting");
@@ -486,7 +489,7 @@ describe("Sign out", () => {
 
   it("asks first, says what happens to recordings waiting, and signs out on confirm", async () => {
     expect(signOutBody(0)).toBeNull();
-    expect(signOutBody(1)).toBe("1 recording hasn't uploaded yet. It'll stay on this computer, but nobody else can see it until you sign in again.");
+    expect(signOutBody(1)).toBe("1 recording hasn't uploaded yet. It'll stay on this computer, but nobody else can open it until you sign in again.");
     respond("unpair", makeStatus({ paired: false }));
     const { onUnpaired } = await setup({ status: { pendingUploads: 2 } });
     fireEvent.click(within(list()).getByRole("button", { name: "Sign out" }));
@@ -497,6 +500,15 @@ describe("Sign out", () => {
     fireEvent.click(within(list()).getByRole("button", { name: "Sign out" }));
     fireEvent.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "Sign out" }));
     await waitFor(() => expect(onUnpaired).toHaveBeenCalled());
+  });
+
+  it("says that the app lock goes with it, where one is on", async () => {
+    const line = "App lock turns off when you sign out. You can set a PIN again after you sign in.";
+    expect(signOutBody(0, true)).toBe(line);
+    expect(signOutBody(1, true)).toBe(`${signOutBody(1)} ${line}`);
+    await setup({ settings: { appLock: true } });
+    fireEvent.click(within(list()).getByRole("button", { name: "Sign out" }));
+    expect(screen.getByRole("alertdialog", { name: "Sign out of this computer?" })).toHaveTextContent(line);
   });
 
   it("says it of the recordings that failed to upload too, not only of those on their way", async () => {

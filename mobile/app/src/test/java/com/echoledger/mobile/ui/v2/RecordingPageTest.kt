@@ -45,6 +45,9 @@ import com.echoledger.mobile.ui.v2.library.V2RecordingScreen
 import com.echoledger.mobile.ui.v2.shell.LocalEchoToasts
 import com.echoledger.mobile.ui.v2.theme.EchoLanguage
 import com.echoledger.mobile.ui.v2.theme.EchoV2Theme
+import com.echoledger.mobile.util.AppClock
+import java.time.Instant
+import java.time.ZoneOffset
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
@@ -93,7 +96,10 @@ class RecordingPageTest : ScreenTest() {
     @After
     fun stopListening() {
         ImproveSpeech.say = speech
+        AppClock.reset()
     }
+
+    private fun today(iso: String) = AppClock.fix(Instant.parse(iso), ZoneOffset.UTC)
 
     private fun exportFile(name: String) = MockResponse.Builder().code(200).addHeader("Content-Type", "application/octet-stream")
         .addHeader("Content-Disposition", "attachment; filename=\"$name\"").body("file").build()
@@ -150,6 +156,13 @@ class RecordingPageTest : ScreenTest() {
 
     private fun awaitText(words: String) = pumpUntil("\"$words\"", 20_000) {
         compose.onAllNodesWithText(words, substring = true).fetchSemanticsNodes().isNotEmpty()
+    }
+
+    /** Opens the screen whose tile says [words], once it is there: the page asks for its screens apart from everything else. */
+    private fun openScreen(words: String) {
+        val tile = hasContentDescription(words, substring = true) and hasClickAction()
+        pumpUntil("the picture \"$words\" on the page") { compose.onAllNodes(tile).fetchSemanticsNodes().isNotEmpty() }
+        compose.onAllNodes(tile).onFirst().performScrollTo().performClick()
     }
 
     private fun patches() = server.requestsTo("PATCH", "/api/sessions/${ServerFixtures.SESSION_ID}").map {
@@ -406,6 +419,8 @@ class RecordingPageTest : ScreenTest() {
         awaitText("This is a quick transcript.")
         press("Improve")
         awaitText("Improve transcript")
+        // The minutes come with the server's answer, which may be later than the sheet.
+        awaitText("Uses about 43 min of your plan")
         // The recording's own language is chosen; Auto is the recommended other choice; never English by itself.
         compose.onNode(hasText("Urdu", substring = true) and androidx.compose.ui.test.isSelected()).assertExists()
         compose.onAllNodesWithText("Auto (recommended)").assertCountEquals(1)
@@ -454,6 +469,7 @@ class RecordingPageTest : ScreenTest() {
 
     @Test
     fun whenItIsDoneTheBetterTranscriptIsReadyAndVersionsSwitchBack() {
+        today("2026-12-12T09:00:00Z")
         quick()
         serveImprove(job("running", 35), job("done", 100))
         server.on(
@@ -489,7 +505,7 @@ class RecordingPageTest : ScreenTest() {
         // The finished Improve's run says so, with the day it was made; the earlier one its language, then its day and
         // how long it is kept (the server does not say it was a quick one).
         awaitText("Improved · 11 Dec")
-        awaitText("10 Dec · Kept until 10 Jan")
+        awaitText("10 Dec · Kept until 10 Jan 2027")
         compose.onAllNodesWithText("Quick", substring = true).assertCountEquals(0)
         compose.onNodeWithText("English only").assertExists()
         press("Use this version")
@@ -521,10 +537,13 @@ class RecordingPageTest : ScreenTest() {
         serveImprove(job("waiting", 0), before = """{"job":null,"estimate_minutes":null,"speakers_supported":false}""")
         openWithCallbacks()
         awaitText("This is a quick transcript.")
-        pumpUntil("the estimate read") { server.requestsTo("GET", "/api/sessions/.+/improve").isNotEmpty() }
         press("Improve")
         awaitText("Improve transcript")
-        // Nothing billed (own key, Free): no minutes line; an engine that takes no speakers hint: no Speakers.
+        // Nothing billed (own key, Free): no minutes line; an engine that takes no speakers hint: no Speakers, which is there
+        // until the page has read the server's answer.
+        pumpUntil("the server's answer on the sheet: no Speakers") {
+            compose.onAllNodesWithText("3 or more").fetchSemanticsNodes().isEmpty()
+        }
         compose.onAllNodesWithText("of your plan", substring = true).assertCountEquals(0)
         compose.onAllNodesWithText("3 or more").assertCountEquals(0)
         pressLast("Improve")
@@ -776,6 +795,8 @@ class RecordingPageTest : ScreenTest() {
         openFromLibrary()
         awaitText("This is a quick transcript.")
         press("Improve")
+        // The page's first question is answered: one still on its way would take the answer meant for the first poll (60%).
+        awaitText("Uses about 43 min of your plan")
         pressLast("Improve")
         awaitText("Improving transcript… 35%")
         pumpUntil("heard") { heard.isNotEmpty() }
@@ -836,9 +857,7 @@ class RecordingPageTest : ScreenTest() {
         awaitText("Improving transcript… 35%")
         pumpUntil("heard the start") { heard.isNotEmpty() }
         // A screen opens over the page; the Improve ends while it is open.
-        val screen = compose.onAllNodes(hasContentDescription("Screen 1 · 0:05", substring = true) and hasClickAction()).onFirst()
-        runCatching { screen.performScrollTo() }
-        screen.performClick()
+        openScreen("Screen 1 · 0:05")
         pumpUntil("the screen open") {
             compose.onAllNodesWithText("Improving transcript", substring = true).fetchSemanticsNodes().isEmpty()
         }
@@ -888,6 +907,7 @@ class RecordingPageTest : ScreenTest() {
 
     @Test
     fun versionsOverAQuickTranscriptSaysQuickWithItsDayAndLanguage() {
+        today("2027-01-05T09:00:00Z")
         quick()
         server.on(
             "GET",
@@ -916,11 +936,12 @@ class RecordingPageTest : ScreenTest() {
         press("More")
         press("Versions")
         // The current one is the quick transcript the page shows: what it is and its day, then its language and Current.
-        awaitText("Quick · 11 Dec")
+        awaitText("Quick · 11 Dec 2026")
         awaitText("Urdu (with English words) · Current")
         // The earlier one the phone knows nothing about: its language, then its day and how long it is kept.
         compose.onNodeWithText("English only").assertExists()
-        awaitText("10 Dec · Kept until 10 Jan")
+        awaitText("10 Dec 2026 · Kept until 10 Jan")
+        compose.onAllNodesWithText("10 Jan 2027", substring = true).assertCountEquals(0)
         compose.onAllNodesWithText("Improved", substring = true).assertCountEquals(0)
     }
 
@@ -1239,9 +1260,7 @@ class RecordingPageTest : ScreenTest() {
         )
         open(item().copy(screenCount = 1))
         awaitText("Omar")
-        val tile = hasContentDescription("The rate sheet", substring = true) and hasClickAction()
-        compose.waitUntil(5_000) { compose.onAllNodes(tile).fetchSemanticsNodes().isNotEmpty() }
-        compose.onAllNodes(tile).onFirst().performScrollTo().performClick()
+        openScreen("The rate sheet")
         awaitText("What was said")
         // The viewer has replaced the page: every name on screen now is the viewer's.
         compose.onAllNodes(hasText("Other side")).assertCountEquals(0)

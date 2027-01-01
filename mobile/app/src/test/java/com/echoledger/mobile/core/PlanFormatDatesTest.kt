@@ -22,6 +22,8 @@ class PlanFormatDatesTest {
         assertFalse(text!!.contains("Jan"))
         assertEquals("15 جنوری 2027", PlanFormat.longDate("2027-01-15T00:00:00Z", utc, locale = urdu))
         assertEquals("1 فروری", PlanFormat.nextReset(LocalDate.of(2027, 1, 15), locale = urdu))
+        val inDecember = PlanFormat.nextReset(LocalDate.of(2026, 12, 15), locale = urdu)
+        assertEquals("the next month is of another year", "1 جنوری 2027", inDecember)
     }
 
     @Test

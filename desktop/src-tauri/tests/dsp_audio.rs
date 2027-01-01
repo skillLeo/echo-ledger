@@ -1,7 +1,8 @@
 //! DSP helpers: sample conversion, clipping, down-mixing, interleaving, level metering and the streaming
 //! resampler (ratios, block-size independence, drift, odd block sizes, non-finite input).
 
-use desktop_lib::audio::dsp::{self, Resampler};
+use desktop_lib::audio::dsp::{self, Resampler, TimedResampler, in_rate};
+use desktop_lib::audio::timeline::Timeline;
 
 fn sine(rate: u32, freq: f32, amplitude: f32, frames: usize) -> Vec<f32> {
     (0..frames)
@@ -25,6 +26,7 @@ fn resample_in_blocks(
         pos = end;
         i += 1;
     }
+    out.extend(resampler.finish());
     out
 }
 
@@ -368,6 +370,7 @@ fn empty_and_single_sample_blocks_are_accepted() {
         total += r.process(&[0.25]).len();
         total += r.process(&[]).len();
     }
+    total += r.finish().len();
     assert!((total as i64 - 1_600).abs() <= 1, "{total}");
 }
 
@@ -391,4 +394,134 @@ fn the_resampler_recovers_after_a_non_finite_sample() {
 #[test]
 fn a_device_rate_of_0_ends_and_takes_the_sound_as_it_is() {
     assert_eq!(Resampler::new(0, 16_000).process(&[0.1, 0.2]), [0.1, 0.2]);
+}
+
+/// How loud a tone at full level comes out of the conversion to 16 kHz, in dB, away from its ends.
+fn comes_out_at(rate: u32, freq: f32) -> f32 {
+    // Made exactly: a tone counted in f32 has a noise of its own at -55 dB.
+    let tone: Vec<f32> = (0..rate).map(|n| (std::f64::consts::TAU * f64::from(freq) * f64::from(n) / f64::from(rate)).sin() as f32).collect();
+    let out = in_rate(&tone, rate, 16_000);
+    20.0 * (dsp::rms(&out[400..15_600]).max(1e-9) * std::f32::consts::SQRT_2).log10()
+}
+
+#[test]
+fn what_lies_above_8_khz_does_not_fold_into_the_words_and_speech_keeps_its_sound() {
+    for rate in [22_050, 24_000, 32_000, 44_100, 48_000, 88_200, 96_000, 192_000] {
+        for freq in [100.0, 1_000.0, 3_000.0, 5_000.0, 6_500.0, 7_000.0] {
+            let db = comes_out_at(rate, freq);
+            assert!(db.abs() < 0.1, "{freq} Hz at {rate}: {db:.2} dB");
+        }
+        for freq in [8_200.0, 9_500.0, 11_000.0, 13_000.0, 15_000.0, 20_000.0, 23_000.0] {
+            let db = comes_out_at(rate, freq);
+            assert!(freq > rate as f32 / 2.0 || db < -70.0, "{freq} Hz at {rate}: {db:.1} dB");
+        }
+    }
+}
+
+#[test]
+fn the_size_of_the_packets_changes_no_sample_and_the_piece_is_as_long_as_it_was() {
+    for rate in [8_000, 22_050, 44_100, 48_000, 96_000, 47_999] {
+        let input: Vec<f32> = sine(rate, 300.0, 0.3, rate as usize).iter().zip(sine(rate, 3_100.0, 0.3, rate as usize)).map(|(a, b)| a + b).collect();
+        let whole = in_rate(&input, rate, 16_000);
+        assert_eq!(whole.len(), 16_000, "{rate}");
+        for sizes in [vec![1usize], vec![7, 512, 3], vec![480], vec![4_096]] {
+            assert!(resample_in_blocks(rate, 16_000, &input, &sizes) == whole, "{rate} in packets of {sizes:?}");
+        }
+    }
+}
+
+#[test]
+fn every_new_sample_stands_at_its_own_moment_up_to_both_ends() {
+    for rate in [8_000, 44_100, 48_000, 96_000] {
+        // Loud for its first and its last 5 ms only.
+        let (frames, loud) = (rate as usize / 2, rate as usize / 200);
+        let mut input = sine(rate, 1_000.0, 0.8, frames);
+        input[loud..frames - loud].fill(0.0);
+        let out = in_rate(&input, rate, 16_000);
+        let want: Vec<f32> = (0..8_000).map(|n| if (80..7_920).contains(&n) { 0.0 } else { 0.8 * (std::f32::consts::TAU * n as f32 / 16.0).sin() }).collect();
+        for part in [0..64, 120..7_880, 7_936..8_000] {
+            let away = out[part.clone()].iter().zip(&want[part.clone()]).map(|(a, b)| (a - b).abs()).fold(0.0f32, f32::max);
+            assert!(away < 0.1, "{rate}, {part:?}: {away}");
+        }
+    }
+}
+
+#[test]
+fn a_step_in_the_middle_rings_for_a_moment_and_by_a_tenth_at_most() {
+    let input: Vec<f32> = (0..9_600).map(|n| if n < 4_800 { 0.0 } else { 0.5 }).collect();
+    let out = in_rate(&input, 48_000, 16_000);
+    assert!(out.iter().all(|s| (-0.05..=0.55).contains(s)));
+    assert!(out[..1_600 - 33].iter().all(|s| s.abs() < 1e-3) && out[1_600 + 33..].iter().all(|s| (s - 0.5).abs() < 1e-3), "2 ms on either side");
+}
+
+// ---- One side of a recording, packet by packet -----------------------------------------------------------------
+
+const T0: u64 = 5_000_000_000_000;
+
+/// The pieces of `sound` given in packets of `packet` frames from [`T0`] on, and what is left at the end.
+fn in_packets(side: &mut TimedResampler, sound: &[f32], rate: u32, packet: usize, moved_ns: impl Fn(usize) -> i64) -> Vec<(u64, Vec<f32>)> {
+    let at = |k: usize| (T0 + (k * packet) as u64 * 1_000_000_000 / u64::from(rate)).saturating_add_signed(moved_ns(k));
+    let mut pieces: Vec<_> = sound.chunks(packet).enumerate().flat_map(|(k, part)| side.packet(part, at(k))).collect();
+    pieces.extend(side.end());
+    pieces
+}
+
+fn joined(pieces: &[(u64, Vec<f32>)]) -> Vec<f32> {
+    pieces.iter().flat_map(|(_, samples)| samples.iter().copied()).collect()
+}
+
+#[test]
+fn each_piece_has_the_time_of_its_own_first_sample_and_nothing_is_lost_at_the_end() {
+    for (rate, packet) in [(48_000, 512), (44_100, 512), (24_000, 240), (16_000, 160), (96_000, 1_024), (48_000, 7), (8_000, 1)] {
+        let sound = sine(rate, 440.0, 0.5, rate as usize);
+        let mut side = TimedResampler::new(rate, 16_000);
+        let pieces = in_packets(&mut side, &sound, rate, packet, |_| 0);
+        assert_eq!(pieces[0].0, T0, "{rate}: the first sound has the first packet's time");
+        let mut end = T0;
+        for (begins, samples) in &pieces {
+            assert!(begins.abs_diff(end) < 62_500 + 1_000, "{rate} in packets of {packet}: {begins} after {end}");
+            end = begins + samples.len() as u64 * 62_500;
+        }
+        assert!(end.abs_diff(T0 + 1_000_000_000) < 62_500 + 1_000, "{rate}: it ends with the last packet");
+        assert!(joined(&pieces) == in_rate(&sound, rate, 16_000), "{rate} in packets of {packet}");
+        assert!(side.end().is_none(), "once");
+    }
+}
+
+#[test]
+fn packets_that_come_a_little_early_or_late_go_on_and_missing_sound_is_a_hole_between_two_pieces() {
+    let (a, b) = (sine(48_000, 440.0, 0.5, 4_800), sine(48_000, 1_000.0, 0.5, 4_800));
+    // A clock that trembles: 5.2 ms from packet to packet, and never more than 2.6 ms away from where the sound stands. One sound all the same.
+    let trembling = |k: usize| if k == 0 { 0 } else if k.is_multiple_of(2) { 2_600_000 } else { -2_600_000 };
+    let pieces = in_packets(&mut TimedResampler::new(48_000, 16_000), &a, 48_000, 480, trembling);
+    assert!(joined(&pieces) == in_rate(&a, 48_000, 16_000));
+    // One that runs 300 parts in a million fast stands 5 ms beside it after 17 s, as for the recorder: one new beginning, and no sample goes.
+    let long = sine(48_000, 440.0, 0.5, 48_000 * 20);
+    let pieces = in_packets(&mut TimedResampler::new(48_000, 16_000), &long, 48_000, 480, |k| k as i64 * 3_000);
+    assert!((320_000..=320_001).contains(&joined(&pieces).len()), "{}", joined(&pieces).len());
+    assert_eq!(pieces.len(), 2_000 + 2, "one new beginning, and the end");
+    // 200 ms are missing: what was held back stands before the hole, at its own time, and neither sound rings into the other.
+    let mut side = TimedResampler::new(48_000, 16_000);
+    let mut pieces = side.packet(&a, T0);
+    pieces.extend(side.packet(&b, T0 + 300_000_000));
+    pieces.extend(side.end());
+    assert_eq!(pieces.len(), 4);
+    assert_eq!(pieces[1].0 + pieces[1].1.len() as u64 * 62_500, T0 + 100_000_000);
+    assert_eq!(pieces[2].0, T0 + 300_000_000);
+    assert!(joined(&pieces[..2]) == in_rate(&a, 48_000, 16_000) && joined(&pieces[2..]) == in_rate(&b, 48_000, 16_000));
+}
+
+#[test]
+fn a_clock_that_trembles_within_the_recorder_s_own_limit_makes_it_cut_and_pad_nothing() {
+    let sound = sine(48_000, 440.0, 0.5, 48_000 * 20);
+    for away_ns in [1_000_000, 2_600_000, 4_000_000, 4_800_000] {
+        let trembling = |k: usize| if k == 0 { 0 } else if k.is_multiple_of(2) { away_ns } else { -away_ns };
+        let pieces = in_packets(&mut TimedResampler::new(48_000, 16_000), &sound, 48_000, 512, trembling);
+        let mut file = Timeline::new(16_000);
+        for (begins, samples) in &pieces {
+            let placed = file.place(T0, Some(*begins), samples.len());
+            assert_eq!((placed.pad, placed.skip), (0, 0), "{away_ns} ns beside its time");
+        }
+        assert_eq!(file.cursor(), 320_000);
+    }
 }

@@ -26,6 +26,7 @@ use App\Services\NumberChecks;
 use App\Services\SettingsRepository;
 use App\Services\ShortNoteCheck;
 use App\Services\Titles\AutoTitles;
+use App\Services\TranscriptEditor;
 use App\Services\Usage\AiOff;
 use App\Services\Usage\AiPause;
 use App\Services\Usage\AiRest;
@@ -1208,10 +1209,10 @@ final class TranscriptViews
         $seen = [];
         foreach ($misheard as $line => $words) {
             foreach ($words as $word) {
-                $from = mb_substr(trim($word['from']), 0, 100);
-                $to = mb_substr(trim($word['to']), 0, 100);
+                $from = trim($word['from']);
+                $to = trim($word['to']);
                 $key = $line."\0".$from;
-                if ($added >= self::MAX_VIEW_SUGGESTIONS || $from === '' || $to === '' || $from === $to || isset($seen[$key])
+                if ($added >= self::MAX_VIEW_SUGGESTIONS || $from === '' || $to === '' || $from === $to || isset($seen[$key]) || ! TranscriptEditor::isWholeFix($from, $to)
                     || ! str_contains((string) ($segments[$line]['text'] ?? ''), $from)) {
                     continue;
                 }

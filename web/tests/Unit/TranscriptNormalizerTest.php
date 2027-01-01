@@ -63,3 +63,11 @@ it('renders plain text as speaker-prefixed lines', function () {
     ]);
     expect($text)->toBe("Me: hi\nClient: hello");
 });
+
+it('ends a long line where a sentence ends, in Urdu and Arabic letters too', function (string $stop) {
+    // Two minutes without a pause, a sentence every four seconds: a new line at the first end of a sentence after 12 seconds.
+    $words = array_map(fn (int $i): Word => new Word('word'.($i % 10 === 9 ? $stop : ''), $i * 400, $i * 400 + 300, null), range(0, 299));
+    $lines = TranscriptNormalizer::segmentWords($words, 1, 'Me');
+
+    expect($lines)->toHaveCount(8)->and(max(array_map(fn (Segment $line): int => $line->endMs - $line->startMs, $lines)))->toBeLessThan(16_000);
+})->with(['full stop' => '.', 'question mark' => '?', 'Urdu full stop' => '۔', 'Urdu and Arabic question mark' => '؟']);

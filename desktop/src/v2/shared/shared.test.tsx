@@ -190,12 +190,18 @@ describe("the v2 Shared page", () => {
     const { notify } = await show();
     await pick("Acme", "Save to my library");
     expect(notify).toHaveBeenCalledWith("Saved Acme to your projects", false, { kind: "project", id: "c9" });
+    // Some of it was left out: said in the same line.
+    cleanup();
+    respond("shared_save", { client_id: "c9", left_out: 2 });
+    const again = await show();
+    await pick("Acme", "Save to my library");
+    expect(again.notify).toHaveBeenCalledWith("Saved Acme to your projects · 2 without a transcript left out", false, { kind: "project", id: "c9" });
     respond("shared_save", { session_id: "copy-1" });
     fireEvent.click(rowButton("Call a"));
     await act(flushAsync);
     fireEvent.click(screen.getByRole("button", { name: "Save to my library" }));
     await act(flushAsync);
-    expect(callsOf("shared_save")).toEqual([{ id: "p" }, { id: "a" }]);
+    expect(callsOf("shared_save")).toEqual([{ id: "p" }, { id: "p" }, { id: "a" }]);
     expect(screen.getByText("Saved to my library")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Save to my library" })).toBeNull();
   });
@@ -577,6 +583,42 @@ describe("a shared recording, open read-only", () => {
     expect(screen.getByTestId("audio-error")).toBeInTheDocument();
   });
 
+  it("player: why there is none: only the words were sent, or the audio is in the Trash, not there yet or not any more", async () => {
+    const stored = [{ id: "r1", role: "primary", status: "ready" }];
+    for (const [detail, line] of [
+      [{ recordings: stored }, "Only the transcript of this recording was sent to you, not its audio."],
+      [{ recordings: stored, audio_deleted_at: "2026-11-01T10:00:00Z" }, "Audio is in the Trash. The transcript stays."],
+      [{ recordings: [{ id: "r1", role: "primary", status: "uploading" }] }, "Audio is not available (still uploading, deleted, or retention expired)."],
+      [{ recordings: [] }, "Audio is not available (still uploading, deleted, or retention expired)."],
+      // The Trash was emptied: its day stays, its file does not.
+      [{ recordings: [], audio_deleted_at: "2026-11-01T10:00:00Z" }, "This audio was deleted for good. The transcript stays."],
+    ] as const) {
+      respond("session_detail", { playback_url: null, speaker_names: {}, ...detail });
+      await openReader();
+      expect(screen.getByText(line)).toHaveAttribute("role", "status");
+      expect(screen.queryByRole("slider", { name: "Position" })).toBeNull();
+      // Nothing to play, so nothing says it can be played.
+      expect(screen.getByTestId("reader-sent")).toHaveTextContent(/You can read it\. Save to my library makes a copy you can change\.$/);
+      cleanup();
+    }
+  });
+
+  it("player: a recording sent without its sound has no player, and says so; its words and bookmarks are there", async () => {
+    const line = "Only the transcript of this recording was sent to you, not its audio.";
+    respond("session_detail", { playback_url: null, recordings: [{ id: "r1", role: "primary", status: "ready" }], speaker_names: {}, markers: [{ id: "m1", at_ms: 65_000, tag: "Invoice", note: null }] });
+    await openReader();
+    expect(screen.getByText(line)).toBeInTheDocument();
+    expect(screen.queryByRole("slider", { name: "Position" })).toBeNull();
+    expect(screen.queryByRole("button", { name: /^Play$/ })).toBeNull();
+    expect(screen.getByRole("list", { name: "Transcript" })).toBeInTheDocument();
+    expect(within(screen.getByRole("list", { name: "Bookmarks" })).getByRole("button", { name: "1:05 Invoice" })).toBeDisabled();
+    cleanup();
+    respond("session_detail", { playback_url: "https://audio.test/a.m4a", speaker_names: {} });
+    await openReader();
+    expect(screen.queryByText(line)).toBeNull();
+    expect(screen.getByRole("slider", { name: "Position" })).toBeInTheDocument();
+  });
+
   it("player: an audio link that ran out is asked for again once, then it says so", async () => {
     await openReader();
     respond("session_detail", { playback_url: "https://audio.test/fresh.m4a" });
@@ -639,6 +681,34 @@ describe("a shared recording, open read-only", () => {
     expect(screen.queryByRole("search")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Find" }));
     expect(screen.getByRole("search", { name: "Find in this transcript" })).toBeInTheDocument();
+  });
+
+  it("transcript: a word the engine was not sure of is marked and plays when pressed, also in a search and in a view, without brackets", async () => {
+    const unsure = () => [...document.querySelectorAll(".el-segment__text .el-word--unsure")].map((w) => w.textContent);
+    const find = (query: string) => {
+      fireEvent.keyDown(document.body, { key: "f", ctrlKey: true });
+      fireEvent.change(within(screen.getByRole("search", { name: "Find in this transcript" })).getByRole("searchbox"), { target: { value: query } });
+    };
+    const said = [["Send", 0.9], ["the", 0.9], ["proforma", 0.3], ["today", 0.9]] as const;
+    respond("transcript_detail", makeTranscript({ views: { available: ["roman"], status: "ready" }, segments: [
+      { ...CALL_SEGMENTS[0], text: "Send the proforma today", words: said.map(([text, confidence], i) => ({ text, start_ms: i * 300, end_ms: i * 300 + 250, confidence })) }, CALL_SEGMENTS[1],
+    ] }));
+    respond("transcript_views", { status: "ready", available: ["roman"], roman: ["[?proforma] aaj bhejo", "Theek hai"], english: null, model: null, made_at: null, error: null, kept: {} });
+    await openReader();
+    fireEvent.click(screen.getByRole("button", { name: "proforma, not sure of this word, play it" }));
+    expect(player().currentTime).toBeCloseTo(0.6);
+    expect(unsure()).toEqual(["proforma"]);
+    find("the pro");
+    expect([unsure(), [...document.querySelectorAll("mark.el-find")].map((m) => m.textContent)]).toEqual([["pro", "forma"], ["the pro"]]);
+    expect(document.querySelector(".el-segment__text")).toHaveTextContent("Send the proforma today");
+    fireEvent.click(within(screen.getByRole("radiogroup", { name: "Show as" })).getByRole("radio", { name: "Roman Urdu" }));
+    await act(flushAsync);
+    find("proforma aaj");
+    expect([unsure(), [...document.querySelectorAll("mark.el-find")].map((m) => m.textContent)]).toEqual([["proforma"], ["proforma aaj"]]);
+    find("");
+    expect(unsure()).toEqual(["proforma"]);
+    expect(document.querySelector(".el-segment__text")).toHaveTextContent("proforma aaj bhejo");
+    expect(document.body).not.toHaveTextContent("[?");
   });
 
   it("transcript: Show as shows the owner's ready views (never makes one), and only when they are ready", async () => {

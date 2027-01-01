@@ -371,7 +371,8 @@ internal fun SkippedCallsLine(skipped: List<LocalRecording>, onRestore: (String)
                         ).joinToString(" · "),
                         style = type.labelM.tabular(),
                         color = c.text,
-                        maxLines = 1,
+                        // On New Year's Day a call of yesterday has its year: nothing behind it is cut off.
+                        maxLines = if (AppClock.ofAnotherYear(rec.startedAt)) Int.MAX_VALUE else 1,
                         overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f)
                     )

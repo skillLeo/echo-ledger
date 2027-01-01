@@ -116,6 +116,14 @@ impl SkippedStore {
         Ok(())
     }
 
+    /// As `reader`, who is signed in here, may read it ([`PendingDecision::leave_words_out`]).
+    pub fn read_by(mut self, reader: Option<&crate::owner::Owner>) -> Self {
+        for c in &mut self.items {
+            c.decision.leave_words_out(reader);
+        }
+        self
+    }
+
     /// The calls that can still be restored at `now`, newest first.
     pub fn ui_items(&self, now: DateTime<Utc>) -> Vec<SkippedItem> {
         let mut calls: Vec<&SkippedCall> = self.items.iter().filter(|c| c.expires_at() > now).collect();

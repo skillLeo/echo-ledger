@@ -15,6 +15,7 @@ use App\Services\SettingsRepository;
 use App\Services\Usage\AdmittedStart;
 use App\Services\Usage\LiveTokenAnswers;
 use App\Services\Usage\StreamingStarts;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Str;
@@ -30,6 +31,8 @@ uses(InteractsWithDeviceApi::class);
  */
 
 beforeEach(function () {
+    // In the middle of a month, so a session that began minutes before (engineAssist()) counts in the same month.
+    $this->travelTo(Carbon::parse('2026-12-15 08:00:00', 'UTC'));
     [$this->device, $this->token] = $this->enroll(platform: 'macos');
     paidStreamingStarts();
     grantStreaming($this->device);

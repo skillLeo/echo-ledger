@@ -33,7 +33,7 @@ describe("lock screen (B16)", () => {
   it("unlocks with the PIN and keeps digits only", async () => {
     respond("lock_unlock_pin", lockStatus({ locked: false }));
     const onUnlocked = vi.fn();
-    render(<LockScreen status={lockStatus()} onUnlocked={onUnlocked} />);
+    render(<LockScreen status={lockStatus()} onUnlocked={onUnlocked} onForgotten={vi.fn()} />);
     expect(screen.getByRole("heading", { name: "EchoLedger is locked" })).toBeInTheDocument();
     expect(screen.getByText("Recording and uploads keep running while the app is locked.")).toBeInTheDocument();
     const box = screen.getByLabelText("PIN");
@@ -46,7 +46,7 @@ describe("lock screen (B16)", () => {
 
   it("says when the PIN is wrong or tries must wait, and clears the box", async () => {
     fail("lock_unlock_pin", "That PIN is not right.");
-    render(<LockScreen status={lockStatus()} onUnlocked={vi.fn()} />);
+    render(<LockScreen status={lockStatus()} onUnlocked={vi.fn()} onForgotten={vi.fn()} />);
     fireEvent.change(screen.getByLabelText("PIN"), { target: { value: "9999" } });
     fireEvent.click(screen.getByRole("button", { name: "Unlock" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("That PIN is not right.");
@@ -57,7 +57,7 @@ describe("lock screen (B16)", () => {
     let answers = [lockStatus(), lockStatus({ locked: false })];
     respondWith("lock_unlock_os", () => answers.shift());
     const onUnlocked = vi.fn();
-    render(<LockScreen status={lockStatus({ osMethod: "windows_hello" })} onUnlocked={onUnlocked} />);
+    render(<LockScreen status={lockStatus({ osMethod: "windows_hello" })} onUnlocked={onUnlocked} onForgotten={vi.fn()} />);
     expect(await screen.findByRole("alert")).toHaveTextContent("Not verified. Try again or use your PIN.");
     fireEvent.click(screen.getByRole("button", { name: "Use Windows Hello" }));
     await waitFor(() => expect(onUnlocked).toHaveBeenCalled());
@@ -67,10 +67,41 @@ describe("lock screen (B16)", () => {
 
   it("offers Touch ID by name on a Mac", async () => {
     respond("lock_unlock_os", lockStatus());
-    render(<LockScreen status={lockStatus({ osMethod: "touch_id", hasPin: false })} onUnlocked={vi.fn()} />);
+    render(<LockScreen status={lockStatus({ osMethod: "touch_id", hasPin: false })} onUnlocked={vi.fn()} onForgotten={vi.fn()} />);
     expect(screen.getByRole("button", { name: "Use Touch ID" })).toBeInTheDocument();
     expect(screen.queryByLabelText("PIN")).not.toBeInTheDocument();
     await flushAsync();
+  });
+});
+
+describe("a forgotten PIN", () => {
+  const FORGOT = "You will be signed out. Sign in again, then set a new PIN. Recordings that wait for their upload stay on this computer.";
+
+  it("says what it costs, and signs out only after that", async () => {
+    const out = makeStatus({ paired: false });
+    respond("lock_forgotten", out);
+    const onForgotten = vi.fn();
+    // Also where the PIN can't be read and the computer has no check of its own: there is always a way in.
+    render(<LockScreen status={lockStatus({ hasPin: false })} onUnlocked={vi.fn()} onForgotten={onForgotten} />);
+    expect(screen.queryByText(FORGOT)).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Forgot your PIN?" }));
+    expect(screen.getByText(FORGOT)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByText(FORGOT)).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Forgot your PIN?" }));
+    expect(callsOf("lock_forgotten")).toHaveLength(0);
+    fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
+    await waitFor(() => expect(onForgotten).toHaveBeenCalledWith(out));
+  });
+
+  it("a sign-out that fails says why, and the app stays locked", async () => {
+    fail("lock_forgotten", "The keychain is busy.");
+    const onForgotten = vi.fn();
+    render(<LockScreen status={lockStatus()} onUnlocked={vi.fn()} onForgotten={onForgotten} />);
+    fireEvent.click(screen.getByRole("button", { name: "Forgot your PIN?" }));
+    fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("The keychain is busy.");
+    expect(onForgotten).not.toHaveBeenCalled();
   });
 });
 
@@ -95,6 +126,21 @@ describe("the main window follows the lock", () => {
     expect(await screen.findByText("Zoom with Acme")).toBeInTheDocument();
     await emitEvent("lock:changed", lockStatus({ locked: true }));
     expect(await screen.findByRole("heading", { name: "EchoLedger is locked" })).toBeInTheDocument();
+  });
+
+  it("a forgotten PIN leads to the sign-in page", async () => {
+    respond("lock_status", lockStatus());
+    respond("lock_forgotten", makeStatus({ paired: false }));
+    render(<MainApp />);
+    fireEvent.click(await screen.findByRole("button", { name: "Forgot your PIN?" }));
+    respond("lock_status", lockStatus({ enabled: false, locked: false, hasPin: false }));
+    respond("app_status", makeStatus({ paired: false }));
+    fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
+    await flushAsync();
+    await emitEvent("lock:changed", lockStatus({ enabled: false, locked: false, hasPin: false }));
+    expect(screen.queryByRole("heading", { name: "EchoLedger is locked" })).not.toBeInTheDocument();
+    expect(screen.queryByText("Zoom with Acme")).not.toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "Continue" })).toBeInTheDocument();
   });
 
   it("reports use to reset the lock timer", async () => {
@@ -157,6 +203,29 @@ describe("privacy & security settings", () => {
     respond("lock_now", lockStatus());
     fireEvent.click(screen.getByRole("button", { name: "Lock now" }));
     await waitFor(() => expect(callsOf("lock_now")).toHaveLength(1));
+  });
+
+  it("while it is on, off and a new PIN ask for the PIN of now or the computer's own check first", async () => {
+    respond("lock_status", lockStatus({ locked: false, osMethod: "windows_hello" }));
+    const patch = vi.fn(async () => true);
+    render(<LockPage settings={makeSettings({ appLock: true })} patch={patch} run={run} platform="windows" />);
+    await screen.findByText(/Windows Hello or your PIN unlocks it/);
+    fireEvent.click(screen.getByRole("switch", { name: "App lock" }));
+    fail("lock_prove", "That PIN is not right.");
+    const box = () => screen.getByRole("dialog", { name: "App lock" });
+    fireEvent.change(within(box()).getByLabelText("Current PIN"), { target: { value: "9999" } });
+    fireEvent.click(within(box()).getByRole("button", { name: "Turn off" }));
+    expect(await within(box()).findByRole("alert")).toHaveTextContent("That PIN is not right.");
+    expect(patch).not.toHaveBeenCalled();
+    respond("lock_prove", true);
+    fireEvent.click(within(box()).getByRole("button", { name: "Use Windows Hello" }));
+    await waitFor(() => expect(patch).toHaveBeenCalledWith({ appLock: false }));
+    expect(callsOf("lock_prove")).toEqual([{ pin: "9999" }, { pin: null }]);
+    fireEvent.click(screen.getByRole("button", { name: /^PIN/ }));
+    expect(screen.queryByRole("dialog", { name: "Change PIN" })).toBeNull();
+    fireEvent.change(within(box()).getByLabelText("Current PIN"), { target: { value: "2468" } });
+    fireEvent.click(within(box()).getByRole("button", { name: "Change PIN" }));
+    expect(await screen.findByRole("dialog", { name: "Change PIN" })).toBeInTheDocument();
   });
 
   it("the lines name each system unlock by its own name, so new words on its button can't change a sentence", async () => {

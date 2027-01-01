@@ -13,10 +13,10 @@ use App\Services\ClientAi\ClaudeClientAi;
 use App\Services\CredentialVault;
 use App\Services\Madad\Agreed\Page;
 use App\Services\Madad\AiSteps;
-use App\Services\Madad\CompanyRoom;
 use App\Services\Madad\Reading\FactModel;
 use App\Services\Madad\Reading\NotRead;
 use App\Services\Madad\Reading\Paying;
+use App\Services\Usage\AiClient;
 use App\Services\Usage\PaidCall;
 use App\Services\Usage\UnusableAnswer;
 use Closure;
@@ -127,8 +127,6 @@ final class ClaudeVoiceModel implements VoiceModel
 
     private function client(string $key, Deadline $deadline): Client
     {
-        $transport = new TimedTransport($deadline, $this->http);
-
-        return new Client(apiKey: $key, requestOptions: ['transporter' => $transport, 'streamingTransporter' => $transport, 'maxRetries' => 0, 'middleware' => [CompanyRoom::listener()]]);
+        return AiClient::over(new TimedTransport($deadline, $this->http), $key);
     }
 }

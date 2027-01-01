@@ -93,10 +93,25 @@ class SettingsCatalogueTest {
         assertEquals(listOf("com.google.android.youtube"), watch.apps)
         assertEquals("ur", watch.target)
 
-        val general = SettingsReset.reset(SettingsGroup.General, custom)
+        val general = SettingsReset.reset(SettingsGroup.General, custom.copy(appLockEnabled = true))
         assertEquals("system", general.themeMode)
+        assertEquals("App lock goes off with an unlock only", true, general.appLockEnabled)
         assertEquals("pairing stays", "01DEVICE", general.deviceId)
         assertEquals("toggle", SettingsReset.reset(SettingsGroup.VoiceNotes, custom).dictationMode)
+    }
+
+    /**
+     * Who can change whether App lock is on: its switch in both designs and its own page's reset, each after an unlock
+     * (SettingsScreenTest, PrivacyPagesParityTest). A new place belongs to them, or it is a way around the lock.
+     */
+    @Test
+    fun appLockIsSwitchedInThreePlacesOnly() {
+        val written = Regex("""appLockEnabled\s*=[^=]""")
+        val places = listOf("main", "full", "play").flatMap { java.io.File("src/$it/java").walkTopDown() }
+            .filter { it.extension == "kt" }
+            .associate { it.name to written.findAll(it.readText()).count() }
+            .filterValues { it > 0 }
+        assertEquals(mapOf("Screens.kt" to 1, "V2PrivacyPages.kt" to 1, "SettingsCatalogue.kt" to 1), places)
     }
 
     @Test

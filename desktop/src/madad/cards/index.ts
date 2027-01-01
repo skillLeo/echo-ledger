@@ -4,4 +4,4 @@ export { SayCard, type SayCardProps } from "./SayCard";
 export { isHidden, pointFrom, sentenceOf, titleKeyOf, titleOf, trialOf, type AnyCard, type Missed } from "./cardText";
 export { answersOf } from "./readings";
 export { type Digits } from "./Said";
-export { dayText, timeText, valueText } from "./valueText";
+export { dayText, isOtherYear, timeText, valueText } from "./valueText";

@@ -16,8 +16,8 @@ use Illuminate\Support\Collection;
 /**
  * What a session heard of its own call. Computer apps up to 2.3.1 could send words of the NEXT call into it: its first
  * words while the files of the call before were still being written, and all of a call that took over from a voice note.
- * What is made from a session (the report with its follow-up message and the project's memory, an answer to a question)
- * reads it through here, so another person's words never reach it. The lines themselves stay stored as they came.
+ * What is made from a session (the report with its follow-up message, an answer to a question) reads it through here,
+ * so another person's words never reach it. The lines themselves stay stored as they came.
  *
  * Captions get no token before the server knows their recording. So all that came before it knew the next recording of the
  * same device is of the session's own call. After that a line is its own only when it surely is: a line has its time in

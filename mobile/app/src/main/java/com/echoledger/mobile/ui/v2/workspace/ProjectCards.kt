@@ -38,6 +38,7 @@ import com.echoledger.mobile.data.ClientDto
 import com.echoledger.mobile.data.LibraryItem
 import com.echoledger.mobile.ui.PlaceNames
 import com.echoledger.mobile.ui.SmartFolder
+import com.echoledger.mobile.ui.design.saysItsYear
 import com.echoledger.mobile.ui.placeText
 import com.echoledger.mobile.ui.v2.components.EchoBottomSheet
 import com.echoledger.mobile.ui.v2.components.EchoButton
@@ -332,7 +333,14 @@ fun ProjectCard(project: ClientDto, recordings: Int, lastWords: String?, onOpen:
                     overflow = TextOverflow.Ellipsis
                 )
             }
-            Text(stats, style = EchoV2.type.meta, color = c.textSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(
+                stats,
+                style = EchoV2.type.meta,
+                color = c.textSecondary,
+                // A day with its year is never cut off.
+                maxLines = if (saysItsYear(lastWords)) Int.MAX_VALUE else 1,
+                overflow = TextOverflow.Ellipsis
+            )
         }
     }
 }

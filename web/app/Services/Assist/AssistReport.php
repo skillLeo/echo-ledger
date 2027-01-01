@@ -4,26 +4,25 @@ declare(strict_types=1);
 
 namespace App\Services\Assist;
 
+use App\Exceptions\ApiError;
 use App\Models\AssistPrep;
 use App\Models\AssistSession;
 use App\Models\AssistSuggestion;
 use App\Models\AssistTurn;
 use App\Models\AssistUsage;
-use App\Models\Client;
-use App\Models\ClientMemoryItem;
-use App\Models\Scopes\WorkspaceScope;
 use App\Services\Assist\Http\Pricing;
 use App\Services\NumberChecks;
-use App\Services\SettingsRepository;
 use App\Services\Usage\AiPause;
 use App\Services\Usage\AiRest;
 use App\Services\Usage\AiResting;
 use App\Services\Views\SaidNumbers;
 use App\Stt\LanguageChoice;
+use App\Support\LikelyTokens;
+use App\Support\NotRead;
 use Closure;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Collection;
-use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Cache;
 
 /**
  * The post-call report of a Live Assist session (v1.9 L7, docs/PLAN_V1_9.md L7), made by MakeAssistReportJob:
@@ -36,20 +35,41 @@ use Illuminate\Support\Facades\DB;
  *   three grammar fixes;
  * - from the model (config `assist.report.model`, one call billed to the session's allowance, Practice's for
  *   Practice): the summary (and in the prep's language when it asked for language help), mistakes against the facts
- *   ledger, promises, action items (added to the prep's project memory after a live call) and a follow-up email;
+ *   ledger, promises, action items (proposals: they stay in the report, never in a project's memory) and a follow-up
+ *   email;
  * - after the call (V23-30, plan CA-B7): a client or boss call's follow-up message (FollowUpDraft: only what the call
  *   said), an interview's or Practice's three hardest questions to practice again, and how many of the prepared
  *   questions came up (PrepCoverage) with the prep's id for "Use again for the next round".
  *
+ * The model reads the whole call (input()). What it could not be given of a very long one stands in `not_read`, with its
+ * minutes; the page and the download say it.
+ *
  * Without the model (not set up, the allowance spent, or it failed) the report still has the table, the coaching
  * numbers, the relay's running summary and the facts ledger. A report made again (a late post from the relay) asks the
  * model at most `assist.report.max_runs` times in all, then keeps the last answer.
+ *
+ * Two reasons pass by themselves (WAITS): the AI answers nothing for now, and another call of the person is running, which
+ * holds the rest of the month's money. Then the AI's part comes later, asked for by MakeAssistReportJob.
  */
 final class AssistReport
 {
     public const VERSION = 1;
 
-    public function __construct(private readonly AssistReportAi $ai, private readonly AssistBudget $budget, private readonly SettingsRepository $settings) {}
+    /** About what the instructions, the form of the answer and the words about what is missing take (ClaudeAssistReportAi). */
+    private const INSTRUCTION_TOKENS = 2600;
+
+    /** About what an answer takes with its thinking, beside the questions, and for each question: a guess on the safe side. */
+    private const ANSWER_TOKENS = 3500;
+
+    private const QUESTION_TOKENS = 55;
+
+    /** `ai.reason` of a report whose AI part comes by itself, */
+    public const WAITS = [AiRest::REASON, AssistBudget::HELD];
+
+    /** as long as the call is not older than this. Then the reason is that the AI could not, and only a person asks again. */
+    public const WAIT_DAYS = 14;
+
+    public function __construct(private readonly AssistReportAi $ai, private readonly AssistBudget $budget) {}
 
     /**
      * @param  array<string, mixed>|null  $previous  the report made before, if any
@@ -67,7 +87,7 @@ final class AssistReport
         $qa = $this->pairs($session, $turns, $suggestions);
         $coaching = self::coaching($turns);
 
-        [$ai, $words, $isNew] = $this->words($session, $prep instanceof AssistPrep ? $prep : null, $own, $qa, $previous);
+        [$ai, $words] = $this->words($session, $prep instanceof AssistPrep ? $prep : null, $own, $qa, $previous);
         foreach ($qa as $i => $item) {
             $verdict = $words['qa'][$item['index']] ?? null;
             // An unanswered question is missed whatever the model says.
@@ -76,8 +96,6 @@ final class AssistReport
                 ? (($verdict['better_answer'] ?? '') !== '' ? $verdict['better_answer'] : null) : null;
         }
         $coaching['grammar'] = $words['grammar'];
-        // Only a new answer writes the project's lines: with the words of the report before, the person may have changed or deleted them since.
-        $memory = $isNew ? $this->remember($session, $prep instanceof AssistPrep ? $prep : null, $words['action_items']) : (int) ($previous['memory_added'] ?? 0);
         $ownPrep = $prep instanceof AssistPrep && ! $prep->trashed() ? $prep : null;
         $sign = NumberChecks::on() ? self::signer($turns) : static fn (string $text): string => $text;
 
@@ -95,12 +113,15 @@ final class AssistReport
             // The summary written during the call stands in for one that is missing: it is checked like it.
             'summary' => $words['summary'] !== '' ? $words['summary'] : ($summary === null ? null : $sign($summary)),
             'summary_translation' => $words['summary_translation'],
+            // Only when a part of the call was left out: which minutes the model wrote its part without (NotRead).
+            ...array_filter(['not_read' => $words['not_read'] ?? null]),
             'qa' => $qa,
             'mistakes' => $words['mistakes'],
             'promises' => $words['promises'],
             'coaching' => $coaching,
             'action_items' => $words['action_items'],
-            'memory_added' => $memory,
+            // The apps know this field. What the model proposes is no decision, so a report adds nothing to a project's memory.
+            'memory_added' => 0,
             'follow_up_email' => $words['follow_up_email'],
             // Only when nothing of the email was left: what it said.
             ...array_filter(['email_left_out' => $words['email_left_out'] ?? []]),
@@ -260,11 +281,12 @@ final class AssistReport
      *
      * @param  list<array<string, mixed>>  $qa
      * @param  array<string, mixed>|null  $previous
-     * @return array{0: array<string, mixed>, 1: array<string, mixed>, 2: bool} the last one: the model wrote it now
+     * @return array{0: array<string, mixed>, 1: array<string, mixed>}
      */
     private function words(AssistSession $session, ?AssistPrep $prep, OwnCall $own, array $qa, ?array $previous): array
     {
         $turns = $own->turns;
+        Cache::forget(self::needs($session->id));
         // Every run reserved, settled or left behind by a job that died: counted from the usage rows, never the report.
         $runs = self::runs($session);
         if (! $turns->contains('channel', 'me')) {
@@ -281,19 +303,42 @@ final class AssistReport
         }
         // The AI answers nothing for now: MakeAssistReportJob asks again later.
         if (AiRest::on()) {
-            return self::without('skipped', AiRest::REASON, $runs, $previous);
+            return self::notNow($session, AiRest::REASON, $runs, $previous);
         }
-        $input = $this->input($session, $prep, $own, $qa);
-        // Its worst case is reserved first from what is left of the allowance (Practice's for Practice), with the
-        // person's row locked (AssistBudget), so an Ask at the same moment cannot spend it too.
-        $prompt = $this->ai->promptText($input);
         $model = (string) config('assist.report.model', 'claude-sonnet-5-5');
-        $worst = ['input' => 0, 'cached' => 0, 'written' => self::worstCaseTokens($prompt), 'output' => (int) config('assist.report.max_output_tokens', 6000)];
-        try {
-            $reservation = $this->budget->reserve($session, 'report', $model, self::worstCaseCents($prompt), 'report-'.$session->id.'-'.($runs + 1));
-        } catch (UniqueConstraintViolationException) {
-            // This run is being made already (the same job twice): keep what there is.
-            return self::without('failed', 'unavailable', $runs, $previous);
+        $input = $left = $reservation = null;
+        // The whole call, with room for a longer answer; with little left of the month's allowance without that room; and with
+        // still less the start and the end, as much as a report always read: it says which minutes are missing, which is
+        // better than no report.
+        foreach ([['transcript_chars', true], ['transcript_chars', false], ['short_transcript_chars', false]] as [$chars, $isRoomy]) {
+            [$next, $nextLeft] = $this->input($session, $prep, $own, $qa, (int) config('assist.report.'.$chars, 60000));
+            $next = [...$next, ...self::room($next, $own, $model, $isRoomy)];
+            if ($next === $input) {
+                continue;
+            }
+            [$input, $left] = [$next, $nextLeft];
+            $output = (int) ($input['answer_room'] ?? config('assist.report.max_output_tokens', 6000));
+            // Its worst case is reserved first from what is left of the allowance (Practice's for Practice), with the
+            // person's row locked (AssistBudget), so an Ask at the same moment cannot spend it too.
+            $prompt = $this->ai->promptText($input);
+            $worst = ['input' => 0, 'cached' => 0, 'written' => self::heldTokens($prompt), 'output' => $output];
+            $cents = self::worstCaseCentsOf($model, $output, $prompt);
+            try {
+                $reservation = $this->budget->reserve($session, 'report', $model, $cents, 'report-'.$session->id.'-'.($runs + 1));
+            } catch (UniqueConstraintViolationException) {
+                // This run is being made already (the same job twice): keep what there is.
+                return self::without('failed', 'unavailable', $runs, $previous);
+            }
+            if ($reservation !== null) {
+                break;
+            }
+            // Held for the call that runs now is not used up, so no part of this one is left out for it: MakeAssistReportJob
+            // asks again when that one is over. The call after it leaves room for what this one needs.
+            if ($this->budget->heldBack($session, $cents, withPending: false)) {
+                Cache::put(self::needs($session->id), $cents, now()->addDays(self::WAIT_DAYS + 1));
+
+                return self::notNow($session, AssistBudget::HELD, $runs, $previous);
+            }
         }
         if ($reservation === null) {
             return self::without('skipped', 'budget', $runs, $previous);
@@ -303,7 +348,7 @@ final class AssistReport
         } catch (AiResting) {
             $this->budget->release($reservation);
 
-            return self::without('skipped', AiRest::REASON, $runs, $previous);
+            return self::notNow($session, AiRest::REASON, $runs, $previous);
         } catch (AssistReportFailed $e) {
             if ($e->usage !== null || $e->unknownCost) {
                 // Billed (a refusal, an answer that is not the report), or sent with no answer back (its worst case,
@@ -316,7 +361,7 @@ final class AssistReport
                 $this->budget->release($reservation);
             }
 
-            return self::without('failed', $e->getMessage() === ClaudeAssistReportAi::NOT_SET_UP ? 'not_set_up' : 'unavailable', $runs, $previous);
+            return self::without('failed', $e->getMessage() === ClaudeAssistReportAi::NOT_SET_UP ? 'not_set_up' : 'unavailable', $runs, $previous, $e->isCut);
         } catch (\Throwable $e) {
             // Anything else: whether it was sent is unknown, so it stays at its worst case.
             $this->budget->settle($reservation, $model, $model, $worst, lost: true);
@@ -326,9 +371,9 @@ final class AssistReport
         $runs++;
         $this->budget->settle($reservation, $model, $answer['model'], $answer['tokens']);
 
-        $words = self::clean($answer['data'], $qa, $prep, $session->practice, $input);
+        $words = [...self::clean($answer['data'], $qa, $prep, $session->practice, $input), 'not_read' => $left];
 
-        return [['status' => 'ready', 'reason' => null, 'model' => $answer['model'], 'runs' => $runs], NumberChecks::on() ? self::withDoubts($words, $turns, $input) : $words, true];
+        return [['status' => 'ready', 'reason' => null, 'model' => $answer['model'], 'runs' => $runs], NumberChecks::on() ? self::withDoubts($words, $turns, $input) : $words];
     }
 
     /**
@@ -414,18 +459,70 @@ final class AssistReport
     }
 
     /**
-     * No new answer of the model: what it wrote for the report before, or nothing and [$reason].
+     * What is in the way of the AI's part when a person asks for the report again: the same as for a question about the
+     * call (AssistAsk), so nobody waits for a report that cannot come.
+     *
+     * @throws ApiError
+     */
+    public function assertCanBeWritten(AssistSession $session): void
+    {
+        if (AiPause::on()) {
+            throw new ApiError(402, 'budget_exhausted', __($session->practice ? AiPause::PRACTICE : AiPause::LIVE_ASSIST), ['fallback' => 'none', 'reason' => AiPause::REASON]);
+        }
+        AiRest::refuse(AiRest::AI);
+        $own = OwnCall::of($session);
+        $prep = $session->prep;
+        $model = (string) config('assist.report.model', 'claude-sonnet-5-5');
+        // The least there is: the start and the end of a long call (words()).
+        [$input] = $this->input($session, $prep instanceof AssistPrep ? $prep : null, $own, $this->pairs($session, $own->turns, $own->suggestions()), (int) config('assist.report.short_transcript_chars', 60000));
+        $input = [...$input, ...self::room($input, $own, $model, false)];
+        $output = (int) ($input['answer_room'] ?? config('assist.report.max_output_tokens', 6000));
+        $this->budget->assertFits($session, self::worstCaseCentsOf($model, $output, $this->ai->promptText($input)));
+    }
+
+    /** Where it is noted what the AI's part of a report that is HELD may cost, in US cents. */
+    public static function needs(string $sessionId): string
+    {
+        return 'assist.report.needs.'.$sessionId;
+    }
+
+    /** Whether [$session]'s report is there without the AI's part. */
+    public static function lacksAi(AssistSession $session): bool
+    {
+        return in_array($session->report['ai']['status'] ?? null, ['skipped', 'failed'], true);
+    }
+
+    /** Whether the call is too old for its report to come by itself (WAIT_DAYS). */
+    public static function tooOld(AssistSession $session): bool
+    {
+        return (bool) $session->ended_at?->lt(now()->subDays(self::WAIT_DAYS));
+    }
+
+    /**
+     * No answer of the model for now, for a [$reason] that passes (WAITS), unless nobody waits for it any more.
      *
      * @param  array<string, mixed>|null  $previous
-     * @return array{0: array<string, mixed>, 1: array<string, mixed>, 2: bool} the last one: the model wrote it now
+     * @return array{0: array<string, mixed>, 1: array<string, mixed>}
      */
-    private static function without(string $status, string $reason, int $runs, ?array $previous): array
+    private static function notNow(AssistSession $session, string $reason, int $runs, ?array $previous): array
+    {
+        return self::tooOld($session) ? self::without('failed', 'unavailable', $runs, $previous) : self::without('skipped', $reason, $runs, $previous);
+    }
+
+    /**
+     * No new answer of the model: what it wrote for the report before, or nothing and [$reason]; [$isCut]: it began, and
+     * its answer did not come to its end (the additional field `ai.cut`, only then).
+     *
+     * @param  array<string, mixed>|null  $previous
+     * @return array{0: array<string, mixed>, 1: array<string, mixed>}
+     */
+    private static function without(string $status, string $reason, int $runs, ?array $previous, bool $isCut = false): array
     {
         if ($previous !== null && ($previous['ai']['status'] ?? null) === 'ready') {
-            return [['status' => 'ready', 'reason' => null, 'model' => $previous['ai']['model'] ?? null, 'runs' => $runs], self::fromReport($previous), false];
+            return [['status' => 'ready', 'reason' => null, 'model' => $previous['ai']['model'] ?? null, 'runs' => $runs], self::fromReport($previous)];
         }
 
-        return [['status' => $status, 'reason' => $reason, 'model' => null, 'runs' => $runs], self::empty(), false];
+        return [['status' => $status, 'reason' => $reason, 'model' => null, 'runs' => $runs, ...array_filter(['cut' => $isCut])], self::empty()];
     }
 
     /** The report runs of [$session] so far: its report-<id>-N usage rows (pending, settled or lost). */
@@ -448,7 +545,17 @@ final class AssistReport
     }
 
     /**
-     * The most a run can cost, in US cents: its input (worstCaseTokens, written to the cache at worst) and the longest
+     * The tokens set aside for [$prompt]: the most it can be by worstCaseTokens(), and never less than it is likely to have
+     * with 10% over (LikelyTokens: English has more than one token for four letters). Above a model's price step that is the
+     * difference between two cents and eight.
+     */
+    public static function heldTokens(string $prompt): int
+    {
+        return max(self::worstCaseTokens($prompt), (int) ceil(LikelyTokens::of($prompt) * 1.1));
+    }
+
+    /**
+     * The most a run can cost, in US cents: its input (heldTokens, written to the cache at worst) and the longest
      * answer allowed, at the report model's price.
      */
     public static function worstCaseCents(string $prompt): int
@@ -462,7 +569,7 @@ final class AssistReport
      */
     public static function worstCaseCentsOf(string $model, int $maxOutput, string $prompt): int
     {
-        $tokens = self::worstCaseTokens($prompt);
+        $tokens = self::heldTokens($prompt);
 
         return (int) ceil(Pricing::bound($model, $tokens, $tokens, $maxOutput) / 10_000);
     }
@@ -484,38 +591,76 @@ final class AssistReport
     }
 
     /**
-     * What the model reads.
+     * The room for the answer about a call of more than an hour (`answer_room`, in tokens): the model judges every question
+     * in it, and what it writes must come to its end. As much as `assist.report.most_cents` leaves beside the reading, up to
+     * `most_output_tokens`, never less than a report always had. `short_form`: that is little for so many questions, so a
+     * shorter answer is asked for. Nothing for a call of up to an hour.
+     *
+     * @param  array<string, mixed>  $input
+     * @param  bool  $isRoomy  false: no more than a report always had
+     * @return array{answer_room?: int, short_form?: true}
+     */
+    private static function room(array $input, OwnCall $own, string $model, bool $isRoomy): array
+    {
+        $turns = array_values($own->turns->all());
+        if ($turns === [] || max(array_map(static fn (AssistTurn $t): int => $t->end_ms, $turns)) <= 3_600_000) {
+            return [];
+        }
+        $read = (int) ceil(LikelyTokens::of((string) json_encode($input, JSON_UNESCAPED_UNICODE), self::spoken($turns))) + self::INSTRUCTION_TOKENS;
+        $price = Pricing::price($model, $read);
+        $leaves = $price['output'] > 0 ? ((int) config('assist.report.most_cents', 30) * 10_000 - $read * $price['input']) / $price['output'] : 0;
+        $room = max((int) config('assist.report.max_output_tokens', 6000), $isRoomy ? (int) min((int) config('assist.report.most_output_tokens', 12000), $leaves) : 0);
+
+        return ['answer_room' => $room, ...(self::ANSWER_TOKENS + count($input['questions']) * self::QUESTION_TOKENS > $room ? ['short_form' => true] : [])];
+    }
+
+    /**
+     * What the model reads, and what of the call is not in it (NotRead; null: nothing). The transcript is whole up to
+     * [$chars] letters and as long as all that is read costs what a report may (config `assist.report.most_input_tokens`),
+     * and never less than `short_transcript_chars` of it.
+     *
+     * @param  list<array<string, mixed>>  $qa
+     * @return array{0: array<string, mixed>, 1: array<string, mixed>|null}
+     */
+    private function input(AssistSession $session, ?AssistPrep $prep, OwnCall $own, array $qa, int $chars): array
+    {
+        $turns = array_values($own->turns->all());
+        $spoken = self::spoken($turns);
+        $lines = array_map(fn (AssistTurn $t): string => sprintf('[%s] %s: %s', self::clock($t->start_ms), $t->channel === 'me' ? 'Me' : 'Them', $t->text), $turns);
+        $input = $this->around($session, $prep, $own, $qa);
+        $room = (int) config('assist.report.most_input_tokens', 130000) - self::INSTRUCTION_TOKENS - LikelyTokens::of((string) json_encode($input, JSON_UNESCAPED_UNICODE), $spoken);
+        $letters = array_map(fn (string $line): int => mb_strlen($line) + 1, $lines);
+        $read = FittingLines::read(array_map(fn (string $line, int $n): array => [$n, LikelyTokens::of('"'.$line.'",', $spoken)], $lines, $letters), [$chars, max(0, $room)]);
+        // In a call of many hours the questions with their answers alone can fill that room: of the lines never fewer than a
+        // report always read.
+        $least = FittingLines::read(array_map(fn (int $n): array => [$n], $letters), [min($chars, (int) config('assist.report.short_transcript_chars', 60000))]);
+        if (count(array_filter($read)) < count(array_filter($least))) {
+            $read = $least;
+        }
+        $left = NotRead::ofLines(array_map(fn (AssistTurn $t): array => [$t->start_ms, $t->end_ms], $turns), $read);
+        if ($left === null) {
+            return [[...$input, 'transcript' => $lines], null];
+        }
+        $kept = [];
+        foreach ($lines as $i => $line) {
+            if ($read[$i]) {
+                $kept[] = $line;
+            } elseif ($i === 0 || $read[$i - 1]) {
+                $kept[] = '[… the middle of the call is left out …]';
+            }
+        }
+
+        return [[...$input, 'transcript' => $kept, 'not_read' => NotRead::sentence($left, 'en')], $left];
+    }
+
+    /**
+     * What the model reads beside the lines of the call.
      *
      * @param  list<array<string, mixed>>  $qa
      * @return array<string, mixed>
      */
-    private function input(AssistSession $session, ?AssistPrep $prep, OwnCall $own, array $qa): array
+    private function around(AssistSession $session, ?AssistPrep $prep, OwnCall $own, array $qa): array
     {
-        $lines = $own->turns->map(fn (AssistTurn $t): string => sprintf('[%s] %s: %s', self::clock($t->start_ms), $t->channel === 'me' ? 'Me' : 'Them', $t->text))->all();
-        $budget = (int) config('assist.report.transcript_chars', 60000);
-        if (mb_strlen(implode("\n", $lines)) > $budget) {
-            // The start and the end of a long call: what it was about, and how it ended.
-            $head = [];
-            $tail = [];
-            $used = 0;
-            foreach ($lines as $line) {
-                if ($used + mb_strlen($line) > $budget / 2) {
-                    break;
-                }
-                $head[] = $line;
-                $used += mb_strlen($line) + 1;
-            }
-            $used = 0;
-            foreach (array_reverse($lines) as $line) {
-                if ($used + mb_strlen($line) > $budget / 2) {
-                    break;
-                }
-                array_unshift($tail, $line);
-                $used += mb_strlen($line) + 1;
-            }
-            $lines = [...$head, '[… the middle of the call is left out …]', ...$tail];
-        }
-
         return [
             'meeting' => [
                 'type' => $prep instanceof AssistPrep ? $prep->meeting_type : 'general',
@@ -530,7 +675,7 @@ final class AssistReport
             ], $qa),
             'facts' => $own->facts(),
             'running_summary' => $own->summary(),
-            'transcript' => $lines,
+            'transcript' => [],
             'translate_to' => $prep instanceof AssistPrep && $prep->language_help !== 'off' ? $prep->language_help : null,
             'follow_up_wanted' => FollowUpDraft::wanted($prep, $session->practice),
         ];
@@ -639,52 +784,8 @@ final class AssistReport
             'mistakes' => (array) ($report['mistakes'] ?? []), 'promises' => (array) ($report['promises'] ?? []),
             'grammar' => (array) ($report['coaching']['grammar'] ?? []), 'action_items' => (array) ($report['action_items'] ?? []),
             'follow_up_email' => $report['follow_up_email'] ?? null, 'email_left_out' => (array) ($report['email_left_out'] ?? []),
-            'follow_up' => $report['follow_up'] ?? null,
+            'follow_up' => $report['follow_up'] ?? null, 'not_read' => is_array($report['not_read'] ?? null) ? $report['not_read'] : null,
         ];
-    }
-
-    /**
-     * The action items of a live call into its prep's project memory (L7), replacing the ones this session added
-     * before; pinned lines stay. Not for Practice, nor for a project whose AI notes are off. Returns how many.
-     *
-     * @param  list<string>  $items
-     */
-    private function remember(AssistSession $session, ?AssistPrep $prep, array $items): int
-    {
-        if ($session->practice || ! $prep instanceof AssistPrep || $prep->client_id === null) {
-            return 0;
-        }
-        // Only the person's own project in the session's workspace (projects are private, v1.5).
-        $project = Client::query()->withoutGlobalScopes()->where('workspace_id', $session->workspace_id)->where('user_id', $session->user_id)->find($prep->client_id);
-        if (! $project instanceof Client || ! $project->ai_notes) {
-            return 0;
-        }
-        $day = $session->started_at->copy()->setTimezone($this->settings->displayTimezone())->toDateString();
-
-        return DB::transaction(function () use ($session, $project, $items, $day): int {
-            // Deleted while the model wrote (minutes): nothing of the call is kept. A delete waits for this lock, and then
-            // takes these lines with it (AssistRecords::eraseSession).
-            if (AssistSession::query()->withoutGlobalScope(WorkspaceScope::class)->whereKey($session->id)->lockForUpdate()->value('id') === null) {
-                return 0;
-            }
-            ClientMemoryItem::query()->withoutGlobalScopes()->where('assist_session_id', $session->id)->where('pinned', false)->delete();
-            foreach ($items as $item) {
-                ClientMemoryItem::query()->withoutGlobalScopes()->create([
-                    'workspace_id' => $session->workspace_id,
-                    'client_id' => $project->id,
-                    'kind' => 'decision',
-                    // The sign to check stays with it, always in the same letters: the project's memory reads it.
-                    'text' => mb_substr('My action: '.str_replace(SaidNumbers::VERIFY_URDU, SaidNumbers::VERIFY, $item), 0, 500),
-                    'happened_on' => $day,
-                    // The recording made with it, when there is one, is the call the line cites.
-                    'source_type' => $session->capture_session_id !== null ? 'call' : 'user',
-                    'source_id' => $session->capture_session_id,
-                    'assist_session_id' => $session->id,
-                ]);
-            }
-
-            return count($items);
-        });
     }
 
     private static function clock(int $ms): string

@@ -610,7 +610,8 @@ describe("Try again after a failed transcription", () => {
     respond("transcript_detail", makeTranscript({ id: "tr-bilal", status: "processing", segments: [] }));
     await emitEvent("library:updated");
     await act(flushAsync);
-    expect(screen.getByRole("heading", { name: "Transcribing" })).toBeInTheDocument();
+    expect(screen.getByRole("list", { name: "Progress" })).toHaveTextContent("Transcribing…");
+    expect(screen.getByText("The transcript appears here when it is ready. You can keep working meanwhile.")).toBeInTheDocument();
     const reads = callsOf("transcript_detail").length;
     respond("library_list", [call()]);
     respond("library_refresh", [call()]);

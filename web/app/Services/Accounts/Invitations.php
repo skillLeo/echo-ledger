@@ -71,7 +71,7 @@ final class Invitations
             $url = $existing instanceof User ? $this->acceptUrl($invitation, $token) : $this->signUpUrl($token);
             // In the invited person's zone and language when they have an account, else the inviter's.
             $expires = MailDates::date($invitation->expires_at, $existing instanceof User ? $existing : $inviter);
-            Mail::to($email)->locale(($existing instanceof User ? $existing : $inviter)->preferredLocale())->queue(new InvitationMail($workspace->name, $inviter->name, $url, signUp: ! $existing instanceof User, expires: $expires, join: $existing instanceof User));
+            Mail::to($email)->locale(($existing instanceof User ? $existing : $inviter)->preferredLocale())->queue(new InvitationMail($workspace->name, $inviter->name, $url, signUp: ! $existing instanceof User, expires: $expires, join: $existing instanceof User, accountId: $inviter->id));
             $this->audit->record('member_invited', $inviter->id, $workspace, "Invited {$email} to {$workspace->name} as ".Str::lower($role->label()));
 
             return $url;
@@ -101,7 +101,7 @@ final class Invitations
     /** Tells an existing account it was added to a workspace (no link to accept: it is a member already). */
     public function tellAdded(Workspace $workspace, User $inviter, User $member): void
     {
-        Mail::to($member->email)->locale($member->preferredLocale())->queue(new InvitationMail($workspace->name, $inviter->name, Filament::getPanel('app')->getUrl() ?? url('/app'), signUp: false));
+        Mail::to($member->email)->locale($member->preferredLocale())->queue(new InvitationMail($workspace->name, $inviter->name, Filament::getPanel('app')->getUrl() ?? url('/app'), signUp: false, accountId: $inviter->id));
     }
 
     public function find(?string $token): ?WorkspaceInvitation

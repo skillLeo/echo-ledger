@@ -5,11 +5,13 @@ declare(strict_types=1);
 namespace App\Services\Assist;
 
 use App\Exceptions\ApiError;
+use App\Jobs\MakeAssistReportJob;
 use App\Models\AssistSession;
 use App\Models\User;
 use App\Services\InterfaceFlags;
 use App\Services\SettingsRepository;
 use App\Services\Usage\AiPause;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 
@@ -36,6 +38,15 @@ final class RelayToken
      */
     public const AUDIENCE_COMPANION = 'assist-relay-companion';
 
+    /** How long after the month changed a token from before it may last (lasts()). */
+    private const INTO_NEW_MONTH_SECONDS = 60;
+
+    /** The shortest a token lasts: the apps ask for the next one 2 minutes before its end, and their clock may be fast. */
+    private const SHORTEST_SECONDS = 180;
+
+    /** Asked for again this soon, a token lasts its whole time (block()). */
+    private const AT_ONCE_SECONDS = 5;
+
     public function __construct(private readonly RelaySecret $secret, private readonly AssistPlans $plans, private readonly SettingsRepository $settings) {}
 
     /** `503 provider_not_configured` while the relay's address or secret is missing: checked before a session starts. */
@@ -60,13 +71,21 @@ final class RelayToken
             throw new ApiError(503, 'provider_not_configured', 'Live Assist is not set up on the server yet.');
         }
         $now = now()->getTimestamp();
-        $expires = $now + min(900, (int) config('assist.token_ttl_seconds', 900));
+        // An app whose clock is a minute fast or more asks again as soon as it has a short token. This one lasts its whole
+        // time, as on any day: else that app would ask without a pause until the month is over.
+        $atOnce = $session->claimed_at !== null && $now - $session->claimed_at->getTimestamp() < self::AT_ONCE_SECONDS;
+        $expires = $now + min(900, $atOnce ? (int) config('assist.token_ttl_seconds', 900) : $this->lasts(now()));
+        // Only a session's first token makes room for the reports that wait (claims()): what a running one holds stays.
+        $reports = $session->claimed_at === null ? MakeAssistReportJob::waitingCents($session) : [];
         // The budget the token grants is kept on the session with the person's row locked, as Ask and the report
         // reserve theirs (AssistBudget): its unspent part is held back from what is left while the session is on.
-        $claims = DB::transaction(function () use ($session, $now, $expires): array {
+        $claims = DB::transaction(function () use ($session, $now, $expires, $reports): array {
             User::query()->whereKey($session->user_id)->lockForUpdate()->first();
-            $claims = $this->claims($session, $now, $expires);
-            $session->forceFill(['claimed_cents' => (int) $claims['budget']['cents_left'], 'claimed_at' => now()->setTimestamp($now)])->save();
+            // The last speech of the practice before, while its report is on its way: this token leaves it out, and holds
+            // it, so that nobody else takes it for free.
+            $speech = $session->practice ? app(PracticeSpeech::class)->onItsWay($session) : 0;
+            $claims = $this->claims($session, $now, $expires, $reports, $speech);
+            $session->forceFill(['claimed_cents' => (int) $claims['budget']['cents_left'] + $speech, 'claimed_at' => now()->setTimestamp($now)])->save();
 
             return $claims;
         });
@@ -76,11 +95,23 @@ final class RelayToken
     }
 
     /**
+     * How many seconds a session's token asked for at [$at] lasts: `assist.token_ttl_seconds`, but no longer than a minute
+     * into the next month (the console's). The relay counts down the minutes the month had left when the token was made,
+     * so its app asks again at about midnight, and the new month's minutes are there.
+     */
+    public function lasts(Carbon $at): int
+    {
+        $next = $at->copy()->setTimezone($this->settings->displayTimezone())->startOfMonth()->addMonthNoOverflow();
+
+        return min((int) config('assist.token_ttl_seconds', 900), max(self::SHORTEST_SECONDS, (int) $at->diffInSeconds($next) + self::INTO_NEW_MONTH_SECONDS));
+    }
+
+    /**
      * `{"url", "token", "expires_at"}` for the person's phone following [$session] read-only (V23-33, docs/API_ASSIST.md
      * 1.10.5): the session's person, workspace and id with `role: "companion"` and the phone's own audience
      * (AUDIENCE_COMPANION), at most 15 minutes. Nothing to spend
      * (no modes, no models, a budget of 0: the relay reads none of it for the phone), and nothing written: the session's
-     * claim, its token time and the month's usage stay as they are.
+     * claim, its token time and the month's usage stay as they are. So it lasts as long when the month changes.
      *
      * @return array{url: string, token: string, expires_at: string}
      */
@@ -114,11 +145,15 @@ final class RelayToken
     }
 
     /**
-     * The token's claims.
+     * The token's claims. [$reports] is what the reports that have waited for a call before this one may cost, in US cents,
+     * the oldest first: the budget leaves them as much as it keeps itself, at most. Without that somebody with one call
+     * after the other would get their reports only after the last one: between two calls the worker rarely looks in time.
+     * [$speech] US cents are spent, and not in the books yet (block()).
      *
+     * @param  list<int>  $reports
      * @return array<string, mixed>
      */
-    public function claims(AssistSession $session, int $issuedAt, int $expiresAt): array
+    public function claims(AssistSession $session, int $issuedAt, int $expiresAt, array $reports = [], int $speech = 0): array
     {
         $plan = $this->plans->for($session->workspace_id, $session->user_id);
         $modes = $this->plans->modes($session->workspace_id, $session->practice, $session->user_id);
@@ -141,6 +176,14 @@ final class RelayToken
             'exp' => $expiresAt,
             'jti' => (string) Str::ulid(),
         ];
+        $claims['budget']['cents_left'] = max(0, $claims['budget']['cents_left'] - $speech);
+        $room = intdiv($claims['budget']['cents_left'], 2);
+        foreach ($reports as $cents) {
+            if ($cents <= $room) {
+                $room -= $cents;
+                $claims['budget']['cents_left'] -= $cents;
+            }
+        }
         // Since CA-A10: screen help's looks left this month (the relay allows no more, and fewer when its per-session
         // count is lower). The relay takes no picture without it, so the super admin's carries a large number.
         $claims['screen_looks_left'] = $this->plans->screenLooksLeft($session->workspace_id, $session->user_id);

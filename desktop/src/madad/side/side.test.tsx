@@ -4,6 +4,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { onDay } from "../../test/day";
 import { FrameView, type FrameViewProps } from "../frame";
 import { PRIVACY, type PrivacyKind } from "../frame/privacy";
 import type { AgreedItem, CallEvent, Proof, Say } from "../store/events";
@@ -332,6 +333,8 @@ describe("the lines around a proof of this call", () => {
 });
 
 describe("File", () => {
+  onDay(new Date(2026, 11, 18, 12));
+
   const topic = (en: string) => ({ id: en, names: { en, ar: en, ur: en } });
   const deal = { value: { kind: "amount", value: 5000, unit: "SAR" }, proof: [call] } as AgreedItem["deal"];
   const items: AgreedItem[] = [
