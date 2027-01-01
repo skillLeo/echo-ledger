@@ -159,6 +159,8 @@ final class AssistRecords
                 return false;
             }
             AssistSessionController::close($session, $end);
+            // What its token held is free now: a report that waited for it comes.
+            DB::afterCommit(fn () => MakeAssistReportJob::wake($session));
 
             return true;
         });

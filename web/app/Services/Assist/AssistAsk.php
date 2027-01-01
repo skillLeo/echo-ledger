@@ -69,15 +69,14 @@ final class AssistAsk
             $worst = ['input' => 0, 'cached' => 0, 'written' => AssistReport::heldTokens($prompt), 'output' => $output];
             // The worst case is reserved first, with the person's row locked: asks from several devices at once cannot
             // together spend more than is left.
-            $reservation = $this->budget->reserve($session, 'ask', $model, AssistReport::worstCaseCentsOf($model, $output, $prompt), $id);
+            $cents = AssistReport::worstCaseCentsOf($model, $output, $prompt);
+            $reservation = $this->budget->reserve($session, 'ask', $model, $cents, $id);
             if ($reservation !== null) {
                 break;
             }
         }
         if ($reservation === null) {
-            throw new ApiError(402, 'budget_exhausted', $session->practice
-                ? 'This month\'s Practice allowance is used up. It starts again next month.'
-                : 'This month\'s Live Assist allowance is used up.', ['fallback' => 'none']);
+            throw $this->budget->refusal($session, $cents);
         }
         try {
             $answer = $this->ai->ask($input);
