@@ -7,6 +7,7 @@ use App\Filament\Pages\LiveAssist\AssistReportPage;
 use App\Models\AssistSession;
 use App\Models\AssistUsage;
 use App\Models\Device;
+use App\Services\Assist\AssistAsk;
 use App\Services\Assist\AssistAskAi;
 use App\Services\Assist\AssistPlans;
 use App\Services\Assist\AssistReport;
@@ -240,6 +241,32 @@ describe('a call that is longer than what can be read', function () {
             ->and(substr_count($page->html(), 'data-not-read'))->toBe(1);
     });
 });
+
+it('sets aside for a question what it really costs, also above the price for long requests', function (string $language, int $minutes, int $atLeast) {
+    $held = null;
+    app()->instance(AssistAskAi::class, new class($held) implements AssistAskAi
+    {
+        public function __construct(private mixed &$held) {}
+
+        public function promptText(array $input): string
+        {
+            return (string) json_encode($input, JSON_UNESCAPED_UNICODE);
+        }
+
+        public function ask(array $input): array
+        {
+            $this->held = [100 * (float) AssistUsage::query()->where('kind', 'ask')->sole()->cost_usd, LikelyTokens::of($this->promptText($input))];
+
+            return ['data' => ['answer' => 'Yes.', 'lines' => []], 'model' => 'claude-haiku-5-5', 'tokens' => ['input' => 1, 'cached' => 0, 'written' => 0, 'output' => 1]];
+        }
+    });
+    app(AssistAsk::class)->ask(longCallSession(assistPerson('personal'), $language, $minutes), 'What did we agree on?');
+
+    [$cents, $tokens] = $held;
+    // $0.10 a million tokens, and five times as much above 100,000; and an answer of 400.
+    $real = $tokens > 100_000 ? ($tokens * 0.5 + 400 * 2.5) / 10_000 : ($tokens * 0.1 + 400 * 0.5) / 10_000;
+    expect($cents)->toBeGreaterThanOrEqual($real)->toBeGreaterThanOrEqual($atLeast);
+})->with(['three hours in English' => ['en', 180, 1], '3 h 20 in English' => ['en', 200, 6], 'four hours in English' => ['en', 240, 7], 'two hours in Urdu' => ['ur', 120, 1]]);
 
 describe('the room for the answer of a report', function () {
     it('grows with a call of more than an hour, as far as the 30 cents go', function () {

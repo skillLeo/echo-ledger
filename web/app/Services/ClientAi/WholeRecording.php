@@ -47,7 +47,13 @@ final class WholeRecording
     /** Whether one reading has room for all of it. */
     public function isOneRead(): bool
     {
-        return array_sum($this->tokens) + count($this->segments) * self::SOURCE_TOKENS <= self::READ_TOKENS;
+        return $this->tokens() <= self::READ_TOKENS;
+    }
+
+    /** About how many tokens one reading of all of it has. */
+    public function tokens(): float
+    {
+        return array_sum($this->tokens) + count($this->segments) * self::SOURCE_TOKENS;
     }
 
     /** @return Passage all of it */

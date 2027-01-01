@@ -3749,15 +3749,23 @@ a request that failed is not kept, so asking again asks again.
 
 ### `not_read`: what an answer was made without (since 2.0.0-di)
 Every Ask (a project's, a recording's, across recordings and a call's) has this additional field next to `answer` and
-`citations` when the AI was not given everything; without it, it was given all there is. `answer` then ends with an empty
-line and the same in words, in the answer's language: "Minutes 30 to 91 were not read."
+`citations` when something was left out that the answer could have needed. Without it, every line was read for the
+answer. A long recording is read in parts first, and only the lines that matter go on to the answer: that counts as
+read, and `more` says when there were too many of them. `answer` then ends with an empty line and the same in words, in
+the `language` that was asked for (`en`, `roman_urdu`), and in English for a question about a call, which has none:
+"Minutes 30 to 91 were not read."
 - `ms`, `of_ms`: how much of the recordings was left out, of how much they have, each from its first line to its last.
+  The lines are counted, so a long line of one side does not hide the other's.
 - `parts`: for one recording or call, the stretches left out, `[{"from_ms", "to_ms"}]`; `[]` for several recordings.
 - `recordings`, `recordings_read`: for several recordings, how many were searched and how many the answer is made from.
 - `older_recordings`: recordings that were not searched, because Ask goes back 60 recordings of a project and 100 of a
   person; `memory_lines`: the oldest lines of a project's memory that were left out. Each only when there are some.
 - `more`: `true` when a long recording has more about the question than one answer can look at. The answer is then made from
   the lines that matter most.
+
+An Ask about a project, a recording or across recordings has 50 seconds for all of it, as the apps wait a minute. What
+was not read by then is named in `not_read`; when no answer came by then it is `502 provider_error`. When the month's AI
+budget ends while a long recording is read, the answer is made from the parts that were read.
 
 One recording: `{"answer": "They agreed on the blue one.\n\nMinutes 12 to 47 were not read.", "citations": […], "not_read":
 {"ms": 2100000, "of_ms": 3600000, "parts": [{"from_ms": 720000, "to_ms": 2820000}]}}`. A project: `"not_read": {"ms":

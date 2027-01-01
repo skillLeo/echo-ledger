@@ -66,7 +66,7 @@ final class AssistAsk
                 ...($left !== null ? ['not_read' => NotRead::sentence($left, 'en')] : []),
             ];
             $prompt = $this->ai->promptText($input);
-            $worst = ['input' => 0, 'cached' => 0, 'written' => AssistReport::worstCaseTokens($prompt), 'output' => $output];
+            $worst = ['input' => 0, 'cached' => 0, 'written' => AssistReport::heldTokens($prompt), 'output' => $output];
             // The worst case is reserved first, with the person's row locked: asks from several devices at once cannot
             // together spend more than is left.
             $reservation = $this->budget->reserve($session, 'ask', $model, AssistReport::worstCaseCentsOf($model, $output, $prompt), $id);

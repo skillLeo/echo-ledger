@@ -50,6 +50,7 @@ use App\Services\Views\TranscriptViews;
 use App\Services\Workspaces\PlanLimits;
 use App\Stt\LanguageChoice;
 use App\Stt\SttManager;
+use App\Support\LikelyTokens;
 use App\Support\NotRead;
 use App\Support\PictureMetadata;
 use Closure;
@@ -295,13 +296,14 @@ final class ClientWorkspace
     /**
      * The most a request may use: about a token for every two characters of what it sends ([$material]) plus its
      * instructions, [$pages] of PDF at most 3 000 tokens each (a page's text and its picture), never more than the
-     * model reads in one request (a longer one is refused unread), and [$output].
+     * model reads in one request (a longer one is refused unread), and [$output]. [$likely]: what a recording is likely to
+     * have, when that is known and more (LikelyTokens).
      *
      * @return array{input_tokens: int, output_tokens: int, model: string}
      */
-    private static function worst(string $material, int $output, int $pages = 0, string $model = ClaudeClientAi::MODEL): array
+    private static function worst(string $material, int $output, int $pages = 0, string $model = ClaudeClientAi::MODEL, float $likely = 0.0): array
     {
-        $input = (int) min(ClaudeClientAi::MAX_INPUT, ceil(mb_strlen($material) / 2) + 3000 * $pages + self::PROMPT_TOKENS);
+        $input = (int) min(ClaudeClientAi::MAX_INPUT, max(ceil(mb_strlen($material) / 2), ceil($likely * 1.1)) + 3000 * $pages + self::PROMPT_TOKENS);
 
         return ['input_tokens' => $input, 'output_tokens' => $output, 'model' => $model];
     }
@@ -1162,8 +1164,8 @@ final class ClientWorkspace
         $payer = ['user' => (int) $session->user_id, 'workspace' => (int) $session->workspace_id, 'client' => $session->client_id, 'session' => (string) $session->id];
         // Once a reading was let in, the answer comes: the month's money may end on the way.
         $isUnderWay = false;
-        $answer = function (array $passages, string $scope, ?array $left = null, ?string $asked = null) use ($payer, $session, $memory, $question, $language, &$isUnderWay): array {
-            return $this->answer($payer, $session->displayTitle(), ClientBrief::emptySections(), $memory, $passages, $question, $language, $scope, $left, $asked, $isUnderWay);
+        $answer = function (array $passages, string $scope, ?array $left = null, ?string $asked = null, float $likely = 0.0) use ($payer, $session, $memory, $question, $language, &$isUnderWay): array {
+            return $this->answer($payer, $session->displayTitle(), ClientBrief::emptySections(), $memory, $passages, $question, $language, $scope, $left, $asked, $isUnderWay, $likely);
         };
 
         $left = $search->notRead($passages);
@@ -1172,7 +1174,7 @@ final class ClientWorkspace
                 LanguageChoice::normalize($session->finalTranscript?->language));
             if ($recording->isOneRead()) {
                 try {
-                    return Deadline::within(self::READING_SECONDS, fn (): array => $answer([$recording->passage()], ClientAi::ASK_WHOLE));
+                    return Deadline::within(self::READING_SECONDS, fn (): array => $answer([$recording->passage()], ClientAi::ASK_WHOLE, likely: $recording->tokens()));
                 } catch (ApiError $e) {
                     // The quick model gave no answer. Every other refusal (the plan, the month's money, a pause) stands.
                     if ($e->apiCode() !== 'provider_error') {
@@ -1219,7 +1221,7 @@ final class ClientWorkspace
             }
             $part = $recording->numbered($from, $to);
             try {
-                $result = $this->spend($payer, 'ask_find', self::worst(self::material($part, $question), ClaudeClientAi::MAX_OUTPUT['ask_find'], model: ClaudeClientAi::CHEAP_MODEL),
+                $result = $this->spend($payer, 'ask_find', self::worst(self::material($part, $question), ClaudeClientAi::MAX_OUTPUT['ask_find'], model: ClaudeClientAi::CHEAP_MODEL, likely: LikelyTokens::of($part)),
                     fn (): array => app(LineFinder::class)->find($question, $part));
             } catch (ApiError $e) {
                 // The month's money ended after a part that is paid: the answer is made from what was read.
@@ -1309,15 +1311,16 @@ final class ClientWorkspace
      * @param  array<string, mixed>|null  $left  what the AI is not given (NotRead): the answer's `not_read`, only when there is something
      * @param  string|null  $asked  the question as the AI is asked it, when it is not [$question] with what is missing
      * @param  bool  $isUnderWay  a reading for this answer was let in before (assertCanSpend)
+     * @param  float  $likely  about how many tokens the passages have, when they are a whole recording
      * @return array{answer: string, citations: list<array<string, mixed>>, not_read?: array<string, mixed>}
      */
-    private function answer(array $payer, string $name, array $brief, array $memory, array $passages, string $question, string $language, string $scope = ClientAi::ASK_PROJECT, ?array $left = null, ?string $asked = null, bool $isUnderWay = false): array
+    private function answer(array $payer, string $name, array $brief, array $memory, array $passages, string $question, string $language, string $scope = ClientAi::ASK_PROJECT, ?array $left = null, ?string $asked = null, bool $isUnderWay = false, float $likely = 0.0): array
     {
         $sent = array_map(fn (array $p): array => ['title' => $p['title'], 'blocks' => $p['blocks']], $passages);
         $asked ??= $left === null ? $question : ClaudeClientAi::askedOfParts($question, NotRead::sentence($left, 'en'));
         $model = $scope === ClientAi::ASK_WHOLE ? ClaudeClientAi::CHEAP_MODEL : ClaudeClientAi::MODEL;
         try {
-            $result = $this->spend($payer, 'ask', self::worst(self::material($brief, $memory, $sent, $asked), ClaudeClientAi::MAX_OUTPUT['ask'], model: $model),
+            $result = $this->spend($payer, 'ask', self::worst(self::material($brief, $memory, $sent, $asked), ClaudeClientAi::MAX_OUTPUT['ask'], model: $model, likely: $likely),
                 fn () => $this->ai->ask($name, $brief, $memory, $sent, $asked, $language, $scope), isUnderWay: $isUnderWay);
         } catch (ApiError $e) {
             throw $e;

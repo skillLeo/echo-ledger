@@ -635,8 +635,8 @@ account). It is the same prep the computer and phone apps use.
   each use one of those five too.
 - Start the call from the computer or phone app; the assistant uses this preparation.
 
-The report is made from the whole call. Of a very long one (two hours and more) the middle can be left out: then the
-report says which minutes were not read.
+The report is made from the whole call. Of a very long one, or when little of your month's allowance is left, the middle
+can be left out: then the report says which minutes were not read.
 
 **After the call**, the report (Call Assistant → Sessions, then the call) adds:
 

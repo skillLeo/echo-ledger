@@ -309,7 +309,7 @@ final class AssistReport
             // Its worst case is reserved first from what is left of the allowance (Practice's for Practice), with the
             // person's row locked (AssistBudget), so an Ask at the same moment cannot spend it too.
             $prompt = $this->ai->promptText($input);
-            $worst = ['input' => 0, 'cached' => 0, 'written' => self::worstCaseTokens($prompt), 'output' => $output];
+            $worst = ['input' => 0, 'cached' => 0, 'written' => self::heldTokens($prompt), 'output' => $output];
             try {
                 $reservation = $this->budget->reserve($session, 'report', $model, self::worstCaseCentsOf($model, $output, $prompt), 'report-'.$session->id.'-'.($runs + 1));
             } catch (UniqueConstraintViolationException) {
@@ -474,7 +474,17 @@ final class AssistReport
     }
 
     /**
-     * The most a run can cost, in US cents: its input (worstCaseTokens, written to the cache at worst) and the longest
+     * The tokens set aside for [$prompt]: the most it can be by worstCaseTokens(), and never less than it is likely to have
+     * with 10% over (LikelyTokens: English has more than one token for four letters). Above a model's price step that is the
+     * difference between two cents and eight.
+     */
+    public static function heldTokens(string $prompt): int
+    {
+        return max(self::worstCaseTokens($prompt), (int) ceil(LikelyTokens::of($prompt) * 1.1));
+    }
+
+    /**
+     * The most a run can cost, in US cents: its input (heldTokens, written to the cache at worst) and the longest
      * answer allowed, at the report model's price.
      */
     public static function worstCaseCents(string $prompt): int
@@ -488,7 +498,7 @@ final class AssistReport
      */
     public static function worstCaseCentsOf(string $model, int $maxOutput, string $prompt): int
     {
-        $tokens = self::worstCaseTokens($prompt);
+        $tokens = self::heldTokens($prompt);
 
         return (int) ceil(Pricing::bound($model, $tokens, $tokens, $maxOutput) / 10_000);
     }

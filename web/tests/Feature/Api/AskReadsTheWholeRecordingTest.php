@@ -75,6 +75,8 @@ function wholeCallAi(string $language, array $fails = []): object
 
         public int $takes = 0;
 
+        public ?Closure $while = null;
+
         /** @param  array<string, Throwable>  $fails */
         public function __construct(private readonly ClientAi $other, private readonly string $language, private readonly array $fails) {}
 
@@ -107,6 +109,7 @@ function wholeCallAi(string $language, array $fails = []): object
         {
             $this->asked[] = ['passages' => $passages, 'question' => $question, 'scope' => $scope];
             $this->left[] = Deadline::left();
+            $this->while === null ?: ($this->while)();
             test()->travel($this->takes)->seconds();
             if (isset($this->fails[$scope])) {
                 throw $this->fails[$scope];
@@ -198,6 +201,28 @@ describe('a recording of one hour', function () {
         'declined' => fn (): Throwable => new UnusableAnswer('The AI declined this request.', ['input_tokens' => 1, 'output_tokens' => 1, 'model' => 'claude-haiku-5-5']),
         'cut at its limit' => fn (): Throwable => new AnswerCut(AnswerCut::MESSAGE, ['input_tokens' => 1, 'output_tokens' => 1, 'model' => 'claude-haiku-5-5']),
     ])->with(['in English' => ['en', 'Minutes 0 to 29, 30 to 59 were not read.'], 'in Roman Urdu' => ['roman_urdu', 'Ye minute nahi parhe gaye: 0 se 29, 30 se 59.']]);
+
+    it('has set aside what its reading costs', function (string $language, int $minutes) {
+        $ai = wholeCallAi($language);
+        $booked = [];
+        $ai->while = function () use (&$booked): void {
+            $booked[] = UsageLedgerEntry::query()->withoutGlobalScopes()->latest('id')->first()->input_tokens;
+        };
+        wholeCallFinder(function (string $part) use (&$booked): array {
+            $booked[] = [UsageLedgerEntry::query()->withoutGlobalScopes()->latest('id')->first()->input_tokens, LikelyTokens::of($part)];
+
+            return ['found' => false, 'lines' => []];
+        });
+        $call = wholeCall($this, $language, $minutes);
+        $this->api($this->token)->postJson("/api/sessions/{$call->id}/ask", ['question' => 'Which bank?'])->assertOk();
+
+        if ($minutes === 60) {
+            // Measured: 18 tokens more for each line that an answer can name as its source.
+            expect($booked[0])->toBeGreaterThan(LikelyTokens::of(implode("\n", $ai->asked[0]['passages'][0]['blocks'])) + 750 * 18);
+        } else {
+            expect($booked[0][0])->toBeGreaterThan($booked[0][1]);
+        }
+    })->with(['one hour in Urdu' => ['ur', 60], 'one hour in English' => ['en', 60], 'three hours in Urdu' => ['ur', 180]]);
 
     it('has the numbers of its answer checked against every line, in a moment', function () {
         checkNumbers();
