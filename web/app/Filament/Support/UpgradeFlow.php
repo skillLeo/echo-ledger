@@ -539,7 +539,8 @@ final class UpgradeFlow
         $value = __(':left of :limit min left', ['left' => number_format($liveLeft), 'limit' => number_format($liveTotal)]);
         $day = ConsoleDates::format(self::resetsAt(null), 'j M', 'j F');
         $line = $liveLeft <= 0 ? __('Used up until :date. Captions keep working.', ['date' => $day])
-            : ($on?->practice === false ? __('A call is running now.').' ' : '').__('Resets :date', ['date' => $day]);
+            // The day first: after the call it could be read as the day on which the call goes on.
+            : __('Resets :date', ['date' => $day]).($on?->practice === false ? ' · '.__('A call is running now') : '');
         $near = $meter['percent'] !== null && $meter['percent'] >= 80;
 
         return ['id' => 'plan.usage.live_assist', 'title' => AssistName::key('Call Assistant', $context->user), 'value' => $value, 'percent' => $meter['percent'], 'tone' => $meter['tone'],
