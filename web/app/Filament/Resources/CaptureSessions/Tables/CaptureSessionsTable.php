@@ -230,7 +230,7 @@ final class CaptureSessionsTable
     {
         return ConsoleV2::library()
             ? RetentionPolicy::withTranscribing(LibraryItemResource::withUploadFailed($query->with(['labels', 'finalTranscript' => fn ($final) => self::rowTranscriptColumns($final), 'client', 'device',
-                'opens' => fn ($opens) => $opens->where('user_id', (int) auth()->id())])))
+                'opens' => fn ($opens) => $opens->where('user_id', (int) auth()->id())])->withExists('recordings')))
             : $query->with('labels');
     }
 

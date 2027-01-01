@@ -258,6 +258,11 @@ final class V2RecordingRow
             return false;
         }
 
+        // The list asks it with its rows (CaptureSessionsTable::withRowData).
+        if (array_key_exists('recordings_exists', $session->getAttributes())) {
+            return ! $session->getAttribute('recordings_exists');
+        }
+
         return $session->relationLoaded('recordings') ? $session->recordings->isEmpty() : ! $session->recordings()->exists();
     }
 

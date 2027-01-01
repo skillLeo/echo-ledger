@@ -75,7 +75,7 @@ final class OnTheWay
             return [...$step, 'percent' => $percent > 0 ? $percent : null, 'line' => $percent > 0 ? __('Uploading… :percent%', ['percent' => $percent]) : __('Waiting to upload')];
         }
         if ($progress['active'] === RecordingProgress::TRANSCRIBE) {
-            $parts = TranscriptResource::progress($final);
+            $parts = TranscriptResource::progress($final, (int) $session->duration_ms);
             $many = $parts !== null && $parts['total'] > 1;
             $began = $final === null ? null : ($final->getAttribute('attempt_started_at') ?? $final->getAttribute('submitted_at') ?? $final->getAttribute('created_at'));
 

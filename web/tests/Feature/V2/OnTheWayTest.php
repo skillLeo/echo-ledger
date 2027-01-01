@@ -174,6 +174,37 @@ it('tells where a file went that is ready: its own title, and the old name until
     expect(wayFeed(Livewire::test(ListCaptureSessions::class)->html())['ended'])->toBe([]);
 });
 
+it('asks the database as much for thirty files as for two', function (Closure $make) {
+    $asked = function (): int {
+        Livewire::test(ListCaptureSessions::class);
+        DB::flushQueryLog();
+        DB::enableQueryLog();
+        Livewire::test(ListCaptureSessions::class);
+        DB::disableQueryLog();
+
+        return count(DB::getQueryLog());
+    };
+    foreach (range(1, 2) as $n) {
+        $make($this, $n);
+    }
+    $two = $asked();
+    foreach (range(3, 30) as $n) {
+        $make($this, $n);
+    }
+    expect($asked())->toBe($two);
+})->with([
+    'going up from a browser' => [fn (object $t, int $n) => wayUpload($t->owner, "u$n.ogg", 4)],
+    'transcribed' => [fn (object $t, int $n) => wayTranscript(wayUpload($t->owner, "t$n.ogg", 10, ['status' => SessionStatus::Processing]), TranscriptStatus::Processing, ['attempt_started_at' => now()])],
+    'just ready' => [fn (object $t, int $n) => wayTranscript(wayUpload($t->owner, "r$n.ogg", 10, ['status' => SessionStatus::Completed]), TranscriptStatus::Completed, ['text' => 'words', 'completed_at' => now()])],
+    'going up from a phone' => [fn (object $t, int $n) => Fx::session($t->owner, $t->device, ['title' => "p$n", 'status' => SessionStatus::Uploading])],
+    'not transcribed' => [function (object $t, int $n) {
+        $failed = Fx::session($t->owner, $t->device, ['title' => "f$n", 'status' => SessionStatus::Failed]);
+        Fx::readyRecording($failed, "x$n");
+        wayTranscript($failed, TranscriptStatus::Failed, ['error_code' => 'provider_timeout']);
+    }],
+    'given up after a week' => [fn (object $t, int $n) => Fx::session($t->owner, $t->device, ['title' => "g$n", 'status' => SessionStatus::Failed])],
+]);
+
 it('draws one that is ready beside others, and asks nothing more for each', function () {
     // Outside production a relation that was not loaded with the rest throws; in production it is a question for each.
     wayUpload($this->owner, 'Going.ogg', 4);
@@ -346,9 +377,10 @@ it('sends files by the uploader of every design, and replaces none of its steps 
     $steps = $members($uploader, (int) strpos($uploader, 'return (config) => ({'));
     $own = $members($group, (int) strpos($group, 'const own = {'));
     expect($steps)->toContain('open')->toContain('resume')->toContain('send')->toContain('finish')->toContain('retry')->toContain('cancel');
-    // Each of these four does the uploader's own step first, and then notes what it learned.
-    expect(array_values(array_intersect($own, $steps)))->toBe(['init', 'add', 'accept', 'failure']);
-    foreach (['init', 'add', 'accept', 'failure'] as $step) {
+    // Each of these does the uploader's own step and notes what it learned; before open it looks whether the file is the
+    // one it goes on with (on-the-way-core.cjs restOf), and sends nothing of any other.
+    expect(array_values(array_intersect($own, $steps)))->toBe(['init', 'add', 'open', 'run', 'accept', 'failure']);
+    foreach (['init', 'add', 'open', 'run', 'accept', 'failure'] as $step) {
         expect($group)->toContain("base.{$step}.call(this");
     }
 });

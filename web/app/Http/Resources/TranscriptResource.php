@@ -77,7 +77,7 @@ final class TranscriptResource extends JsonResource
      *
      * @return array{done: int, total: int, eta_seconds: int|null}|null
      */
-    public static function progress(?Transcript $transcript): ?array
+    public static function progress(?Transcript $transcript, ?int $audioMs = null): ?array
     {
         if ($transcript === null || ! in_array($transcript->status, [TranscriptStatus::Pending, TranscriptStatus::Submitted, TranscriptStatus::Processing], true)) {
             return null;
@@ -86,7 +86,7 @@ final class TranscriptResource extends JsonResource
         $total = is_array($p) ? max(1, (int) ($p['chunks_total'] ?? 1)) : 1;
         $done = is_array($p) ? max(0, min($total, (int) ($p['chunks_done'] ?? 0))) : 0;
 
-        return ['done' => $done, 'total' => $total, 'eta_seconds' => app(TranscriptionSpeed::class)->etaSeconds($transcript, $done, $total)];
+        return ['done' => $done, 'total' => $total, 'eta_seconds' => app(TranscriptionSpeed::class)->etaSeconds($transcript, $done, $total, $audioMs)];
     }
 
     /**
