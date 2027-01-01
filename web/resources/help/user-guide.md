@@ -786,17 +786,21 @@ WebM videos.
 - Imports show under **Uploading** at the top of the Library until they are uploaded. Hold one that has not started
   to cancel it; tap a failed one to try again.
 - **Computer:** imported files stand under **Importing** at the top of the Library until you can read them. A thin ring
-  around a file's sign shows how far it is, and the end of its line says how long it still takes, once that is known.
-  Point at a file and **Cancel** comes there. More than three files fold into one line; **Show all** opens it. When a file
-  is ready it goes to its day. If it has a title of its own by then, its old file name stands under it until you open it.
+  around a file's sign shows how far it is. On the right stands when you can read it, for example **Ready in about 6
+  min**: that is all that is left, the upload, the transcription and the improving. It comes once the app knows how fast
+  the file goes up, how long its sound is, and how long your last recordings took. Point at a file and **Cancel** comes
+  there. More than three files fold into one line; **Show all** opens it. When a file is ready it goes to its day. If it
+  has a title of its own by then, its old file name stands under it until you open it.
 - **Computer:** without internet, or when the server doesn't answer, a file waits and goes on by itself. If an upload
-  stops, its line is red and says what happened; the recording is still on this computer, and **Try again** sends it once
-  more.
+  stops, its line is red: **Upload interrupted. Your file is safe on this computer.** Every line that failed has **Try
+  again** at its end, also a recording that could not be transcribed.
 
 **Where a recording is (computer, since v1.5).** Each recording goes through three steps: **Upload** (the percent sent),
-**Transcribing** (which part, and the time left, for example "Transcribing… part 2 of 3 · about 20 s left") and
-**Improving** (the Roman Urdu and other views). The Library row, the recording page and **Activity → In progress** say it
-the same way. The transcript shows as soon as it is ready, with a thin ring and **Converting to Roman Urdu… 60%**
+**Transcribing** (which part, for example "Transcribing… part 2 of 3") and **Improving** (the Roman Urdu and other
+views). The Library row and the recording page also say when you can read it, for example **Ready in about 6 min**, or
+**Taking longer than usual** when it takes much longer than your recordings do. **Activity → In progress** lists it too,
+and the line at the bottom of the side panel says what goes up or is transcribed. The transcript shows as soon as it is
+ready, with a thin ring and **Converting to Roman Urdu… 60%**
 (about a minute); the view swaps in where you are reading when it is made (unless you chose Original). If it could not
 be made you see **Couldn't convert to Roman Urdu · Try again**, on the recording and on its Library row. **Notify me when ready** on the recording page
 sends a notification when the transcript is ready, even if Transcription notifications are off.
