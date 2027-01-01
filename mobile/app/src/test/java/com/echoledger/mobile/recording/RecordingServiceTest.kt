@@ -2521,40 +2521,27 @@ class RecordingServiceTest : AppTest() {
     fun `a server that asked nobody else first is heard from its token on, as always`() =
         heardFromTheAsk(streams = 1, sonioxFirst = { null }, wholeFromTheAsk = false)
 
-    /** Every sample the microphone gave, in its order, is what the encoder got: [body] is a recording with a full engine. */
-    private fun recordsEverySample(body: () -> Unit) {
-        val kept = java.io.File(app.filesDir, "debug-keep-plain").apply { writeText("") }
-        val copies = java.io.File(app.filesDir, "debug-recordings").apply { deleteRecursively() }
-        try {
-            body()
-            fun wav(): ByteArray = copies.listFiles()?.singleOrNull()?.readBytes() ?: ByteArray(0)
-            pumpUntil("the copy of the sound to be closed") {
-                val header = wav().take(44)
-                header.size == 44 && header.takeLast(4).any { it != 0.toByte() }
-            }
-            val samples = Pcm.fromLittleEndianBytes(wav().copyOfRange(44, wav().size), wav().size - 44)
-            assertTrue("at least a second: ${samples.size}", samples.size > rate)
-            fun tone(n: Int): Short = (kotlin.math.sin(2 * Math.PI * 440 * n.toLong() / rate) * 0.2 * 32767).toInt().toShort()
-            // The microphone's tone begins again after 1200 samples; the recording may begin anywhere in it.
-            val whole = (0 until 1200).any { from -> samples.indices.all { samples[it] == tone(from + it) } }
-            assertTrue("no sample is missing, twice or changed", whole)
-        } finally {
-            kept.delete()
-            copies.deleteRecursively()
-        }
+    /**
+     * Every sample the microphone heard from its first one until Stop, in its order, is in the saved file: [body] is a
+     * recording with a full engine.
+     */
+    private fun recordsEverySample(body: (NumberedMicrophone) -> Unit) {
+        val microphone = NumberedMicrophone()
+        body(microphone)
+        assertWhole(savedSound(), 0 until microphone.saidAtStop)
     }
 
     @Test
     fun `no engine with room for the whole recording changes no sample of it`() {
         val body = """{"message":"Every engine is full.","code":"engines_full","retry_after_ms":200}"""
         val full = { com.echoledger.mobile.testsupport.FakeServer.json(429, body) }
-        recordsEverySample {
-            captionsOn(emptyList(), ::shortWaits, instead = full) { service, _, look ->
+        recordsEverySample { microphone ->
+            captionsOn(emptyList(), ::shortWaits, instead = full, microphone = microphone::plugIn) { service, _, look ->
                 // One to four seconds between two asks, on the main looper's clock.
                 clockUntil("it asked again and again", stepMs = 1_000) { noRoom in look() && tokenAsks().size >= 3 }
                 // The microphone's sound comes in real time: three asks can be over before a second of it is there.
                 recordFor(1_100)
-                stopRecording(service)
+                stopNow(service, microphone)
             }
         }
     }
@@ -2562,15 +2549,278 @@ class RecordingServiceTest : AppTest() {
     @Test
     fun `an engine that refuses and another that takes over change no sample of the recording`() {
         val sound = java.util.concurrent.atomic.AtomicInteger()
-        recordsEverySample {
-            captionsOn(listOf(busyAssemblyAi(), hearsAll(sound)), ::shortWaits, otherEngine = true) { service, _, look ->
+        recordsEverySample { microphone ->
+            captionsOn(
+                listOf(busyAssemblyAi(), hearsAll(sound)),
+                ::shortWaits,
+                otherEngine = true,
+                microphone = microphone::plugIn
+            ) { service, _, look ->
                 pumpUntil("the other engine hears") {
                     look()
                     sound.get() > rate
                 }
-                stopRecording(service)
+                stopNow(service, microphone)
             }
         }
+    }
+
+    // ---- no moment of a recording is missing: every sample has its number ---------------------------------------------
+
+    /** The numbers begin again after so many samples, 1.4 s. */
+    private val numbers = 65_521L
+
+    /** Sample [n] of a sound whose samples are numbered: each is one step louder than the one before. */
+    private fun numbered(n: Long): Short = (n % numbers - numbers / 2).toInt().toShort()
+
+    /**
+     * A microphone that numbers its samples ([numbered]) and hears on whether the app reads or not, as a phone's does:
+     * what is not read yet waits in the recorder's buffer, as large as the app asked for, and what finds no room there is
+     * lost. Its time is its own, so a busy computer loses nothing: it passes while the app waits for sound, and by [passes].
+     */
+    private inner class NumberedMicrophone : org.robolectric.shadows.ShadowAudioRecord.AudioRecordSource {
+        /** The samples heard until now: their numbers are 0 until this. */
+        @Volatile var heard = 0L
+            private set
+
+        /** What it had heard when the person tapped Stop ([stopNow]). */
+        @Volatile var saidAtStop = 0L
+
+        /** The next sample the app gets, and how many the recorder's buffer holds. */
+        private var next = 0L
+        private var room = 0L
+
+        @Volatile private var stillAt = Long.MAX_VALUE
+
+        @Volatile private var still = false
+
+        @Volatile private var goesOn = java.util.concurrent.CountDownLatch(0)
+
+        fun plugIn() = org.robolectric.shadows.ShadowAudioRecord.setSourceProvider { record ->
+            room = org.robolectric.util.ReflectionHelpers.getField<Int>(record, "mNativeBufferSizeInBytes") / 2L
+            this
+        }
+
+        /** So much time passes for the microphone while the app does something else. */
+        fun passes(ms: Long) {
+            heard += ms * rate / 1000
+        }
+
+        /**
+         * Its time stands still [ms] from now, while the app waits for the rest of a piece of sound, and [then] happens at
+         * exactly that moment. The samples heard by then.
+         */
+        fun at(ms: Long, then: () -> Unit): Long {
+            goesOn = java.util.concurrent.CountDownLatch(1)
+            stillAt = heard + ms * rate / 1000
+            try {
+                pumpUntil("the microphone to have heard $ms ms more") { still }
+                return heard.also { then() }
+            } finally {
+                stillAt = Long.MAX_VALUE
+                still = false
+                goesOn.countDown()
+            }
+        }
+
+        override fun readInShortArray(audioData: ShortArray, offsetInShorts: Int, sizeInShorts: Int, isBlocking: Boolean): Int {
+            while (heard - next < sizeInShorts) {
+                Thread.sleep(2)
+                heard += rate / 100
+                if (heard >= stillAt && heard - next < sizeInShorts) {
+                    still = true
+                    goesOn.await(30, java.util.concurrent.TimeUnit.SECONDS)
+                }
+            }
+            if (heard - next > room) next = heard - room
+            for (i in 0 until sizeInShorts) audioData[offsetInShorts + i] = numbered(next + i)
+            next += sizeInShorts
+            return sizeInShorts
+        }
+    }
+
+    /** An encoder that calls [takesTime] with the samples it has had, before each piece of sound: a slow phone. */
+    private fun encoder(takesTime: (had: Long) -> Unit) {
+        var had = 0L
+        org.robolectric.shadows.ShadowMediaCodec.addEncoder(
+            android.media.MediaFormat.MIMETYPE_AUDIO_OPUS,
+            org.robolectric.shadows.ShadowMediaCodec.CodecConfig(4_096, 4_096) { sound, out ->
+                if (sound.hasRemaining()) takesTime(had)
+                had += sound.remaining() / 2
+                out.put(sound)
+            }
+        )
+    }
+
+    /** The sound of the one saved recording of [sourceApp], as it stands in its file (the encoder in tests changes nothing). */
+    private fun savedSound(sourceApp: String = "voice_note"): ShortArray {
+        pumpUntil("the recording to be saved") { saved() && app.graph.recordings.all().any { it.sourceApp == sourceApp } }
+        val recording = app.graph.recordings.all().single { it.sourceApp == sourceApp }
+        return Pcm.fromLittleEndianBytes(app.graph.recordings.readSlice(recording.id, 0, recording.plainSize.toInt()))
+    }
+
+    /** The numbers of the samples in [sound]: one stretch when it is whole, a new one behind every hole. */
+    private fun stretches(sound: ShortArray): List<LongRange> {
+        val found = mutableListOf<LongRange>()
+        var from = 0L
+        var next = 0L
+        for ((i, sample) in sound.withIndex()) {
+            val jump = Math.floorMod(sample + numbers / 2 - next, numbers)
+            if (jump != 0L) {
+                if (i > 0) found += from until next
+                next += jump
+                from = next
+            }
+            next++
+        }
+        if (sound.isNotEmpty()) found += from until next
+        return found
+    }
+
+    /** Everything that was [said] is in [sound], each sample once and in its place; else it says which milliseconds are not. */
+    private fun assertWhole(sound: ShortArray, vararg said: LongRange) {
+        fun ms(samples: Long) = samples * 1000.0 / rate
+        val kept = stretches(sound)
+        val missing = said.flatMap { part ->
+            kept.fold(listOf(part)) { left, piece ->
+                left.flatMap { listOf(it.first..minOf(it.last, piece.first - 1), maxOf(it.first, piece.last + 1)..it.last) }
+                    .filterNot { it.isEmpty() }
+            }
+        }
+        assertEquals(
+            "missing of what was said, ${said.map { "${ms(it.first)} to ${ms(it.last + 1)} ms" }}",
+            emptyList<String>(),
+            missing.map { "${ms(it.last - it.first + 1)} ms from ${ms(it.first)} ms on" }
+        )
+    }
+
+    private fun tap(service: RecordingService, action: String) {
+        service.onStartCommand(RecordingService.intent(app, action, from = "test"), 0, 2)
+    }
+
+    /** The person taps Stop a moment from now: what [microphone] has heard by then has to be in the recording. */
+    private fun stopNow(service: RecordingService, microphone: NumberedMicrophone) {
+        microphone.saidAtStop = microphone.at(ms = 230) { tap(service, RecordingService.ACTION_STOP) }
+        pumpUntil("the recording to end") { !RecordingService.isRecording }
+    }
+
+    /** A recording with [microphone] begun by [starts] lasts a good second, until [ends]; its file has all that was said. */
+    private fun wholeRecording(
+        microphone: NumberedMicrophone = NumberedMicrophone(),
+        starts: (RecordingService) -> Unit = { startVoiceNote(it, startId = 1) },
+        ends: (RecordingService) -> Unit = { stopNow(it, microphone) }
+    ) {
+        readyToRecord()
+        microphone.plugIn()
+        val service = created()
+        starts(service)
+        pumpUntil("a second of sound") { microphone.heard > rate }
+        ends(service)
+        assertWhole(savedSound(), 0 until microphone.saidAtStop)
+    }
+
+    /** A tap on the tile, the widget or the shortcut ([extras]) goes through the trampoline to the service. */
+    private fun throughTheTrampoline(service: RecordingService, extras: Intent.() -> Unit = {}) {
+        buildActivity(TileTrampolineActivity::class.java, Intent(app, TileTrampolineActivity::class.java).apply(extras)).create()
+        var asked: Intent? = null
+        pumpUntil("the service to be asked") {
+            asked = shadowOf(app).nextStartedService
+            asked != null
+        }
+        service.onStartCommand(asked, 0, 1)
+    }
+
+    @Test
+    fun `a recording started by hand has every sample from the first to the last`() = wholeRecording()
+
+    @Test
+    fun `a recording started by the quick tile has every sample from the first to the last`() =
+        wholeRecording(starts = { throughTheTrampoline(it) })
+
+    @Test
+    fun `a recording started by the widget has every sample from the first to the last`() = wholeRecording(starts = { service ->
+        throughTheTrampoline(service) { putExtra(TileTrampolineActivity.EXTRA_FROM, "home-screen widget") }
+    })
+
+    @Test
+    fun `a recording started by the shortcut has every sample from the first to the last`() = wholeRecording(starts = { service ->
+        throughTheTrampoline(service) {
+            putExtra(TileTrampolineActivity.EXTRA_FROM, com.echoledger.mobile.shortcuts.AppShortcuts.FROM)
+            putExtra(TileTrampolineActivity.EXTRA_START_ONLY, true)
+        }
+    })
+
+    /** The encoder is made with the first sound, and a phone may take its time over it. */
+    @Test
+    fun `an encoder that is late costs no sample`() {
+        val microphone = NumberedMicrophone()
+        encoder { had -> if (had == 0L) microphone.passes(ms = 800) }
+        wholeRecording(microphone)
+    }
+
+    /** The sound is written through to the storage every two seconds, and a slow phone holds the reader up meanwhile. */
+    @Test
+    fun `a slow phone costs no sample in the middle`() {
+        val microphone = NumberedMicrophone()
+        encoder { had -> if (had % (rate / 2) == 0L) microphone.passes(ms = 400) }
+        wholeRecording(microphone)
+    }
+
+    // The same for a call: the capture helper gives both sides, the other one's numbers with the sign turned round.
+
+    private fun numberedCall(samples: LongRange): ShortArray {
+        val near = ShortArray((samples.last - samples.first + 1).toInt()) { numbered(samples.first + it) }
+        return stereo(near, ShortArray(near.size) { (-near[it]).toShort() })
+    }
+
+    private fun assertWholeCall(said: LongRange) {
+        val (near, far) = Pcm.deinterleave(savedSound("whatsapp"))
+        assertWhole(near, said)
+        assertWhole(ShortArray(far.size) { (-far[it]).toShort() }, said)
+    }
+
+    /** An incoming call that was taken is recorded from its first moment on: it does not ring any more. */
+    private fun taken() {
+        com.echoledger.mobile.core.CallNotices.record(
+            com.echoledger.mobile.core.CallNotices.Notice(
+                "com.whatsapp",
+                com.echoledger.mobile.core.CallNotices.Kind.INCOMING,
+                System.currentTimeMillis()
+            )
+        )
+    }
+
+    @org.junit.After
+    fun forgetCallsTaken() = com.echoledger.mobile.core.CallNotices.clearForTest()
+
+    @Test
+    fun `a call that begins has every sample of both sides from the first to the last`() {
+        val said = 0L until 4L * rate
+        taken()
+        callThrough(ScriptedHelper(numberedCall(said)))
+        assertWholeCall(said)
+    }
+
+    @Test
+    fun `a voice note that gives way to a call is whole, and so is the call`() {
+        val said = 0L until 4L * rate
+        shadowOf(app).grantPermissions(android.Manifest.permission.RECORD_AUDIO)
+        val microphone = NumberedMicrophone()
+        microphone.plugIn()
+        val helper = ScriptedHelper(numberedCall(said))
+        val service = armedWith(helper)
+        startVoiceNote(service, startId = 2)
+        pumpUntil("a second of sound") { microphone.heard > rate }
+        taken()
+        val begins = microphone.at(ms = 230) {
+            helper.listener!!.onCallStarted("com.whatsapp")
+            pumpUntil("the call to be recorded") { helper.asked == 1 }
+        }
+        Thread.sleep(3_200) // a call shorter than 3 s is a missed or rejected one
+        hearTheHelper()
+        helper.listener!!.onCallEnded()
+        assertWhole(savedSound(), 0 until begins)
+        assertWholeCall(said)
     }
 
     /** The recording's captions usage reports (queued or sent) as their streamed milliseconds. */
