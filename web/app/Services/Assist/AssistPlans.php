@@ -506,7 +506,8 @@ final class AssistPlans
         foreach ($sessions as $session) {
             $before = $session->started_at->lt($month);
             // One still marked on after its app went away ends where its last token ran out, as it will be ended.
-            $ran = $before ? $since($session->ended_at ?? AssistRecords::goneAt($session) ?? now()) : $session->seconds();
+            $end = $session->ended_at ?? AssistRecords::goneAt($session) ?? now();
+            $ran = $before ? $since($end) : $session->seconds_used ?? (int) $session->started_at->diffInSeconds($end, true);
             $back = 0;
             foreach ($uncharged->get($session->id, []) as $lost) {
                 // Lost until `occurred_at`: when the relay didn't say it, the moment its report came.
@@ -516,6 +517,17 @@ final class AssistPlans
         }
 
         return $seconds;
+    }
+
+    /**
+     * The session [$userId] has on now, a call or Practice: one at a time, so the last one that began. None once its app
+     * went away (AssistRecords::goneAt()).
+     */
+    public function onNow(int $userId): ?AssistSession
+    {
+        $last = AssistSession::query()->withoutGlobalScopes()->where('user_id', $userId)->latest('started_at')->first();
+
+        return $last !== null && ! $last->ended() && AssistRecords::goneAt($last) === null ? $last : null;
     }
 
     /** When the allowances start again: the 1st of next month, in the console's time zone (as monthStart()). */
