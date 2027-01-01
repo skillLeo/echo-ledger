@@ -5,7 +5,7 @@
 import { useEffect, useSyncExternalStore } from "react";
 import { api, listenTo, type UploadItem } from "./ipc";
 
-export type UploadNow = Pick<UploadItem, "state" | "lastError" | "imported"> & {
+export type UploadNow = Pick<UploadItem, "id" | "state" | "lastError" | "imported"> & {
   /** Percent of the file the server has; null before its first part is there. */
   percent: number | null;
   /** Seconds left at the speed measured here; null without a measure. */
@@ -87,7 +87,7 @@ export function noteUploads(items: readonly UploadItem[], at: number = Date.now(
   for (const item of items) {
     const before = held.get(item.id);
     const pace = item.state === "uploading" ? nextPace(before?.pace ?? null, item.progress, at) : null;
-    const now: UploadNow = { state: item.state, lastError: item.lastError, imported: item.imported, percent: item.progress, left: pace ? secondsLeft(pace) : null };
+    const now: UploadNow = { id: item.id, state: item.state, lastError: item.lastError, imported: item.imported, percent: item.progress, left: pace ? secondsLeft(pace) : null };
     const same = before && before.now.state === now.state && before.now.lastError === now.lastError && before.now.percent === now.percent && before.now.left === now.left;
     if (!same || before.item.sessionId !== item.sessionId) changed = true;
     next.set(item.id, { item, now: same ? before.now : now, pace });

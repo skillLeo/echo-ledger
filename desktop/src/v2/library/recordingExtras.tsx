@@ -5,7 +5,8 @@
 import { useEffect, useState } from "react";
 import { api, errorMessage, type FilingRule, type LearnOffer, type LibraryItem } from "../../lib/ipc";
 import { stepOf, stepStates, type Step } from "../../lib/progress";
-import { useSessionUpload } from "../../lib/uploadsNow";
+import { openFreeUp } from "../../lib/storage";
+import { useSessionUpload, type UploadNow } from "../../lib/uploadsNow";
 import { itemState } from "../../lib/library";
 import { peopleNames } from "../../lib/placeNames";
 import { filedByRuleText } from "../../lib/sharing";
@@ -54,7 +55,8 @@ export function RecordingStepsV2({ item, improving, making, percent = null, say 
   const now = useSessionUpload(item.id);
   const { step, line } = stepOf(item, item.status === "uploading" && now ? { ...now, progress: now.percent } : null);
   const failed = itemState(item) === "failed";
-  if (!step && !improving) return null;
+  // An upload that stopped, or waits for space: no step runs, and the transcript's place says why (UploadPlace).
+  if ((!step && !improving) || (step === "upload" && now && standsStill(now))) return null;
   const states = stepStates(step, improving, failed);
   const parts = item.transcript?.final_progress;
   const far = improving ? percent : step === "upload" ? now?.percent ?? null : parts && parts.total >= 2 ? (parts.done / parts.total) * 100 : null;
@@ -91,14 +93,41 @@ export function RecordingStepsV2({ item, improving, making, percent = null, say 
   );
 }
 
+/** Nothing of it goes on by itself in a moment: it stopped, or the account has no space for it. */
+const standsStill = (now: UploadNow) => now.state === "failed" || now.state === "storage_full";
+
 /**
- * The transcript's place while the recording goes up: what goes on, and that nobody has to wait here. It had offered
- * Transcribe, which the server refuses until it has the sound. An imported file is transcribed by itself then; a call may
- * have been saved as audio only, so nothing is promised for it.
+ * The transcript's place until the server has the sound: what goes on, and that nobody has to wait here; or that the
+ * upload stopped, why, and Try again; or that it waits for space, and the way to some. It had offered Transcribe, which
+ * the server refuses until it has the sound. An imported file is transcribed by itself then; a call may have been saved
+ * as audio only, so nothing is promised for it.
  */
-export function UploadingPlace({ item }: { item: Pick<LibraryItem, "id"> }) {
+export function UploadPlace({ item, say }: { item: Pick<LibraryItem, "id">; say: Say }) {
   const { t } = useT();
   const now = useSessionUpload(item.id);
+  const [asking, setAsking] = useState(false);
+  const again = async (id: string) => {
+    setAsking(true);
+    try {
+      await api.uploadRetry(id);
+    } catch (e) {
+      sayProblem(say, errorMessage(e));
+    } finally {
+      setAsking(false);
+    }
+  };
+  if (now?.state === "failed") {
+    return (
+      <EmptyState icon={Icons.ErrorIcon} title={t("Couldn't upload")} body={now.lastError}
+        action={<Button variant="primary" loading={asking} loadingLabel={t("Starting…")} onClick={() => void again(now.id)}>{t("Try again")}</Button>} />
+    );
+  }
+  if (now?.state === "storage_full") {
+    return (
+      <EmptyState icon={Icons.StorageIcon} title={t("Waiting for space")} body={t("When storage is full, new recordings stay on this computer until there's space, then upload.")}
+        action={<Button variant="primary" onClick={openFreeUp}>{t("Free up space")}</Button>} />
+    );
+  }
   return (
     <EmptyState icon={Icons.TranscriptIcon} title={now && now.state !== "queued" ? t("Uploading") : t("Waiting to upload")}
       body={now?.imported ? t("The transcript appears here when it is ready. You can keep working meanwhile.")

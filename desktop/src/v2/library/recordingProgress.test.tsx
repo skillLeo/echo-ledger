@@ -88,6 +88,35 @@ describe("the recording page's progress", () => {
     expect(screen.getByText("Waiting for the recording to finish uploading from the device that made it.")).toBeInTheDocument();
   });
 
+  it("DS-11: an upload that stopped says on its page that it did and why, with one Try again; nothing there says that it goes up", async () => {
+    respond("upload_retry", undefined);
+    const stopped = makeUploadItem("u1", { imported: true, title: "Bilal Usmani", state: "failed", progress: 60, sessionId: "bilal", lastError: "This file is too large for the server." });
+    respond("upload_list", [stopped]);
+    await open(call({ status: "uploading" }, { final_status: null, final_transcript_id: null, preview: null }), null);
+    const place = screen.getByRole("heading", { name: "Couldn't upload" }).parentElement as HTMLElement;
+    expect(place).toHaveTextContent("This file is too large for the server.");
+    expect(document.querySelector("[data-v2=library]")).not.toHaveTextContent(/Uploading|Waiting to upload|appears here/);
+    expect(screen.queryByRole("list", { name: "Progress" }), "no step is running").toBeNull();
+    expect(screen.queryByRole("button", { name: "Notify me when ready" })).toBeNull();
+    expect(screen.getAllByRole("button", { name: "Try again" })).toHaveLength(1);
+    fireEvent.click(within(place).getByRole("button", { name: "Try again" }));
+    await act(flushAsync);
+    expect(callsOf("upload_retry")).toEqual([{ id: "u1" }]);
+    await act(() => emitEvent("uploads:changed", [{ ...stopped, state: "queued", lastError: null }]));
+    expect(screen.queryByRole("heading", { name: "Couldn't upload" })).toBeNull();
+    expect(screen.getByRole("list", { name: "Progress" })).toHaveTextContent("Waiting to upload");
+  });
+
+  it("DS-11: one kept here for a full storage says that it waits for space, and how to get some", async () => {
+    respond("upload_list", [makeUploadItem("u1", { imported: true, title: "Bilal Usmani", state: "storage_full", progress: 60, sessionId: "bilal", storageFullAt: NOW.toISOString(), storageFullDays: 7 })]);
+    await open(call({ status: "uploading" }, { final_status: null, final_transcript_id: null, preview: null }), null);
+    const place = screen.getByRole("heading", { name: "Waiting for space" }).parentElement as HTMLElement;
+    expect(place).toHaveTextContent("When storage is full, new recordings stay on this computer until there's space, then upload.");
+    expect(within(place).getByRole("button", { name: "Free up space" })).toBeInTheDocument();
+    expect(document.querySelector("[data-v2=library]")).not.toHaveTextContent(/Uploading|Waiting to upload|appears here/);
+    expect(screen.queryByRole("list", { name: "Progress" })).toBeNull();
+  });
+
   it("DT-REC-033: the steps have their own classes, never the Home checklist's", () => {
     const css = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "..", "styles", "v2.css"), "utf8");
     // .el-steps / .el-step belong to the get-started checklist and Setup: one rule each, none from the recording page.

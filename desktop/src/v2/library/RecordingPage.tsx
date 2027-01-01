@@ -34,7 +34,7 @@ import { bookmarksOf, namesOf, type Bookmark } from "../../lib/library";
 import { ShareDialog } from "../../views/main/ShareDialog";
 import { pdfHint, WAVE_BARS } from "../../views/main/TranscriptTools";
 import { LockedChip, needsKeyText } from "../../views/main/PlanBadge";
-import { FiledByLineV2, LearnOfferV2, RecordingStepsV2, UploadingPlace, VocabularyOfferV2 } from "./recordingExtras";
+import { FiledByLineV2, LearnOfferV2, RecordingStepsV2, UploadPlace, VocabularyOfferV2 } from "./recordingExtras";
 import { ImproveAnnouncer, ImproveBanner, ImproveDialog, VersionsDialog, type ImproveSpeakers } from "./improve";
 import { IMPROVE_POLL_MS, improveActive, improveLine, improveRefusal, improveStateOf, jobOf, sameOffer, takeJob, type ImproveOffer, type TrackedJob } from "../../lib/improve";
 import { screenMarker } from "../../lib/screens";
@@ -1461,7 +1461,7 @@ export function RecordingPage({ item, startAt = null, onBack, onMessage, menu, o
             <EmptyState icon={Icons.TranscriptIcon} title={t("Transcribing")}
               body={<>{transcribingLine(item.transcript?.final_progress ?? tDetail?.progress)}<br />{t("The transcript appears here when it is ready. You can keep working meanwhile.")}</>} />
           ) : rowState(item)?.key === "waiting_to_upload" ? (
-            <UploadingPlace item={item} />
+            <UploadPlace item={item} say={onMessage} />
           ) : state === "no_audio" ? (
             <EmptyState icon={Icons.MicIcon} title={t("Nothing was heard")} body={t("The recording has no sound to transcribe. Check the microphone and system audio before the next call.")} />
           ) : (
