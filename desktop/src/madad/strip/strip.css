@@ -145,6 +145,8 @@
 .mdf[data-strip="stack"] .mds-good .mds-tile > *,
 .mdf:is([data-moment="live"], [data-moment="paused"]):not([data-stacked], [data-side]) .mdf-page:has(> .mdf-panel--over) .mds-good .mds-tile > * { align-self: center; margin-block: 0; }
 .mds-tile:has(.mds-asks) > :is(.mds-tile-value, .mds-tile-state) { grid-column: 2 / -1; }
+/* Beside the open panel the card has one height: with a wish at each of the four points the last one has the line of the heading. */
+.mdf:is([data-moment="live"], [data-moment="paused"]):not([data-stacked], [data-side]) .mdf-page:has(> .mdf-panel--over) .mds-good > .mds-quiet:has(+ .mds-tiles[data-asks="4"]) { display: none; }
 /* A value such as "50%" has its own direction; its place in the row is the window's. */
 .mdf[data-strip="stack"] .mds-good .mds-tile-value,
 .mdf:is([data-moment="live"], [data-moment="paused"]):not([data-stacked], [data-side]) .mdf-page:has(> .mdf-panel--over) .mds-good .mds-tile-value { justify-self: start; }

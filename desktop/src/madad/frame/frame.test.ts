@@ -103,7 +103,8 @@ describe("the frame's styles", () => {
     expect(css).toMatch(/:is\(\.mds-tile-value, \.mds-asks > span:last-child\) \{ display: var\(--mds-pieces, inline\);[^}]*min-inline-size: var\(--mds-room, 0\); \}/);
     expect(css).toMatch(/\.mds-number \{ flex: none; \}/);
     expect(css).toMatch(/\.mds-tile > \.mds-tile-state:has\(> \.mds-asks\) \{ min-inline-size: var\(--mds-room, 0\); \}/);
-    // Two values in one line leave no room for who asks.
+    // Two values in one line leave no room for who asks. Four of them have eight lines where seven have room under the heading.
+    expect(css).toMatch(/\.mdf-panel--over\) \.mds-good > \.mds-quiet:has\(\+ \.mds-tiles\[data-asks="4"\]\) \{ display: none; \}/);
     expect(css).toMatch(/\.mds-tile:has\(\.mds-asks\) > :is\(\.mds-tile-value, \.mds-tile-state\) \{ grid-column: 2 \/ -1; \}/);
   });
 

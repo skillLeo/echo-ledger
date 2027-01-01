@@ -77,10 +77,10 @@ const inPieces = (text: string, value: CardValue | undefined) => (isWhole(value)
 export function DealTiles({ items, lang, digits, name }: { items: readonly AgreedItem[]; lang: WindowLang; digits: Digits; /** The other side's name. */ name: string }) {
   // Who said it goes the way of the window, also when the name is written in other letters.
   const { dir } = langProps(lang);
+  const tiles = items.slice(0, TILES).map((item) => [item, tileOf(item, lang, name)] as const);
   return (
-    <ul className="mds-tiles">
-      {items.slice(0, TILES).map((item) => {
-        const { value, state, asks, day, icon, tone } = tileOf(item, lang, name);
+    <ul className="mds-tiles" data-asks={tiles.filter(([, { asks }]) => asks).length}>
+      {tiles.map(([item, { value, state, asks, day, icon, tone }]) => {
         const [before, after] = day ? state.split(day) : [];
         return (
           <li key={item.id} className="mds-tile" data-tone={tone}>

@@ -199,6 +199,8 @@ describe("while no card is open", () => {
       ]);
       // The unit, and what else is said beside a number; nothing of a day or a time is there.
       expect(pieces(agreed, ".mds-rest").map((words) => words.length), lang).toEqual([1, 0, 0, 2]);
+      // With a wish at every point the heading gives its line to the last one (strip.css).
+      expect(document.querySelector(".mds-quiet + .mds-tiles")!.getAttribute("data-asks"), lang).toBe("4");
       cleanup();
     }
   });
