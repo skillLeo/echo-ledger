@@ -179,14 +179,15 @@ const ofSession = (session: string | null | undefined): UploadNow | null => {
   return null;
 };
 /** What the window's status line says of the queue: the file that goes up now, else one that is checked, else one that waits for an answer. */
-export type Sending = { percent: number | null; paused: boolean };
-const NOTHING: Sending = { percent: null, paused: false };
+export type Sending = { percent: number | null; paused: boolean; why: string | null };
+const NOTHING: Sending = { percent: null, paused: false, why: null };
 let sends = NOTHING;
 const sending = (): Sending => {
   const mine = [...held.values()].filter((h) => !h.item.heldFor).map((h) => h.now);
   const now = mine.find((u) => u.state === "uploading") ?? mine.find((u) => u.state === "verifying") ?? mine.find((u) => u.state === "queued" && u.lastError);
-  const next = !now ? NOTHING : { percent: now.state === "verifying" ? 100 : now.percent, paused: now.state === "queued" };
-  if (next.percent !== sends.percent || next.paused !== sends.paused) sends = next;
+  const paused = now?.state === "queued";
+  const next = !now ? NOTHING : { percent: now.state === "verifying" ? 100 : now.percent, paused, why: paused ? now.lastError : null };
+  if (next.percent !== sends.percent || next.paused !== sends.paused || next.why !== sends.why) sends = next;
   return sends;
 };
 

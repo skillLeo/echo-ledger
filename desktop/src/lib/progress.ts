@@ -6,6 +6,7 @@
 // (a window still in English: classic's).
 import type { ExportView, LibraryItem, TranscriptProgress, TranscriptView, UploadItem, ViewsSummary } from "./ipc";
 import { wordsIn, type Lang } from "../i18n/locale.ts";
+import { connectionFault } from "./connection";
 
 export type Step = "upload" | "transcribe" | "improve";
 export type StepState = "done" | "active" | "waiting" | "failed";
@@ -123,6 +124,21 @@ export function rowViewsLine(views: ViewsSummary | null | undefined, lang?: Lang
   return null;
 }
 
+/**
+ * An upload that waits and is tried again by itself, with the real reason where the app knows it. The core's own sentence
+ * tells the person to check and to try again, and here nobody has to do anything; only a network that can't be trusted
+ * needs another one, so that sentence stays as it is.
+ */
+export function pausedLine(why: string | null | undefined, lang?: Lang): string {
+  const { t } = wordsIn(lang);
+  switch (connectionFault(why)) {
+    case "offline": return t("No internet. It tries again by itself.");
+    case "server": return t("The server doesn't answer. It tries again by itself.");
+    case "network": return t("The server's security certificate wasn't accepted, so EchoLedger didn't connect. Try again on another network.");
+    default: return t("Paused. It tries again by itself.");
+  }
+}
+
 /** What the words for an upload need to know of it. */
 export type UploadSaid = Pick<UploadItem, "state" | "progress"> & Partial<Pick<UploadItem, "lastError" | "imported">>;
 
@@ -136,7 +152,7 @@ export type UploadSaid = Pick<UploadItem, "state" | "progress"> & Partial<Pick<U
 export function uploadLine(upload: UploadSaid | null | undefined, lang?: Lang): string {
   const { t } = wordsIn(lang);
   if (!upload) return t("Uploading…");
-  if (upload.state === "queued") return upload.lastError ? t("Paused. It tries again by itself.") : t("Waiting to upload");
+  if (upload.state === "queued") return upload.lastError ? pausedLine(upload.lastError, lang) : t("Waiting to upload");
   if (upload.state === "failed") return t("Upload stopped");
   if (upload.state === "storage_full") return t("Waiting for space");
   const percent = upload.imported === false ? null : upload.progress;

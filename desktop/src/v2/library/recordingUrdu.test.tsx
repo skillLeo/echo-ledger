@@ -437,6 +437,9 @@ describe("the words the page shows, from lib", () => {
     expect(etaText(12)).toBe(`تقریباً ${iso(`${iso(10)} سیکنڈ`)} باقی`);
     expect(convertingText("roman", 60)).toBe(`${iso("رومن اردو")} میں تبدیل ہو رہا ہے… ${iso(60)}%`);
     expect(uploadLine({ state: "uploading", progress: 42 })).toBe(`اپ لوڈ ہو رہی ہے… ${iso(42)}%`);
+    // The core says why in the window's language too, and the reason is known by it.
+    expect(uploadLine({ state: "queued", progress: 42, lastError: "آپ آف لائن ہیں۔ انٹرنیٹ کنکشن چیک کریں اور دوبارہ کوشش کریں۔" })).toBe("انٹرنیٹ نہیں ہے۔ دوبارہ کوشش خود بخود ہو گی۔");
+    expect(uploadLine({ state: "queued", progress: 42, lastError: "سرور نے جواب دینے میں بہت دیر لگائی۔ ذرا دیر بعد دوبارہ کوشش کریں۔" })).toBe("سرور جواب نہیں دے رہا۔ دوبارہ کوشش خود بخود ہو گی۔");
     expect(failureLine("interrupted")).toBe("ٹرانسکرپشن رک گئی۔");
     const tomorrow = new Date(2026, 10, 18, 9, 5).toISOString();
     expect(retryLine({ retry_at: tomorrow }, NOW)).toBe(`ٹرانسکرپشن کا انتظار — آنے والے کل ${iso(whenParts(tomorrow, NOW)!.time)} پر دوبارہ کوشش ہو گی`);

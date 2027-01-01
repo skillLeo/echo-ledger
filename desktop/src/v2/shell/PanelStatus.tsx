@@ -13,6 +13,7 @@ import { useEffect, useRef, useState } from "react";
 import { ContextMenu, type MenuItem } from "../components/Menu";
 import { Icon, Icons, Ring } from "../components";
 import { useSyncClock, useSyncSpeaker } from "../library/syncClock";
+import { pausedLine } from "../../lib/progress";
 import { useSending } from "../../lib/uploadsNow";
 import { t, tc } from "../../i18n";
 import type { ServerNotices } from "../../lib/ipc";
@@ -40,8 +41,8 @@ export type PanelLineInput = {
   failed: number;
   /** Recordings kept on this computer because the account's storage is full. */
   held?: number;
-  /** The server gave no answer: the uploads wait and go on by themselves. */
-  paused?: boolean;
+  /** The uploads wait and go on by themselves: why, in the row's words (lib/progress.ts pausedLine). */
+  paused?: string | null;
 };
 
 export type PanelLine = {
@@ -75,7 +76,7 @@ export function panelLine(s: PanelLineInput): PanelLine {
   // A Sync now under way (Retry after "Couldn't sync" too) shows before the last sync's problem.
   if (s.syncing) return { tone: "busy", text: t("Syncing…") };
   if (s.syncError) return { tone: "problem", text: t("Couldn't sync"), action: "sync" };
-  if (s.pending > 0) return { tone: "busy", text: s.paused ? t("Paused. It tries again by itself.") : tc("Uploading :count recording…|Uploading :count recordings…", s.pending) };
+  if (s.pending > 0) return { tone: "busy", text: s.paused ?? tc("Uploading :count recording…|Uploading :count recordings…", s.pending) };
   // A viewer's (UX-10): recording is off for them; when it last synced is in the details.
   if (s.status.kind === "idle") return { tone: "off", text: s.status.text };
   if (s.syncedAt === null) {
@@ -123,7 +124,7 @@ export function PanelStatus({ status, auto, pending, waiting, failed, held = 0, 
   // "Syncing…" only for a Sync now the person asked for (the panel's, the File menu's, ⌘R or F5, the search's).
   const syncing = clock.asked && clock.syncing;
   const line = panelLine({
-    status, auto, syncing, syncError: clock.error ?? null, syncedAt: syncedAt === undefined ? clock.at : syncedAt, pending, waiting, failed, held, paused: sending.paused,
+    status, auto, syncing, syncError: clock.error ?? null, syncedAt: syncedAt === undefined ? clock.at : syncedAt, pending, waiting, failed, held, paused: sending.paused ? pausedLine(sending.why) : null,
   });
   // How an asked sync went is this line's to show and say while nothing above a sync is on it (syncSaid): no notice
   // says it again. Otherwise the one who asked says an error.

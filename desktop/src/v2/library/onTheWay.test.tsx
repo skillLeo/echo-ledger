@@ -100,12 +100,16 @@ describe("a file on its way is a row of the list", () => {
     expect(rowOf("Interview")).toHaveTextContent("Checking upload…");
   });
 
-  it("one that got no answer says that it is paused and goes on by itself, why, and how far it is", async () => {
-    await show([file("u1", "Interview", { state: "queued", progress: 42, attempts: 1, lastError: "You're offline. Check your internet connection and try again." })]);
-    const line = within(rowOf("Interview")).getByText("Paused. It tries again by itself.");
-    expect(line).toHaveAttribute("title", "You're offline. Check your internet connection and try again.");
+  it("one that got no answer says why, that it goes on by itself, and how far it is", async () => {
+    const waiting = (lastError: string) => [file("u1", "Interview", { state: "queued", progress: 42, attempts: 1, lastError })];
+    await show(waiting("You're offline. Check your internet connection and try again."));
+    expect(within(rowOf("Interview")).getByText("No internet. It tries again by itself.")).toHaveAttribute("title", "You're offline. Check your internet connection and try again.");
     expect(ring("Interview")).toHaveAttribute("aria-valuenow", "42");
     expect(ring("Interview")).toHaveClass("el-ring--still");
+    await queue(waiting("The server took too long to answer. Try again in a moment."));
+    expect(rowOf("Interview")).toHaveTextContent("The server doesn't answer. It tries again by itself.");
+    await queue(waiting("The server is busy. Try again in 20 s."));
+    expect(within(rowOf("Interview")).getByText("Paused. It tries again by itself.")).toHaveAttribute("title", "The server is busy. Try again in 20 s.");
   });
 
   it("its mark is its kind: a film, a sound, and sound alone where this window doesn't know", async () => {
