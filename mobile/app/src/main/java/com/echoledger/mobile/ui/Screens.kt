@@ -1145,7 +1145,7 @@ internal fun DecisionTimeoutSection(vm: MainViewModel, settings: AppSettings) {
 /**
  * The App lock group, always visible. When the phone has no screen lock the switch is disabled and the reason and a
  * shortcut to the security settings are shown. Switching the lock on takes one successful unlock, so nobody can lock
- * themselves out with a screen lock they cannot answer.
+ * themselves out with a screen lock they cannot answer; switching it off takes the same, so nobody else at the open app can.
  */
 @Composable
 internal fun AppLockSection(vm: MainViewModel, settings: AppSettings) {
@@ -1157,7 +1157,7 @@ internal fun AppLockSection(vm: MainViewModel, settings: AppSettings) {
     val prompter = LocalUnlockPrompter.current ?: rememberUnlockPrompter()
     val available = availability.method != Method.None
     val on = settings.appLockEnabled && available
-    var prompting by remember { mutableStateOf(false) }
+    val unlockFirst = rememberUnlockFirst(prompter, lockIsOn = on)
     SectionCard {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
@@ -1167,17 +1167,7 @@ internal fun AppLockSection(vm: MainViewModel, settings: AppSettings) {
             Switch(
                 checked = on,
                 enabled = available && prompter != null,
-                onCheckedChange = { wanted ->
-                    if (!wanted) {
-                        vm.updateSettings { it.copy(appLockEnabled = false) }
-                    } else if (prompter != null && !prompting) {
-                        prompting = true
-                        prompter.prompt { ok ->
-                            prompting = false
-                            if (ok) vm.updateSettings { it.copy(appLockEnabled = true) }
-                        }
-                    }
-                }
+                onCheckedChange = { wanted -> unlockFirst { vm.updateSettings { it.copy(appLockEnabled = wanted) } } }
             )
         }
         if (!available) {

@@ -23,6 +23,7 @@ import com.echoledger.mobile.testsupport.FakeServer
 import com.echoledger.mobile.testsupport.ScreenTest
 import com.echoledger.mobile.testsupport.pairLocally
 import com.echoledger.mobile.testsupport.pumpUntil
+import com.echoledger.mobile.testsupport.savedSettings
 import com.echoledger.mobile.testsupport.simulateBiometrics
 import com.echoledger.mobile.testsupport.simulateScreenLock
 import com.echoledger.mobile.ui.LocalUnlockPrompter
@@ -53,7 +54,7 @@ import org.robolectric.Shadows.shadowOf
  * same steps with their controls ("kind: name") collected after every step (ParityKit). App lock's walk is the whole
  * life of the lock: no screen lock (Open security settings, where the phone's PIN is set), coming back with one, turning
  * the lock on with the unlock refused and then given, Lock after, the PIN removed and set again in the phone's settings,
- * turning the lock off (no unlock asked), and Reset to defaults asked and confirmed; there each control must be on
+ * turning the lock off the same way, and Reset to defaults asked and confirmed; there each control must be on
  * screen after exactly the same steps on both pages, shown and gone alike. Since 2.0.5 neither page has Hide content:
  * that is Privacy & data's Block screenshots of EchoLedger, walked there.
  */
@@ -66,11 +67,12 @@ class PrivacyPagesParityTest : ScreenTest() {
         override val lifecycle: Lifecycle get() = registry
     }
 
-    /** The unlock prompt: each one counted and answered with [answer]. */
+    /** The unlock prompt: for each one whether it said that it turns the lock off; all are answered with [answer]. */
     private var answer = false
-    private var prompts = 0
-    private val prompter = UnlockPrompter { done ->
-        prompts++
+    private val toTurnOff = mutableListOf<Boolean>()
+    private val prompts get() = toTurnOff.size
+    private val prompter = UnlockPrompter { turnsOff, done ->
+        toTurnOff += turnsOff
         done(answer)
     }
 
@@ -125,6 +127,7 @@ class PrivacyPagesParityTest : ScreenTest() {
         OneMinute,
         ScreenLockRemoved,
         ScreenLockBack,
+        OffRefused,
         TurnedOff,
         Reset,
         ResetDone
@@ -147,7 +150,7 @@ class PrivacyPagesParityTest : ScreenTest() {
                 answer = false
                 toggle(*LOCK)
                 assertEquals(1, prompts)
-                assertFalse(s().appLockEnabled)
+                assertFalse(vm.savedSettings().appLockEnabled)
             }
 
             LockStep.TurnedOn -> {
@@ -172,10 +175,23 @@ class PrivacyPagesParityTest : ScreenTest() {
                 comeBack()
             }
 
+            LockStep.OffRefused -> {
+                answer = false
+                toggle(*LOCK)
+                assertEquals("turning the lock off asks for an unlock too", 3, prompts)
+                press("Reset to defaults")
+                press("Reset")
+                assertEquals("and so does putting it back to off", 4, prompts)
+                val saved = vm.savedSettings()
+                assertTrue("refused: it stays on", saved.appLockEnabled)
+                assertEquals("nothing else was reset", 60_000L, saved.lockAfterMs)
+            }
+
             LockStep.TurnedOff -> {
+                answer = true
                 toggle(*LOCK)
                 pumpUntil("off") { !s().appLockEnabled }
-                assertEquals("turning the lock off asks for no unlock (as today)", 2, prompts)
+                assertEquals(5, prompts)
             }
 
             LockStep.Reset -> press("Reset to defaults")
@@ -183,6 +199,8 @@ class PrivacyPagesParityTest : ScreenTest() {
             LockStep.ResetDone -> {
                 press("Reset")
                 pumpUntil("reset") { s().lockAfterMs == AppSettings().lockAfterMs }
+                // Refused, on, off refused, reset refused, off; and the lock is off now, so this reset asks for nothing.
+                assertEquals("each says what it is for", listOf(false, false, true, true, true), toTurnOff)
             }
         }
         compose.waitForIdle()
@@ -204,7 +222,7 @@ class PrivacyPagesParityTest : ScreenTest() {
         app.simulateScreenLock(false)
         vm.updateSettings { it.copy(appLockEnabled = false, lockAfterMs = AppSettings().lockAfterMs) }
         pumpUntil("start again") { !vm.settings.value.appLockEnabled }
-        prompts = 0
+        toTurnOff.clear()
         page = 1
         comeBack()
         val v2 = ParityKit.shownIn(compose, LockStep.entries, ::lockStep)

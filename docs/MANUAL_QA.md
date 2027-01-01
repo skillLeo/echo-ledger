@@ -266,7 +266,7 @@ export / import settings · capture test, test the other side, copy diagnostics.
 | ☐ | # | Do this | You should see | Ref |
 |---|---|---|---|---|
 | ☐ | 96 | In **Settings → Privacy & security**, turn on **App lock** and cancel the prompt. | The switch stays off. | V-A1 |
-| ☐ | 97 | Turn it on again and unlock. Choose "Immediately", leave the app and come back. | The app asks to unlock before anything shows. | V-A1, V-A2 |
+| ☐ | 97 | Turn it on again and unlock. Turn it off and cancel the prompt. Choose "Immediately", leave the app and come back. | The switch stays on. The app asks to unlock before anything shows. | V-A1, V-A2 |
 | ☐ | 98 | Turn on **Hide content in Recents and screenshots**, open the app switcher. | The thumbnail is blank and screenshots are blocked. | V-A5 |
 | ☐ | 99 | Search "quiet" in **Settings**. | The setting is found and its group opens scrolled to it. | S-2 |
 | ☐ | 100 | In **About**, export the settings, change a few, then import the file. | "Settings imported" and the changes are back. The file holds no server address, token, lock or consent. | S-3 |
@@ -420,7 +420,7 @@ Run these when the change touches the area, or before a release.
 | S-A2 | Revoke another device (tap Revoke, then Revoke now). | It is gone from the list and the console. |
 | T-A4 | Settings → Transcription: Urdu; add a vocabulary term. | New recordings are sent with Urdu; the term appears for the selected client in the console. |
 | §17 V-A1 | Phone: Settings > General > Appearance: System, Light, Dark; then Wallpaper colours on (Android 12+). | Every screen follows the choice at once; status and navigation bar icons stay readable; with wallpaper colours the accent and surfaces take the wallpaper's tones (also on the widget). |
-| V-A3 | Android 10 with only a PIN (no fingerprint). | App lock can be switched on and unlocks with the PIN. |
+| V-A3 | Android 10 with only a PIN (no fingerprint). | App lock can be switched on and off, each time with the PIN, which is asked once, and unlocks with it. |
 | V-A4 | No screen lock on the phone. | The switch is disabled with "Set a screen lock on this phone to use App lock." and "Open security settings" works. |
 | V-A10 | (Old check) Rotate the phone on the library, a recording and the setup page. | Fixed by A6.M9 and A6.M11; covered by steps 102 to 104. |
 

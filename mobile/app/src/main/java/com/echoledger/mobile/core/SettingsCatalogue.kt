@@ -105,7 +105,8 @@ object SettingsCatalogue {
 
 /**
  * "Reset this panel" (plan B5): the panel's choices go back to their defaults. What the person made or picked stays:
- * pairing, auto-record on or off, replacements and snippets, added call apps, the picked games and video apps.
+ * pairing, auto-record on or off, replacements and snippets, added call apps, the picked games and video apps. App lock goes
+ * off only with its own page's reset, which asks for an unlock first.
  */
 object SettingsReset {
     /**
@@ -170,7 +171,6 @@ object SettingsReset {
                 themeMode = d.themeMode,
                 dynamicColour = d.dynamicColour,
                 phoneFont = d.phoneFont,
-                appLockEnabled = d.appLockEnabled,
                 lockAfterMs = d.lockAfterMs,
                 secureScreen = d.secureScreen,
                 blockScreens = d.blockScreens,

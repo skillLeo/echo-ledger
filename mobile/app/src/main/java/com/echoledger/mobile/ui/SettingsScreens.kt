@@ -607,6 +607,8 @@ private fun PageReset(vm: MainViewModel, page: SettingsIndex.Page) {
         else -> null
     } ?: return
     var confirm by remember { mutableStateOf(false) }
+    val settings by vm.settings.collectAsState()
+    val unlockFirst = rememberUnlockFirst(LocalUnlockPrompter.current ?: rememberUnlockPrompter(), lockIsOn = settings.appLockEnabled)
     com.echoledger.mobile.ui.design.EchoButton("Reset to defaults", {
         confirm = true
     }, kind = com.echoledger.mobile.ui.design.ButtonKind.Text)
@@ -616,8 +618,12 @@ private fun PageReset(vm: MainViewModel, page: SettingsIndex.Page) {
             confirmLabel = "Reset",
             onConfirm = {
                 confirm = false
-                vm.updateSettings { com.echoledger.mobile.core.SettingsReset.resetPage(page.id, group, it) }
-                vm.showMessage("${page.title} reset")
+                val reset = {
+                    vm.updateSettings { com.echoledger.mobile.core.SettingsReset.resetPage(page.id, group, it) }
+                    vm.showMessage("${page.title} reset")
+                }
+                // App lock's own page switches the lock off: it takes the unlock its switch takes.
+                if (page.id == "lock" && settings.appLockEnabled) unlockFirst(reset) else reset()
             },
             onDismiss = { confirm = false }
         )

@@ -292,7 +292,7 @@ class MainActivity : FragmentActivity() {
         var lockState by remember { mutableStateOf(machine.state) }
         // Saved so a prompt still showing after a rotation is not launched a second time; Unlock always prompts.
         var unlockInFlight by rememberSaveable { mutableStateOf(false) }
-        val prompter = remember { UnlockPrompter { onResult -> promptUnlock(this, onResult = onResult) } }
+        val prompter = remember { UnlockPrompter { turnsOff, onResult -> promptUnlock(this, turnsOff, onResult = onResult) } }
 
         fun lockInput(): LockInput = LockInput(
             enabled = currentSettings.appLockEnabled,
@@ -315,7 +315,7 @@ class MainActivity : FragmentActivity() {
 
         fun requestUnlock() {
             unlockInFlight = true
-            prompter.prompt(onUnlockResult)
+            prompter.prompt(turnsOff = false, onUnlockResult)
         }
 
         LaunchedEffect(Unit) {
@@ -352,6 +352,17 @@ class MainActivity : FragmentActivity() {
             machine.onStart(lockInput())
             publish()
             if (machine.state == LockState.Locked && !unlockInFlight) requestUnlock()
+        }
+        // A screen's own question (App lock on or off) is an unlock as well: where the phone asks on a screen of its own, the
+        // app behind it locks at once, and must not ask a second time on the way back.
+        val screensPrompter = remember {
+            UnlockPrompter { turnsOff, done ->
+                unlockInFlight = true
+                prompter.prompt(turnsOff) { ok ->
+                    onUnlockResult(ok)
+                    done(ok)
+                }
+            }
         }
         // App lock's Lock now: the cover at once, without a prompt (the person just asked to lock).
         LaunchedEffect(Unit) {
@@ -712,7 +723,10 @@ class MainActivity : FragmentActivity() {
                 }
             })
         }
-        CompositionLocalProvider(LocalUnlockPrompter provides prompter, com.echoledger.mobile.ui.design.LocalNotices provides notices) {
+        CompositionLocalProvider(
+            LocalUnlockPrompter provides screensPrompter,
+            com.echoledger.mobile.ui.design.LocalNotices provides notices
+        ) {
             upgradeLock?.let { lock -> com.echoledger.mobile.ui.UpgradeSheet(vm, settings.plan, lock) { upgradeLock = null } }
             // Only over the app itself: never over the app lock, the splash, onboarding or pairing (the request waits).
             reviewShots?.takeIf { unlocked && settings.onboardingDone && settings.paired }?.let { id ->

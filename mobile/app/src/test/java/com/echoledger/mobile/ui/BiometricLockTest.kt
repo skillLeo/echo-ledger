@@ -8,9 +8,14 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.fragment.app.FragmentActivity
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
 import com.echoledger.mobile.testsupport.AppTest
+import com.echoledger.mobile.testsupport.pumpUntil
 import com.echoledger.mobile.testsupport.simulateBiometrics
 import com.echoledger.mobile.testsupport.simulateScreenLock
+import java.util.concurrent.atomic.AtomicInteger
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -86,6 +91,78 @@ class BiometricLockTest : AppTest() {
 
         assertEquals(listOf(false), results)
     }
+
+    /** Who is handed the phone back reads what the unlock is for, in the app's language, on the phone's own PIN screen too. */
+    @Test
+    fun `an unlock that turns App lock off says so, every other one opens the app`() {
+        for (biometrics in listOf(true, false)) {
+            val activity = activityWith(biometrics)
+            activity.simulateScreenLock(true)
+            val asked = { turnsOff: Boolean ->
+                promptUnlock(activity, turnsOff) {}
+                if (biometrics) wordsOfTheFingerprintPrompt(activity) else wordsOfThePinScreen(activity)
+            }
+            speak("en")
+            assertEquals(listOf("Unlock EchoLedger", "Your recordings and transcripts are protected"), asked(false))
+            assertEquals(listOf("Turn off App lock", null), asked(true))
+            speak("ur")
+            assertEquals(listOf("ایپ لاک آف کریں", null), asked(true))
+        }
+    }
+
+    private fun speak(language: String) {
+        runBlocking { app.graph.settings.update { it.copy(appLanguage = language) } }
+        pumpUntil(language) { app.graph.liveSettings.value?.appLanguage == language }
+    }
+
+    private fun wordsOfThePinScreen(activity: FragmentActivity): List<String?> {
+        val asked = shadowOf(activity).nextStartedActivityForResult.intent
+        return listOf(asked.getStringExtra("android.app.extra.TITLE"), asked.getStringExtra("android.app.extra.DESCRIPTION"))
+    }
+
+    /** androidx.biometric keeps what it shows in a model of its own. */
+    private fun wordsOfTheFingerprintPrompt(activity: FragmentActivity): List<String?> {
+        val model = Class.forName("androidx.biometric.BiometricViewModel").asSubclass(ViewModel::class.java)
+        val shown = ViewModelProvider(activity)[model]
+        return listOf("getTitle", "getSubtitle").map { name ->
+            model.getDeclaredMethod(name).apply { isAccessible = true }.invoke(shown)?.toString()
+        }
+    }
+
+    /**
+     * Android may end the app behind the phone's own PIN screen. The PIN then answers a question that nobody waits for any more,
+     * and the library keeps that yes, while the new process begins to count at nothing again.
+     */
+    @Test
+    fun `a PIN entered for a process that is gone answers no question of the next one`() {
+        val controller = buildActivity(FragmentActivity::class.java).setup()
+        controller.get().simulateBiometrics(false)
+        controller.get().simulateScreenLock(true)
+        val counted = countersOfThePrompt()
+        promptUnlock(controller.get()) {}
+        val before = shadowOf(controller.get()).nextStartedActivityForResult
+
+        controller.recreate()
+        counted.forEach { (counter, value) -> counter.set(value) }
+        controller.get().activityResultRegistry.dispatchResult(before.requestCode, Activity.RESULT_OK, null)
+
+        val results = mutableListOf<Boolean>()
+        promptUnlock(controller.get()) { results += it }
+        assertEquals("nobody has entered a PIN for this one", emptyList<Boolean>(), results)
+        val now = shadowOf(controller.get()).nextStartedActivityForResult
+        assertNotNull("so the phone asks", now)
+
+        shadowOf(controller.get()).receiveResult(now.intent, Activity.RESULT_CANCELED, null)
+        assertEquals("and only its own answer counts", listOf(false), results)
+    }
+
+    /** Whatever the prompt counts in this process, with its value now. */
+    private fun countersOfThePrompt(): Map<AtomicInteger, Int> =
+        Class.forName("com.echoledger.mobile.ui.BiometricLockKt").declaredFields.filter { it.type == AtomicInteger::class.java }
+            .associate { field ->
+                field.isAccessible = true
+                (field.get(null) as AtomicInteger).let { it to it.get() }
+            }
 
     @Test
     fun `availability follows the screen lock when the biometric prompt cannot serve`() {
