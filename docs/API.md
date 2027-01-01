@@ -3,7 +3,8 @@
 Server: `web/` (Laravel). Clients: `desktop/` (Tauri, all HTTP in Rust) and `mobile/` (Kotlin, OkHttp).
 If implementation and this file disagree, fix one of them in the same change — never leave drift.
 
-**Contract revision: 2.0.0-dk (2027-01-01; accepted when merged)** — bumped whenever a section below changes; briefs name the revision they build on. After the freeze, only its owner changes this file, always with a bump.
+**Contract revision: 2.0.0-dl (2027-01-01; accepted when merged)** — bumped whenever a section below changes; briefs name the revision they build on. After the freeze, only its owner changes this file, always with a bump.
+2.0.0-dl (proposed 2027-01-01, accepted when merged; built on 2.0.0-dk; see "Sending to a teammate (since v1.5)"): a recording that was sent gives its sound, never the file of a film somebody imported. For the person it was sent to, `playback_url` (`GET /api/sessions/{id}`) is `null` when the file is not proven to hold sound only, as a share link gives no audio then; its transcript, bookmarks and screens are as before. `POST /api/shared-with-me/{id}/save` copies such a recording without its audio and counts no storage for it; while it has no finished transcript a project's copy leaves it out, and the answer's new `left_out` is how many were; `409 nothing_to_export` when there is nothing else to copy, of a recording or of a project. Your own recordings answer as before, and so does every sound that was sent. No request changes and no code is new. **Clients**: say what `left_out` counts when it is above 0, and show no player where `playback_url` is `null`.
 2.0.0-dk (proposed 2027-01-01, accepted when merged; built on 2.0.0-dj; see "`PATCH /api/transcripts/{id}`" and the error table): an edit of a line never goes over newer words without a question. Each edit may carry `was`, the words that stood in that line in front of the person. When the line says something else by now, on another device or after Find and replace, the answer is the new `409 line_changed`; when an Improve or "Use this version" made another version the recording's transcript, it is the new `409 transcript_replaced`. Both have the line's `index` and the `transcript` of now, and nothing of the request is saved. An app that does not send `was` gets every answer as before. **Clients** (the web console, Mac, Windows and Android): send `was`, show the newer words and keep what the person typed.
 2.0.0-dj (proposed 2027-01-01, accepted when merged; built on 2.0.0-dh; see "`POST /api/devices/sign-out`"): signing out in an app ends that sign-in on the server too. Until now the app only forgot its key, and the server kept it valid for up to 400 days. One new address, for the key that asks; no answer of another address changes, and an app that does not call it works as before. **Clients:** sign out on the device first and always, also without internet; keep the old key until the server has answered `204` or `401`, and try again later after every other answer.
 2.0.0-dh (proposed 2027-01-01, accepted when merged; built on 2.0.0-dd; `de` to `dg` belong to other branches; see "`GET /api/clients/{id}/workspace`"; docs/API_ASSIST.md 1.10.13): a line that comes from a Call Assistant report is what the model proposed, not what was agreed. It is not in the project's `memory`, the overview, Ask, the bundle ("Copy for AI") or the connector's `get_project_brief`; a report adds no such line. The account's export has the stored ones in a project's `memory.json`, with the kind `proposal`. No field, no code and no shape changes: a list can only be shorter. The apps need no change.
@@ -219,7 +220,7 @@ Every addition below is marked **(since v1.1)**.
 | 409 | `too_many_open_uploads` | 50 or more unfinished recordings exist for this device | Finish pending uploads, then retry |
 | 409 | `too_many_open_sessions` | 10 or more sessions of this device are still `recording` | Finish or discard them, then retry |
 | 409 | `current_device` | `DELETE devices/{id}` for the device making the request | Sign out in the device's own settings (`POST devices/sign-out`) |
-| 409 | `nothing_to_export` | `sessions/export`: none of the chosen recordings has a finished transcript | Permanent for those recordings |
+| 409 | `nothing_to_export` | `sessions/export`: none of the chosen recordings has a finished transcript. Since 2.0.0-dl also `shared-with-me/{id}/save` of a film without one, or of a project that holds nothing else | Permanent for those recordings until they have one |
 | 409 | `duplicate_recording` | `POST /api/sessions` with `skip_duplicate`: the same file (by SHA-256) is already a live recording of this workspace; `session_id` names it (since v1.4) | Mark the import as skipped (already in the Library); do not retry |
 | 409 | `line_changed` | Since 2.0.0-dk: `PATCH transcripts/{id}` with `was`: the line says something else by now. Nothing of the request was saved; `index` names the line, `transcript` is the transcript as it is now | Show the newer words in the line and keep what was typed beside it; when the person asks for it, send it again with the newer words as `was` |
 | 409 | `transcript_replaced` | Since 2.0.0-dk: `PATCH transcripts/{id}` with `was`: the recording shows another version by now (an Improve, "Use this version"). Nothing was saved; `index` as above, `transcript` is that version, with its own `id` | Show that version and keep what was typed beside its line at the same moment of the recording (the last one that starts at or before the middle of the old line); send it to that `id` only when the person asks for it, never by the old line number, which can be another sentence there |
@@ -2810,12 +2811,19 @@ Share links can now be for a project too, and say who may open them.
   `shared` smart folder (`GET /api/library?folder=shared`), not in the normal library sync. They can be played and
   read, not edited: `GET /api/sessions/{id}` (with `client`, `device` and `filed_by` null), `POST
   /api/sessions/{id}/opened`, `GET /api/transcripts/{id}`, `GET /api/transcripts/{id}/views` and the signed
-  `playback_url` work; every edit, export and share route answers `404`.
+  `playback_url` work; every edit, export and share route answers `404`. Since 2.0.0-dl `playback_url` is `null` for a
+  recording of somebody else whose file is not proven to hold sound only (an imported video has its pictures, its place
+  and its camera in it): it is read, not played.
 - The recipient's activity gets `shared_with_you` ("Ana sent you Call with Omar", the note as its text);
   `session_id` is the sent recording (opened read-only), null for a project.
 - `POST /api/shared-with-me/{id}/save` — `sessions:write`: copies it into your own workspace (a recording with its
   audio, final transcript and views; a project with its recordings) → `201 {"session_id": "…"}` or
-  `{"client_id": "…"}`; the copy is yours and independent of the original.
+  `{"client_id": "…"}`; the copy is yours and independent of the original. Since 2.0.0-dl a file that is not proven to
+  hold sound only is not copied and takes no storage: the copy has the transcript, and `recordings` is empty. While such
+  a recording has no finished transcript there is nothing of it to copy: a project's copy leaves it out, and
+  `{"client_id": "…", "left_out": 2}` says how many were (0 when none; not in the answer for a recording). When that
+  leaves nothing, for the recording itself and for a project that holds only such ones, `409 nothing_to_export`. A copy
+  saved before keeps its file.
 - `DELETE /api/shared-with-me/{id}` → `204` (takes it off your list; the sender's recording stays).
 
 ### Request links (since v1.5)
