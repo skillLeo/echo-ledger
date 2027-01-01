@@ -16,7 +16,7 @@
     $sonioxFirst = \App\Support\SonioxFirstOnSite::languages();
     $sonioxFirstText = $sonioxFirst === '' ? '' : " When you choose {$sonioxFirst} as the spoken language, live captions can go to Soniox first, because it hears "
         .(str_contains($sonioxFirst, ' or ') ? 'them' : $sonioxFirst).' better, and to AssemblyAI when Soniox is busy or down. Soniox hears them on servers in the United States.';
-    $text = \Illuminate\Support\Carbon::parse('2026-12-28');
+    $text = \Illuminate\Support\Carbon::parse('2027-01-01');
     $changed = collect([$text, \App\Support\CallSoundOnSite::changedOn(), \App\Support\SonioxFirstOnSite::changedOn()])->filter()->max();
 @endphp
 
