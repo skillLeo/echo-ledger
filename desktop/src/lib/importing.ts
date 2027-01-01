@@ -1,0 +1,39 @@
+// The files this computer brought in, until their recordings are ready: by the id the server gave each, in the order they
+// went up. They stand in the Library's group Importing the whole way, while they go up, are transcribed and improved, and
+// go to their day only when they are ready, so nobody looks for a film that changed its place in between. The group is the
+// same after a restart.
+import { useSyncExternalStore } from "react";
+import type { UploadItem } from "./ipc";
+import { keptIds } from "./keptIds";
+
+const kept = keptIds("echoledger-importing");
+const listeners = new Set<() => void>();
+const keep = (next: readonly string[]) => {
+  kept.keep(next);
+  listeners.forEach((l) => l());
+};
+
+/** The files among the core's uploads that the server has an id for, from now on. */
+export function keepImporting(uploads: readonly UploadItem[]): void {
+  const known = new Set(kept.all());
+  const found = uploads.filter((u) => u.imported && u.sessionId && !u.heldFor && !known.has(u.sessionId)).map((u) => u.sessionId!);
+  if (found.length) keep([...kept.all(), ...new Set(found)]);
+}
+
+/** These are ready, or stopped: they stand in their day from now on, whatever is done with them later. */
+export function importingDone(done: readonly string[]): void {
+  const left = kept.all().filter((id) => !done.includes(id));
+  if (left.length !== kept.all().length) keep(left);
+}
+
+const subscribe = (l: () => void) => {
+  listeners.add(l);
+  return () => {
+    listeners.delete(l);
+  };
+};
+/** The ids of the files that aren't ready yet, the one that went up first first. */
+export const useImporting = (): readonly string[] => useSyncExternalStore(subscribe, kept.all, kept.all);
+
+/** For tests: as after a restart. */
+export const resetImporting = () => kept.forget();

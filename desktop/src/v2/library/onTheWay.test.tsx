@@ -4,16 +4,17 @@
 // gap and never twice; a percent draws its own row and nothing else; and the row is the same while it is transcribed and
 // improved, until it is ready.
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import type { LibraryItem, UploadItem } from "../../lib/ipc";
 import { callsOf, emitEvent, flushAsync, resetTauriMock, respond } from "../../test/tauri";
-import { makeItem, makeUploadItem } from "../../test/fixtures";
+import { makeItem, makeTranscript, makeUploadItem } from "../../test/fixtures";
 import { answerConfirmForTests } from "../../lib/confirm";
 import { kindOfUpload, rememberFiles, resetFilms } from "../../lib/films";
+import { resetImporting } from "../../lib/importing";
 import { resetUploadsNow } from "../../lib/uploadsNow";
 import { ImportSheetV2 } from "./ImportSheetV2";
 import { LibraryV2 } from "./LibraryV2";
-import { filesOf, foldedFiles } from "./QueueV2";
+import { filesOf, foldedFiles, inTheirOrder, READY_MS } from "./QueueV2";
 import * as model from "./model";
 
 vi.mock("@tauri-apps/api/core", async () => (await import("../../test/tauri")).coreModule);
@@ -70,6 +71,7 @@ beforeEach(() => {
   window.localStorage.clear();
   resetUploadsNow();
   resetFilms();
+  resetImporting();
   answerConfirmForTests(null);
   vi.useFakeTimers({ toFake: ["Date"], now: NOW });
   vi.mocked(model.rowModel).mockClear();
@@ -298,12 +300,20 @@ describe("many files", () => {
     expect(within(files()!).getAllByRole("listitem").map((li) => li.querySelector(".el-rec__title")!.textContent)).toEqual(["File 0", "Too large"]);
   });
 
-  it("folded: the one that goes up, else the next, and at most three that stopped, in the queue's order", () => {
-    const of = (...states: UploadItem["state"][]) => states.map((state, i) => ({ item: file(`u${i}`, `${i}`, { state }), land: false }));
-    const ids = (files: ReturnType<typeof of>) => foldedFiles(files).map((f) => f.item.id);
+  it("folded: the one that goes up, else the first on its way, and at most three that stopped, in the group's order", () => {
+    const of = (...states: (UploadItem["state"] | "coming")[]) => states.map((state, i) => ({ id: `u${i}`, state }));
+    const ids = (files: ReturnType<typeof of>) => foldedFiles(files).map((f) => f.id);
     expect(ids(of("queued", "uploading", "queued", "queued"))).toEqual(["u1"]);
     expect(ids(of("queued", "queued", "queued", "queued"))).toEqual(["u0"]);
+    expect(ids(of("coming", "coming", "uploading", "queued"))).toEqual(["u2"]);
+    expect(ids(of("coming", "coming", "queued", "queued"))).toEqual(["u0"]);
     expect(ids(of("failed", "failed", "failed", "failed", "uploading"))).toEqual(["u0", "u1", "u2", "u4"]);
+  });
+
+  it("stand in the order they went up, whoever has them by now; those the server doesn't know yet after them", () => {
+    const at = (...sessions: (string | null)[]) => inTheirOrder(sessions.map((session) => ({ session })), ["s1", "s2", "s3"]).map((f) => f.session);
+    expect(at("s2", "s3", "s1", null)).toEqual(["s1", "s2", "s3", null]);
+    expect(at("s9", null, "s1")).toEqual(["s1", "s9", null]);
   });
 });
 
@@ -332,7 +342,7 @@ describe("from the queue to its place in the list", () => {
     await library([recording("s1", "Interview", { status: "processing", transcript: words() }), OLD]);
     expect(screen.getAllByText("Interview")).toHaveLength(1);
     expect(document.querySelector("button[data-row-id=s1]")).not.toBeNull();
-    expect(within(files()!).getAllByRole("listitem")).toHaveLength(1);
+    expect(within(files()!).getAllByRole("listitem").map((li) => li.querySelector(".el-rec__title")!.textContent), "it keeps its place").toEqual(["Interview", "Site visit"]);
   });
 
   it("through, and the list still has the old word of it: its row waits for the new one", async () => {
@@ -379,6 +389,154 @@ describe("from the queue to its place in the list", () => {
     const q = { uploads, importing: [uploads[0]], failed: [uploads[2]], verifying: [uploads[3]], landing: [file("z", "z", { sessionId: "s-z" }), uploads[0]] };
     expect(filesOf(q).map((f) => `${f.item.id}${f.land ? " lands" : ""}`)).toEqual(["z lands", "a", "b", "c"]);
     expect(filesOf(q, new Set(["s-c", "s-z"])).map((f) => f.item.id)).toEqual(["a", "b"]);
+  });
+});
+
+describe("the whole way in one group", () => {
+  const made = (over: Partial<NonNullable<LibraryItem["transcript"]>> = {}) => words({ final_status: "completed", final_transcript_id: "t1", preview: "Haan ji, Thursday.", ...over });
+  const making = (done: number) => made({ views: { status: "making", default: "roman", progress: { roman: { done, total: 10 } } } });
+  const ready = made({ views: { status: "ready", default: "roman", progress: {} } });
+  const day = () => screen.getByRole("list", { name: "Recordings" });
+  const titles = (list: HTMLElement | null) => (list ? within(list).queryAllByRole("listitem").map((li) => li.querySelector(".el-rec__title")?.textContent).filter(Boolean) : []);
+  /** The file is through, and the server has it. */
+  const sent = async (items: LibraryItem[], left: UploadItem[] = []) => {
+    await show([file("u1", "Interview", { state: "uploading", progress: 100, sessionId: "s1" }), ...left]);
+    await queue(left);
+    await library(items);
+  };
+  const s1 = (over: Partial<LibraryItem>) => recording("s1", "Interview", { opened: false, file_name: "Interview", title_auto: true, ...over });
+  /** A file that is ready shows it where it stood for a moment. */
+  const moment = () => act(async () => {
+    vi.advanceTimersByTime(READY_MS);
+  });
+  beforeEach(() => void vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"], now: NOW }));
+
+  it("a file stays in Importing while it is transcribed and improved, and goes to its day when it is ready", async () => {
+    await sent([s1({ status: "processing", transcript: words({ final_progress: { done: 1, total: 4, eta_seconds: 170 } }) }), OLD], [file("u2", "Site visit", { state: "uploading", progress: 5 })]);
+    expect(screen.getByRole("heading", { name: "Importing · 2" })).toBeInTheDocument();
+    expect(titles(files())).toEqual(["Interview", "Site visit"]);
+    expect(titles(day())).toEqual(["Zoom with Acme"]);
+    // Its time left stands at the row's end, where the others have their time, and not in its words too.
+    expect(rowOf("Interview").querySelector(".el-rec__meta")).toHaveTextContent(/^Transcribing… part 2 of 4$/);
+    expect(rowOf("Interview").querySelector(".el-rec__line:first-child > .el-rec__end")).toHaveTextContent(/^about 3 min left$/);
+    await library([s1({ status: "completed", transcript: making(6) }), OLD]);
+    expect(titles(files())).toEqual(["Interview", "Site visit"]);
+    expect(rowOf("Interview")).toHaveTextContent("Converting to Roman Urdu… 60%");
+    await library([s1({ status: "completed", transcript: ready }), OLD]);
+    expect(titles(files()), "it is ready where the eye has it").toEqual(["Interview", "Site visit"]);
+    expect(rowOf("Interview"), "its circle fills, and its first words come").toHaveClass("el-rec--ready");
+    expect(rowOf("Interview")).toHaveTextContent("Haan ji, Thursday.");
+    await library([s1({ status: "completed", transcript: ready }), OLD]);
+    await moment();
+    expect(titles(files()), "a moment later it goes to its day").toEqual(["Site visit"]);
+    expect(titles(day())).toEqual(["Interview", "Zoom with Acme"]);
+    expect(rowOf("Interview"), "nothing of it plays twice").not.toHaveClass("el-rec--ready");
+  });
+
+  it("two that are ready one after the other each have their own moment", async () => {
+    const two = (id: string, title: string, over: Partial<LibraryItem>) => recording(id, title, { opened: false, ...over });
+    await show([file("u1", "Interview", { state: "uploading", progress: 100, sessionId: "s1" }), file("u2", "Site visit")]);
+    await queue([file("u2", "Site visit", { state: "uploading", progress: 100, sessionId: "s2" })]);
+    await queue([]);
+    await library([two("s1", "Interview", { status: "processing", transcript: words() }), two("s2", "Site visit", { status: "processing", transcript: words() }), OLD]);
+    await library([two("s1", "Interview", { status: "completed", transcript: ready }), two("s2", "Site visit", { status: "processing", transcript: words() }), OLD]);
+    await act(async () => void vi.advanceTimersByTime(READY_MS - 200));
+    await library([two("s1", "Interview", { status: "completed", transcript: ready }), two("s2", "Site visit", { status: "completed", transcript: { ...ready!, final_transcript_id: "t2" } }), OLD]);
+    await act(async () => void vi.advanceTimersByTime(200));
+    expect(titles(files())).toEqual(["Site visit"]);
+    await moment();
+    expect(files()).toBeNull();
+  });
+
+  it("the same after a restart; only ids are kept", async () => {
+    await sent([s1({ status: "processing", transcript: words() }), OLD]);
+    expect(window.localStorage.getItem("echoledger-importing")).toBe('["s1"]');
+    resetUploadsNow();
+    resetImporting();
+    cleanup();
+    await show([], [s1({ status: "processing", transcript: words() }), OLD]);
+    expect(titles(files())).toEqual(["Interview"]);
+    await library([s1({ status: "completed", transcript: ready }), OLD]);
+    await moment();
+    expect(files()).toBeNull();
+    expect(window.localStorage.getItem("echoledger-importing")).toBe("[]");
+  });
+
+  it("one that became ready while nobody looked is simply in its day", async () => {
+    window.localStorage.setItem("echoledger-importing", '["s1"]');
+    await show([], [s1({ status: "completed", transcript: ready }), OLD]);
+    expect(files()).toBeNull();
+    expect(titles(day())).toEqual(["Interview", "Zoom with Acme"]);
+    expect(rowOf("Interview")).not.toHaveClass("el-rec--ready");
+  });
+
+  it("what was brought in elsewhere, and a call, are transcribed in their day as ever", async () => {
+    await show([], [s1({ status: "processing", transcript: words() }), recording("c1", "Board call", { source_app: "zoom", status: "processing", transcript: words() }), OLD]);
+    expect(files()).toBeNull();
+    expect(titles(day())).toEqual(["Interview", "Board call", "Zoom with Acme"]);
+  });
+
+  it("one whose transcription failed goes to its day, and stays there when it is tried again", async () => {
+    await sent([s1({ status: "processing", transcript: words() }), OLD]);
+    await library([s1({ status: "failed", transcript: words({ final_status: "failed", final_error_code: "provider_timeout" }) }), OLD]);
+    expect(files()).toBeNull();
+    expect(rowOf("Interview")).toHaveTextContent("Failed · Try again");
+    expect(rowOf("Interview"), "nothing is ready").not.toHaveClass("el-rec--ready");
+    await library([s1({ status: "processing", transcript: words() }), OLD]);
+    expect(files()).toBeNull();
+    expect(titles(day())).toEqual(["Interview", "Zoom with Acme"]);
+  });
+
+  it("keeps its file's name until it is ready; then the old name stands under its own title until it is opened", async () => {
+    const named = { title: "Delivery dates with Kestrel Foods" };
+    await sent([s1({ status: "processing", transcript: words() }), OLD]);
+    await library([s1({ ...named, status: "completed", transcript: making(3) }), OLD]);
+    expect(titles(files()), "the server has named it already").toEqual(["Interview"]);
+    await library([s1({ ...named, status: "completed", transcript: ready }), OLD]);
+    const row = () => rowOf(named.title);
+    expect(titles(files()), "its own name comes in its place").toEqual([named.title]);
+    expect(row().querySelector(".el-rec__meta")).toHaveTextContent(/^from Interview$/);
+    expect(row()).toHaveClass("el-rec--named");
+    await moment();
+    expect(titles(day())).toEqual([named.title, "Zoom with Acme"]);
+    expect(row().querySelector(".el-rec__meta")).toHaveTextContent(/^from Interview$/);
+    respond("transcript_detail", makeTranscript({ id: "t1" }));
+    respond("session_mark_opened", undefined);
+    fireEvent.click(document.querySelector("button[data-row-id=s1]")!);
+    await act(flushAsync);
+    fireEvent.click(screen.getByRole("button", { name: "Library" }));
+    await act(flushAsync);
+    expect(row().querySelector(".el-rec__meta")).toHaveTextContent(/^Haan ji, Thursday\.$/);
+  });
+
+  it("many: one line of them all, the one that goes up now in sight, else the one that will be ready first; Show all has them in their order", async () => {
+    const all = [1, 2, 3, 4, 5].map((n) => file(`u${n}`, `File ${n}`));
+    /** The core's queue from file `n` on: it goes up, with its id at the server, and the rest wait. */
+    const from = (n: number, progress: number) => all.slice(n - 1).map((u, i) => (i === 0 ? { ...u, state: "uploading" as const, progress, sessionId: `s${n}` } : u));
+    const has = (n: number) => recording(`s${n}`, `File ${n}`, { status: "processing", transcript: words() });
+    await show(from(1, 100));
+    await queue(from(2, 100));
+    await library([has(1), OLD]);
+    await queue(from(3, 20));
+    await library([has(1), has(2), OLD]);
+    expect(screen.getByRole("heading", { name: "Importing · 5" })).toBeInTheDocument();
+    expect(titles(files())).toEqual(["File 3"]);
+    fireEvent.click(screen.getByRole("button", { name: "Show all" }));
+    expect(titles(files())).toEqual(["File 1", "File 2", "File 3", "File 4", "File 5"]);
+    fireEvent.click(screen.getByRole("button", { name: "Show less" }));
+    await queue([]);
+    await act(flushAsync);
+    expect(titles(files())).toEqual(["File 1"]);
+  });
+
+  it("one cancelled while the list has its recording already is gone from both", async () => {
+    const going = file("u1", "Interview", { state: "uploading", progress: 40, sessionId: "s1" });
+    await show([going], [s1({}), OLD]);
+    expect(screen.getAllByText("Interview")).toHaveLength(1);
+    fireEvent.click(within(rowOf("Interview")).getByRole("button", { name: "Cancel" }));
+    await act(flushAsync);
+    await queue([]);
+    expect(screen.queryByText("Interview"), "the server forgets it with its next answer").toBeNull();
   });
 });
 

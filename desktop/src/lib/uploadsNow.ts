@@ -4,6 +4,8 @@
 // measured, never guessed, and none before there is a measure.
 import { useEffect, useSyncExternalStore } from "react";
 import { api, listenTo, type UploadItem } from "./ipc";
+import { keepFilms } from "./films";
+import { keepImporting } from "./importing";
 
 export type UploadNow = Pick<UploadItem, "id" | "state" | "lastError" | "imported"> & {
   /** Percent of the file the server has; null before its first part is there, and always for a recording made here (see `percentOf`). */
@@ -93,9 +95,18 @@ export const LANDING_MS = 12_000;
 const land = (next: readonly UploadItem[]) => {
   if (next.length !== landing.length) landing = next;
 };
-/** Taken out by the person (Cancel, Discard, Delete): they end there, and land nowhere. */
+/**
+ * Taken out by the person (Cancel, Discard, Delete): they end there, and land nowhere. The server forgets their recordings
+ * a moment later (`takenOut`, by their ids there), and until then no list shows one as waiting to upload.
+ */
 const dropped = new Set<string>();
-export const dropUpload = (id: string) => dropped.add(id);
+const gone = new Set<string>();
+export function dropUpload(id: string) {
+  dropped.add(id);
+  const session = held.get(id)?.item.sessionId;
+  if (session) gone.add(session);
+}
+export const takenOut = (session: string): boolean => gone.has(session);
 /** The list of recordings has these now. */
 export function landed(ids: ReadonlySet<string>) {
   const left = landing.filter((u) => !ids.has(u.id));
@@ -138,6 +149,8 @@ export function noteUploads(items: readonly UploadItem[], at: number = Date.now(
     window.setTimeout(() => landed(new Set(through.map((u) => u.id))), LANDING_MS);
   }
   if (!changed) return;
+  keepFilms(items);
+  keepImporting(items);
   watchQuiet(at);
   tell();
 }
@@ -235,5 +248,6 @@ export function resetUploadsNow() {
   held = new Map();
   landing = [];
   dropped.clear();
+  gone.clear();
   tell();
 }

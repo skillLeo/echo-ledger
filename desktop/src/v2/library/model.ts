@@ -1,7 +1,7 @@
 // What the v2 Library shows of the core's recordings (api.library(), the same list today's Library uses): the saved
 // views, the WhatsApp-style row and the day groups. Pure functions, so the rules are tested without a window.
 import type { BinItem, LibraryItem, ViewsSummary } from "../../lib/ipc";
-import { convertingText, rowViewsLine, transcribingLine, type Step } from "../../lib/progress";
+import { convertingText, etaText, rowViewsLine, transcribingLine, type Step } from "../../lib/progress";
 import { TRASH_KEEP_HOURS_FALLBACK, hoursWords } from "../../lib/trash";
 import { inSmartView, isWaiting } from "../../lib/organise";
 import { dayGroup, itemState, recordingName, searchItems, sortItems } from "../../lib/library";
@@ -229,7 +229,19 @@ export type RowModel = {
   /** The recording's own words at the end of `meta` (null: the line only says a state), and their language (heardLang). */
   words: string | null;
   wordsLang: string | undefined;
+  /** `meta` says which file it came from, not its first words (fileOf). */
+  from: boolean;
 };
+
+/**
+ * The file an imported recording came from, while nobody has opened it: it was brought in under that name and has one of
+ * its own now, from what was said, so whoever looks for the file still finds it. Null for any other recording, and where
+ * the server doesn't know the name.
+ */
+function fileOf(item: LibraryItem): string | null {
+  const file = item.file_name?.trim();
+  return file && item.opened === false && item.title_auto && item.title?.trim() && item.title.trim() !== file ? file : null;
+}
 
 /**
  * The language of a piece of a recording's transcript, for its letters and a screen reader's voice: an Arabic line in
@@ -255,10 +267,11 @@ export function rowModel(item: LibraryItem, now: Date = new Date(), views: Views
   const transcribing = state?.key === "transcribing" ? transcribingLine(item.transcript?.final_progress) : null;
   // Retention moved its audio to Trash (STO-A): said before its first words; the transcript stays.
   const audioGone = item.audio_deleted_at ? t("Audio in Trash") : null;
+  const file = state === null && converting === null ? fileOf(item) : null;
   const meta = converting?.state === "making" ? converting.text
-    : state === null ? [audioGone, converting?.text, preview ?? ""].filter(Boolean).join(" · ")
+    : state === null ? [audioGone, converting?.text, file ? t("from :name", { name: file }) : preview ?? ""].filter(Boolean).join(" · ")
       : transcribing ?? state.text;
-  const words = state === null && converting?.state !== "making" ? preview : null;
+  const words = state === null && converting?.state !== "making" && !file ? preview : null;
   const { title, fallback } = titleOf(item, kind);
   // From the caller's name, never from the app's words for none: an unknown caller shows the person, in any language.
   const initials = kind === "call" && !fallback ? initialsOf(title) : null;
@@ -269,8 +282,20 @@ export function rowModel(item: LibraryItem, now: Date = new Date(), views: Views
   };
   return {
     title, meta, state, when: rowWhen(item.started_at, now, timeOnly), duration: rowDuration(item.duration_ms), app, kind, avatar,
-    screens: item.screen_count ?? 0, converting: converting?.state ?? null, way: wayOf(item, state, views), words, wordsLang: heardLang(item, words),
+    screens: item.screen_count ?? 0, converting: converting?.state ?? null, way: wayOf(item, state, views), words, wordsLang: heardLang(item, words), from: !!file,
   };
+}
+
+/**
+ * A file this computer brought in, as the group Importing shows it: until it is ready under its file's name, though the
+ * server may have named it by now, and with the time it still takes where the other rows have theirs, not in its words
+ * too. Once it is ready it is a row like any other.
+ */
+export function comingModel(item: LibraryItem, views: ViewsSummary | null | undefined): RowModel {
+  const parts = item.transcript?.final_progress;
+  const r = rowModel(parts ? { ...item, transcript: { ...item.transcript!, final_progress: { ...parts, eta_seconds: null } } } : item, undefined, views);
+  if (!r.way) return r;
+  return { ...r, title: item.file_name?.trim() || r.title, when: (r.way.step === "transcribe" && etaText(parts?.eta_seconds)) || "", duration: "" };
 }
 
 /** The server's default for how long a deleted recording is kept (lib/trash.ts has the fallback). */

@@ -1,4 +1,4 @@
-// A file that is through leaves the queue and stands in the list, all in one drawing. Without this the rows between the
+// A file that is ready leaves the group Importing and stands in its day, all in one drawing. Without this the rows between the
 // two places jumped; with it every row that changes its place goes there in one short movement, and the file goes from
 // where it stood to where it stands. Nothing moves when nothing changed its place, nor with "reduce motion".
 import { Component, type RefObject } from "react";
@@ -7,7 +7,7 @@ import { Component, type RefObject } from "react";
 const GLIDE_MS = 240;
 const EASE = "cubic-bezier(0.2, 0, 0, 1)";
 /** The queue's rows and headings, and the list's: the Library's, and a project's with its search over it. */
-const PLACES = ".el-queue > .el-card, .el-way-part__head, .el-way-part__note, [data-way-id], .el-lib-list > li, .el-workspace-tools, .el-workspace-tools ~ .el-list > li";
+const PLACES = ".el-queue > .el-card, .el-way-part__head, .el-way-part__note, [data-way-id], .el-way-part > .el-list > li, .el-lib-list > li, .el-workspace-tools, .el-workspace-tools ~ .el-list > li";
 
 type Places = { of: Map<Element, number>; files: Map<string, number> };
 const idOf = (el: Element): string | null => el.getAttribute("data-way-id") ?? el.querySelector(":scope > [data-row-id]")?.getAttribute("data-row-id") ?? null;
@@ -20,7 +20,7 @@ function placesIn(root: HTMLElement | null): Places {
     if (top > window.innerHeight) break;
     if (bottom < 0) continue;
     places.of.set(el, top);
-    const file = el.getAttribute("data-way-id");
+    const file = el.getAttribute("data-way-id") ?? (el.closest(".el-way-part") ? idOf(el) : null);
     if (file) places.files.set(file, top);
   }
   return places;

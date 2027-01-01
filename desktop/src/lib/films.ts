@@ -4,26 +4,14 @@
 // row keeps its sign. Names are never kept; an import from elsewhere (Open with) has the neutral sign.
 import type { UploadItem } from "./ipc";
 import { importTitle, isImportable } from "./importFiles";
+import { keptIds } from "./keptIds";
 
 export type FileKind = "film" | "sound";
 const FILM = /\.(?:mp4|webm)$/i;
-const KEY = "echoledger-films";
-/** The newest films kept. */
-const MOST = 300;
+const films = keptIds("echoledger-films");
 
 /** What the import sheet imported, by title; "both": a film and a sound of one name, which nobody can tell apart here. */
 const byTitle = new Map<string, FileKind | "both">();
-let ids: Set<string> | null = null;
-const kept = (): Set<string> => {
-  if (ids) return ids;
-  try {
-    const saved: unknown = JSON.parse(window.localStorage.getItem(KEY) ?? "[]");
-    ids = new Set(Array.isArray(saved) ? saved.filter((id): id is string => typeof id === "string") : []);
-  } catch {
-    ids = new Set();
-  }
-  return ids;
-};
 
 /** The files about to be imported, by their paths. */
 export function rememberFiles(paths: readonly string[]): void {
@@ -44,22 +32,16 @@ export function kindOfUpload(item: Pick<UploadItem, "imported" | "title" | "sess
 }
 
 /** Whether a recording came from a film imported on this computer. */
-export const isFilm = (sessionId: string | null | undefined): boolean => !!sessionId && kept().has(sessionId);
+export const isFilm = (sessionId: string | null | undefined): boolean => !!sessionId && films.has(sessionId);
 
 /** Keeps the ids of the films among the uploads, as soon as the server has given them one. */
 export function keepFilms(items: readonly UploadItem[]): void {
   const found = items.filter((i) => i.sessionId && !isFilm(i.sessionId) && kindOfUpload(i) === "film").map((i) => i.sessionId!);
-  if (!found.length) return;
-  ids = new Set([...kept(), ...found].slice(-MOST));
-  try {
-    window.localStorage.setItem(KEY, JSON.stringify([...ids]));
-  } catch {
-    // Kept for this session only.
-  }
+  if (found.length) films.keep([...films.all(), ...found]);
 }
 
 /** For tests: nothing imported yet. */
 export function resetFilms(): void {
   byTitle.clear();
-  ids = null;
+  films.forget();
 }

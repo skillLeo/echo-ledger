@@ -32,7 +32,6 @@ import { confirmAction } from "../../lib/confirm";
 import { CALL_WORDS } from "../../lib/callChoice";
 import { fieldDir, wordsIn, type Lang } from "../../i18n";
 import { heldRowLine, openFreeUp, useKnownStorage } from "../../lib/storage";
-import { keepFilms } from "../../lib/films";
 import { dropUpload, noteUploads, sameButPercent, useLanding, watchUploads } from "../../lib/uploadsNow";
 
 /** The closed language chip's words (D-038): the language's short name, "Auto" when none is chosen. */
@@ -110,7 +109,6 @@ export function useLibraryQueue(notify: Notify, lang?: Lang) {
   const takeUploads = useCallback((given: unknown) => {
     const next = asList<UploadItem>(given);
     noteUploads(next);
-    keepFilms(next);
     setUploads((now) => (!classic && sameButPercent(now, next) ? now : next));
   }, [classic]);
   const reloadUploads = useCallback(() => {

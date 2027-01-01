@@ -4539,5 +4539,6 @@
   "No internet. It tries again by itself.": "انٹرنیٹ نہیں ہے۔ دوبارہ کوشش خود بخود ہو گی۔",
   "The server doesn't answer. It tries again by itself.": "سرور جواب نہیں دے رہا۔ دوبارہ کوشش خود بخود ہو گی۔",
   "It didn't arrive complete.": "یہ پوری نہیں پہنچی۔",
-  "It is still on this computer.": "یہ اب بھی اس کمپیوٹر پر ہے۔"
+  "It is still on this computer.": "یہ اب بھی اس کمپیوٹر پر ہے۔",
+  "from :name": ":name سے"
 }

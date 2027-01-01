@@ -7,19 +7,20 @@
 // the call choice's buttons) from their helpers in the same language, and the hook's (useLibraryQueue: its questions,
 // its notices, the language question) in the window's language, as the v2 Library asks it.
 import { Fragment, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
-import type { LibraryItem, PendingItem, UploadItem } from "../../lib/ipc";
+import type { LibraryItem, PendingItem, UploadItem, ViewsSummary } from "../../lib/ipc";
 import type { NoticeTarget } from "../../lib/notice";
 import { MAIN_LANGUAGES, MORE_LANGUAGES, menuLabel } from "../../lib/languages";
 import { formatDuration, formatWhen, sourceAppLabel, whenParts } from "../../lib/format";
 import { claimTitle, heldLine, pendingTitle, queueSource, waitingLine, waitingSummary } from "../../lib/pending";
 import { stoppedLine } from "../../lib/progress";
-import { landed } from "../../lib/uploadsNow";
+import { importingDone, useImporting } from "../../lib/importing";
+import { landed, takenOut } from "../../lib/uploadsNow";
 import type { LibraryQueueState } from "../../views/main/LibraryQueue";
 import { Banner, Button, Card, Dialog, Icons, List, ListRow, TextField } from "../components";
 import { Menu, type MenuItem } from "../components/Menu";
 import { SourceAvatar } from "./SourceAvatar";
 import { FileRow, WayAct, WayRow } from "./WayRow";
-import { rowDuration, rowState } from "./model";
+import { rowDuration, rowState, wayOf } from "./model";
 import { CALL_WORDS } from "../../lib/callChoice";
 import { heldRowLine, heldTooLong, openFreeUp, useKnownStorage } from "../../lib/storage";
 import "../storage/storage.css";
@@ -125,18 +126,87 @@ export function filesOf(q: Pick<LibraryQueueState, "uploads" | "importing" | "ve
   ].filter(({ item }) => !item.sessionId || !listed?.has(item.sessionId));
 }
 
+/** A file of the group Importing that the server has already: its recording, drawn by the page as a row of its list. */
+export type Coming = { id: string; row: ReactNode };
+
+/** How long a file that became ready shows it where it stood, before it goes to its day: the eye reads its new name first. */
+export const READY_MS = 1_200;
+
+/**
+ * The files this computer brought in that the server has and that aren't ready yet, in the order they went up: they stand
+ * in the group Importing until they are. One that becomes ready there says so in its place (its circle fills, its name
+ * comes) and goes to its day a moment later; one that stopped, or was ready all along, is its day's at once. None comes
+ * back, whatever is done with it later.
+ */
+export function useComing(items: readonly LibraryItem[] | null, summaryFor: (item: LibraryItem) => ViewsSummary | null | undefined): readonly LibraryItem[] {
+  const ids = useImporting();
+  /** Those this page showed on their way, by the last drawing. */
+  const seen = useRef<ReadonlySet<string>>(new Set());
+  const found = useMemo(() => {
+    const coming: LibraryItem[] = [];
+    const ready: string[] = [];
+    const done: string[] = [];
+    const byId = new Map(ids.length ? (items ?? []).map((i) => [i.id, i]) : []);
+    for (const id of ids) {
+      const item = byId.get(id);
+      if (!item || item.deleted) continue;
+      const state = rowState(item);
+      const way = wayOf(item, state, summaryFor(item));
+      if (way?.step === "upload") continue;
+      if (way || (!state && seen.current.has(id))) coming.push(item);
+      if (!way) (!state && seen.current.has(id) ? ready : done).push(id);
+    }
+    return { coming, ready, done };
+  }, [ids, items, summaryFor]);
+  /** Each ready one's own moment: files that are ready one after the other never keep one another there. */
+  const leaving = useRef(new Map<string, number>());
+  useEffect(() => {
+    seen.current = new Set(found.coming.map((i) => i.id));
+    importingDone(found.done);
+    for (const id of found.ready) {
+      if (leaving.current.has(id)) continue;
+      leaving.current.set(id, window.setTimeout(() => {
+        leaving.current.delete(id);
+        importingDone([id]);
+      }, READY_MS));
+    }
+  }, [found]);
+  useEffect(() => {
+    const timers = leaving.current;
+    return () => {
+      for (const timer of timers.values()) window.clearTimeout(timer);
+      timers.clear();
+    };
+  }, []);
+  return found.coming;
+}
+
 /** More files than this stand behind one line: how many, and the one that goes up now. Show all lists them. */
 export const FEW_FILES = 3;
-/** What that line leaves in sight (in the queue's order): the file that goes up now, and the first that need the person. */
-export function foldedFiles<T extends { item: UploadItem; land: boolean }>(files: readonly T[]): T[] {
-  const now = files.find((f) => f.item.state === "uploading") ?? files.find((f) => f.item.state !== "failed");
-  const stopped = files.filter((f) => f.item.state === "failed").slice(0, FEW_FILES);
+/**
+ * What that line leaves in sight (in the group's order): the file that goes up now, else the first that is on its way,
+ * and the first that need the person.
+ */
+export function foldedFiles<T extends { state: UploadItem["state"] | "coming" }>(files: readonly T[]): T[] {
+  const now = files.find((f) => f.state === "uploading") ?? files.find((f) => f.state !== "failed");
+  const stopped = files.filter((f) => f.state === "failed").slice(0, FEW_FILES);
   return files.filter((f) => f === now || stopped.includes(f));
 }
+/** Files in the order they went up (`order`, by their ids on the server); those without an id yet come after, as the queue has them. */
+export function inTheirOrder<T extends { session: string | null }>(files: readonly T[], order: readonly string[]): T[] {
+  const place = (f: T) => {
+    const at = f.session ? order.indexOf(f.session) : -1;
+    return at < 0 ? order.length : at;
+  };
+  return [...files].sort((a, b) => place(a) - place(b));
+}
+
+/** One file of the group Importing: still in this computer's queue, or a recording of the server's that isn't ready yet. */
+type FileOnWay = { key: string; session: string | null } & ({ state: "coming"; row: ReactNode } | { state: UploadItem["state"]; item: UploadItem; land: boolean });
 
 /** The recordings in the queue that are in the server's list too, by their id there (useNotUploaded). */
 export type NotUploaded = {
-  /** Its sound isn't there yet: it stands in the queue, which opens its page, and its own row is left out. */
+  /** Its sound isn't there yet: it stands in the queue, which opens its page, and its own row is left out; so is one the person took out, which the server is about to forget. */
   queued: ReadonlySet<string>;
   /** The server has its sound after all: its own row says how far it is, and the queue leaves it out. */
   listed: ReadonlySet<string>;
@@ -160,7 +230,8 @@ export function useNotUploaded(q: LibraryQueueState, items: readonly LibraryItem
     const queued = new Set<string>();
     const listed = new Set<string>();
     for (const i of items ?? []) {
-      if (i.deleted || !(waiting.has(i.id) || known.has(i.id) || done.has(i.id))) continue;
+      const out = takenOut(i.id);
+      if (i.deleted || !(out || waiting.has(i.id) || known.has(i.id) || done.has(i.id))) continue;
       const state = rowState(i)?.key;
       // One that is through has failed only where its transcript has: its own row says that.
       const there = known.has(i.id) || !(done.has(i.id) ? state !== "failed" && WITHOUT_SOUND.includes(state) : WITHOUT_SOUND.includes(state));
@@ -196,7 +267,7 @@ export function queueNotice(say: (text: string, action?: { label: string; run: (
  * follows the core's events while this list is away (Trash, a selection, a recording open), so what the header says
  * about it is right the moment the list is back. `openWaiting`: the Waiting place is open, so its calls are listed.
  */
-export function QueueV2({ queue: q, reviewRequest, openWaiting = false, parts = "all", known, onOpen, compact = false }: {
+export function QueueV2({ queue: q, reviewRequest, openWaiting = false, parts = "all", known, coming = [], onOpen, compact = false }: {
   queue: LibraryQueueState;
   reviewRequest?: { seq: number } | null;
   openWaiting?: boolean;
@@ -209,6 +280,8 @@ export function QueueV2({ queue: q, reviewRequest, openWaiting = false, parts = 
   parts?: "all" | "needs" | "progress";
   /** The uploads the server's list has too, so none stands twice, and what opens the page of one. */
   known?: NotUploaded;
+  /** The imported files that are transcribed or improved (useComing): they stand with those that still go up. */
+  coming?: readonly Coming[];
   onOpen?: (sessionId: string) => void;
   /** The list's density: its rows here are as high. */
   compact?: boolean;
@@ -218,7 +291,12 @@ export function QueueV2({ queue: q, reviewRequest, openWaiting = false, parts = 
   // one the server's list says more of is left to that list.
   const elsewhere = (u: UploadItem) => !!u.sessionId && !!known?.listed.has(u.sessionId);
   const failed = parts === "needs" ? q.failed : q.failed.filter((u) => !elsewhere(u) && (parts === "all" || !u.imported));
-  const files = parts === "needs" ? [] : filesOf(q, known?.listed).filter((f) => parts === "progress" || f.item.state !== "failed");
+  const order = useImporting();
+  const files: FileOnWay[] = parts === "needs" ? [] : inTheirOrder([
+    ...coming.map(({ id, row }) => ({ key: id, session: id, state: "coming" as const, row })),
+    ...filesOf(q, known?.listed).filter((f) => parts === "progress" || f.item.state !== "failed")
+      .map(({ item, land }) => ({ key: item.id, session: item.sessionId ?? null, state: land ? "verifying" as const : item.state, item, land })),
+  ], order);
   const verifying = q.verifying.filter((u) => !u.imported && !elsewhere(u));
   const held = heldGroups(q);
   const claim = claimShown(q);
@@ -265,7 +343,7 @@ export function QueueV2({ queue: q, reviewRequest, openWaiting = false, parts = 
   most.current = files.length === 0 ? 0 : Math.max(most.current, files.length);
   const many = most.current > FEW_FILES;
   // Nothing of them goes on: they are not being imported, they are not uploaded.
-  const stopped = files.length > 0 && files.every((f) => f.item.state === "failed");
+  const stopped = files.length > 0 && files.every((f) => f.state === "failed");
   const [unfolded, setUnfolded] = useState(false);
   useEffect(() => {
     if (files.length === 0) setUnfolded(false);
@@ -282,7 +360,7 @@ export function QueueV2({ queue: q, reviewRequest, openWaiting = false, parts = 
     if (!left || left.row.isConnected) return;
     leaves.current = null;
     if (document.activeElement && document.activeElement !== document.body) return;
-    const next = left.near.find((el) => el?.isConnected)?.querySelector<HTMLElement>(".el-way__act");
+    const next = left.near.find((el) => el?.isConnected)?.querySelector<HTMLElement>(".el-way__act, [data-row-id]");
     (next ?? document.querySelector<HTMLElement>(".el-lib-list [data-row-id]"))?.focus();
   });
   // Recordings kept here for full storage show in every part: on their way, and waiting on the person to free up space.
@@ -296,10 +374,10 @@ export function QueueV2({ queue: q, reviewRequest, openWaiting = false, parts = 
     void q.cancelImport(item);
   };
   const inSight = many && !unfolded ? foldedFiles(files) : files;
-  const fileRows = inSight.map(({ item, land }) => (
-    <FileRow key={item.id} item={item} land={land} many={many && unfolded} compact={compact} busy={busy === item.id} onOpen={opens(item)}
-      onCancel={(keys) => cancel(item, keys)} onRetry={() => void q.retry(item)} />
-  ));
+  const fileRows = inSight.map((f) => (f.state === "coming" ? <Fragment key={f.key}>{f.row}</Fragment> : (
+    <FileRow key={f.key} item={f.item} land={f.land} many={many && unfolded} compact={compact} busy={busy === f.item.id} onOpen={opens(f.item)}
+      onCancel={(keys) => cancel(f.item, keys)} onRetry={() => void q.retry(f.item)} />
+  )));
   /** Try again, where it can help. */
   const again = (item: UploadItem) => stoppedLine(item.lastError).again && <WayAct main disabled={busy === item.id} onClick={() => void q.retry(item)}>{t("Try again")}</WayAct>;
   const unfold = many && (unfolded || inSight.length < files.length) && (

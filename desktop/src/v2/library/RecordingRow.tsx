@@ -20,7 +20,7 @@ import { hasSourceLogo, SourceLogo } from "../../components/SourceLogos";
 import { Badge, Icon, Icons, LabelDot, LabelMark, PickBox, Ring } from "../components";
 import type { RowModel } from "./model";
 import { sourceWords } from "./SourceAvatar";
-import { t } from "../../i18n";
+import { lineDir, t } from "../../i18n";
 import { ScreensMark } from "./screens";
 
 const AVATAR_ICONS = { mic: Icons.VoiceNoteIcon, calendar: Icons.CalendarIcon, person: Icons.UserIcon, file: Icons.WaveIcon } as const;
@@ -29,14 +29,15 @@ const AVATAR_ICONS = { mic: Icons.VoiceNoteIcon, calendar: Icons.CalendarIcon, p
  * Line 2's words: the first words, in the recording's own language (an Arabic line in the Arabic face), or the state
  * (grey; only Failed · Retry is in the danger colour, with its icon).
  */
-export function RowMetaText({ r }: { r: Pick<RowModel, "meta" | "state" | "converting" | "words" | "wordsLang"> }) {
+export function RowMetaText({ r }: { r: Pick<RowModel, "meta" | "state" | "converting" | "words" | "wordsLang"> & Partial<Pick<RowModel, "from">> }) {
   const heard = r.words && r.wordsLang && r.meta.endsWith(r.words) ? r.words : null;
   const failed = r.state?.tone === "danger";
   const tone = failed ? " el-rec-state--danger" : r.state ? " el-rec-state--quiet" : "";
   return (
     <span className={`el-rec-state${tone}`} data-state={r.state?.key} data-testid={r.converting === "making" ? "row-converting" : undefined}>
       {failed && <Icon icon={Icons.RefreshIcon} />}
-      <span dir="auto">{heard ? <>{r.meta.slice(0, -heard.length)}<span lang={r.wordsLang}>{heard}</span></> : r.meta}</span>
+      {/* A file's Latin name opens the line, and the browser's "auto" would read the whole line by it. */}
+      <span dir={r.from ? lineDir(r.meta) : "auto"}>{heard ? <>{r.meta.slice(0, -heard.length)}<span lang={r.wordsLang}>{heard}</span></> : r.meta}</span>
     </span>
   );
 }
