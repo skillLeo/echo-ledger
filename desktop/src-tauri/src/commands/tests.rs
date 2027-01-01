@@ -1321,8 +1321,11 @@ fn a_forgotten_pin_never_leaves_a_sign_in_without_its_lock() {
     let dir = tempfile::tempdir().unwrap();
     let state = with_a_lock(dir.path());
     state.token_store.save("7|eld_A").unwrap();
+    state.note_sign_in("https://ledger.example.test", &[], "01JB", "Work laptop").unwrap();
     forget_app_lock(&state).unwrap();
     assert_eq!((state.token_store.load(), state.token_store.app_lock()), (Ok(None), Ok(None)));
+    let told = crate::sign_outs::waiting(state.token_store.as_ref(), None, 0);
+    assert_eq!(told.iter().map(|e| (e.server.as_str(), e.key.as_str())).collect::<Vec<_>>(), [("https://ledger.example.test", "7|eld_A")], "its server hears of it");
     // It lets go of the sign-in no more: the lock stays with it.
     struct Keeps(crate::net::keychain::MemoryStore);
     impl TokenStore for Keeps {
@@ -1357,6 +1360,53 @@ fn a_forgotten_pin_never_leaves_a_sign_in_without_its_lock() {
     forget_app_lock(&state).unwrap();
     assert!(!state.lock.is_locked(), "this run goes to the sign-in page");
     assert!(next_start(state).lock.is_locked(), "the next one is locked beside the sign-in that stayed");
+}
+
+#[test]
+fn a_person_without_a_lock_is_not_kept_out_by_one_read_that_failed() {
+    use crate::net::keychain::{MemoryStore, TokenStore};
+    /// The lock can't be read the first time; the sign-in can.
+    struct OnceBusy(MemoryStore, std::sync::atomic::AtomicBool);
+    impl TokenStore for OnceBusy {
+        fn load(&self) -> Result<Option<String>, String> {
+            self.0.load()
+        }
+        fn save(&self, token: &str) -> Result<(), String> {
+            self.0.save(token)
+        }
+        fn forget(&self) -> Result<(), String> {
+            self.0.forget()
+        }
+        fn sign_out(&self, ending: Option<crate::sign_outs::Ending>) -> Result<(), String> {
+            self.0.sign_out(ending)
+        }
+        fn sign_outs(&self, change: &mut dyn FnMut(&mut Vec<crate::sign_outs::Ending>)) -> Result<Vec<crate::sign_outs::Ending>, String> {
+            self.0.sign_outs(change)
+        }
+        fn app_lock(&self) -> Result<Option<crate::lock::AppLock>, String> {
+            if self.1.swap(false, std::sync::atomic::Ordering::SeqCst) { Err("busy".into()) } else { self.0.app_lock() }
+        }
+        fn set_app_lock(&self, lock: Option<crate::lock::AppLock>) -> Result<(), String> {
+            self.0.set_app_lock(lock)
+        }
+    }
+    // (the lock that is there, whether the sign-in was taken away meanwhile): only a lock that is off, or none, opens it.
+    for (lock, taken_away, shut) in [(None, false, false), (Some(false), false, false), (Some(true), false, true), (None, true, true)] {
+        let dir = tempfile::tempdir().unwrap();
+        let mut state = crate::AppState::load(dir.path().to_path_buf(), None);
+        state.token_store = Box::new(OnceBusy(MemoryStore::default(), true.into()));
+        state.token_store.save("7|eld_A").unwrap();
+        state.token_store.set_app_lock(lock.map(|on| crate::lock::AppLock { pin_hash: crate::lock::hash_pin("2468"), on })).unwrap();
+        state.load_token();
+        state.settle_app_lock();
+        assert!(state.lock.is_locked(), "nobody knows yet");
+        if taken_away {
+            state.token_store.forget().unwrap();
+        }
+        // The window asks how it stands, and the key store answers by now.
+        let status = lock_status_of(&state);
+        assert_eq!((status.locked, status.has_pin), (shut, lock.is_some()), "{lock:?} {taken_away}");
+    }
 }
 
 #[test]
@@ -1453,4 +1503,18 @@ fn another_person_who_signs_in_finds_nothing_of_the_last_one() {
     let memory = at("    if !same_person {\n        crate::dictation::cancel(app);\n");
     assert!(asked < lock && at("roll_back_keychain(&state, previous, settings_back, &signing_in);") < memory && memory < at("refresh_library_inner(app)"), "{adopt}");
     assert!(memory < at("*library = LibraryCache::default();") && at("*library = LibraryCache::default();") < at("remove_file(paths::library(&state.data_dir))"), "a refresh that was on its way has written by then");
+    assert!(at("remove_file(paths::library(&state.data_dir))") < at("crate::taskbar::recent_now(app);"), "Windows' own list of them too");
+    // The same person who signs in again goes on dictating, into their own list.
+    assert!(adopt.contains("    } else {\n        // Their own dictation goes on through it, and its text into their list.\n        state.dictation_sign_in.store("), "{adopt}");
+}
+
+#[test]
+fn a_sign_in_cut_short_that_waits_shows_no_list_of_recordings() {
+    // The list on the disk may be the last person's: it goes when that sign-in is finished (`owner::finish_cut_short`).
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(paths::library(dir.path()), r#"{"since":"x","items":[{"id":"s1","updated_at":"2026-10-25T10:00:00Z"}]}"#).unwrap();
+    let loaded = |dir: &std::path::Path| crate::AppState::load(dir.to_path_buf(), None).library.try_lock().unwrap().items.len();
+    assert_eq!(loaded(dir.path()), 1);
+    crate::owner::begin_sign_in(dir.path(), "https://ledger.example.test", &[]).unwrap();
+    assert_eq!(loaded(dir.path()), 0);
 }

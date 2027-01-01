@@ -50,7 +50,11 @@ pub fn add(waiting: &mut Vec<Ending>, ending: Ending) {
 /// The sign-in that is here now, as the one that ends; none while nobody is signed in. Read while no sign-in or sign-out
 /// can change it (`AppState::sign_in_lock`): a key never goes to the server of another sign-in.
 pub fn of(state: &AppState) -> Option<Ending> {
-    let key = state.token.lock().unwrap_or_else(|p| p.into_inner()).clone()?;
+    with_key(state, state.token.lock().unwrap_or_else(|p| p.into_inner()).clone()?)
+}
+
+/// The sign-in of `key`, which this computer's settings name the server of.
+pub fn with_key(state: &AppState, key: String) -> Option<Ending> {
     let settings = state.settings();
     Some(Ending { server: settings.server_url?, pins: settings.pins, key, at: chrono::Utc::now().timestamp() })
 }

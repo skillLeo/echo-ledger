@@ -281,7 +281,8 @@ impl AppState {
         // The token is read by `load_token`, once this state is managed: the keychain may wait on its prompt (a build
         // without a Developer ID), and nothing that asks for the state may find it missing meanwhile.
         let token = None;
-        let library = LibraryCache::load(&paths::library(&data_dir));
+        // While a sign-in that a crash cut short waits to be finished, the list may be another person's: it is read anew.
+        let library = if cut_short == owner::CutShort::Nothing { LibraryCache::load(&paths::library(&data_dir)) } else { LibraryCache::default() };
         // Until the key store says it (`settle_app_lock`).
         let settings_locked = settings.app_lock;
         // Another copy of EchoLedger (an update, another signature) asks for its permissions afresh: macOS may not have
@@ -438,6 +439,12 @@ impl AppState {
             return Ok(known);
         }
         let lock = self.token_store.app_lock()?;
+        // It was shut at the start only because nobody knew. There is none, or it is off, and the sign-in is the one that was
+        // read then: whoever took the lock away took that too.
+        let here = self.token.lock().unwrap_or_else(|p| p.into_inner()).clone();
+        if !lock.as_ref().is_some_and(|lock| lock.on) && here.is_some() && self.token_store.load() == Ok(here) {
+            self.lock.set_locked(false);
+        }
         self.lock.know(lock.clone());
         Ok(lock)
     }
