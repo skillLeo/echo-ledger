@@ -1,5 +1,6 @@
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useStickyHeight } from "../../lib/stickyHeight";
+import { isAnswerLost } from "../../lib/connection";
 import { useHeld } from "../../lib/useHeld";
 import { hoursWords, useTrashKeepHours } from "../../lib/trash";
 import { listen } from "@tauri-apps/api/event";
@@ -108,6 +109,8 @@ function withUnsureMarks(text: string): ReactNode {
 
 /** Tooltips of what the engine was not sure of (kept as heard). */
 const UNSURE_WORD = "Not sure of this word. Click to hear it.";
+/** Where typed words are that were not saved, once their page was left. */
+const STAYS = "What you typed stays in its line until you close this window.";
 const UNSURE_LINE = "The engine was not sure of this line. Click to hear it.";
 
 /** List or Table, kept on this computer. */
@@ -1047,6 +1050,12 @@ export function LibraryView({ notify, focus = null, onFocusHandled, openRequest 
     settleLines(transcript.id, transcript.segments.map((s) => s.text));
   }, [transcript]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  const mounted = useRef(true);
+  useEffect(() => {
+    // Said again here: in a development build every effect ends once and starts anew.
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
   /** As the page is drawn: a field that closes sends its words when another recording may have come already. */
   const ofPage = transcriptOf.current;
   /** Words typed over `base` go to the server. `waited`: they waited under the line, and go over what stands there now ("Try again"). */
@@ -1067,17 +1076,21 @@ export function LibraryView({ notify, focus = null, onFocusHandled, openRequest 
       setLearn(rules);
       setVocabTerms(rules.length > 0 ? [] : newTerms(before, text));
     } catch (e) {
+      const onPage = mounted.current && shownTranscript.current === id;
       const now = newerTranscript(e);
       if (now?.segments.length) {
         // Another sign-in meanwhile: its window has none of these words, and hears nothing of them.
         if (!lineOutdated(id, index, line, now)) return;
         // Another version waits while a line has the keyboard (`finalId`); the same one leaves what is typed there alone.
-        if (shownTranscript.current === id && !(now.id !== id && typingNow.current !== null)) setTranscript(now);
-        else notify(`Your changes to ${recordingName(session.title)} weren't saved: What you typed stays in its line until you close this window.`, true, { kind: "recording", id: session.id });
+        if (onPage && !(now.id !== id && typingNow.current !== null)) setTranscript(now);
+        else notify(`Your changes to ${recordingName(session.title)} weren't saved: ${STAYS}`, true, { kind: "recording", id: session.id });
         if (now.id !== id) api.refreshLibrary().then(setItems).catch(() => undefined);
         return;
       }
-      if (lineRefused(id, index, line, errorMessage(e))) notify(errorMessage(e), true);
+      const why = errorMessage(e);
+      if (!lineRefused(id, index, line, why)) return;
+      if (onPage) notify(why, true);
+      else notify(`Your changes to ${recordingName(session.title)} ${isAnswerLost(why) ? "may not be" : "weren't"} saved: ${why} ${STAYS}`, true, { kind: "recording", id: session.id });
     }
   };
 

@@ -1563,6 +1563,24 @@ describe("transcript tools in the library (B6-B12)", () => {
       expect(detail().querySelector(".seg-waiting-words")).toBeNull();
     });
 
+    it.each([
+      ["line_changed", "Your changes to Zoom with Acme weren't saved: What you typed stays in its line until you close this window."],
+      ["You're offline. Check your internet connection and try again.", "Your changes to Zoom with Acme weren't saved: You're offline. Check your internet connection and try again. What you typed stays in its line until you close this window."],
+      ["The server took too long to answer. Try again in a moment.", "Your changes to Zoom with Acme may not be saved: The server took too long to answer. Try again in a moment. What you typed stays in its line until you close this window."],
+    ])("the page was left before the answer (%s): the window says where the words are", async (why, said) => {
+      const { notify, unmount } = await renderLibrary();
+      const t = TRANSCRIPTS["tr-a"];
+      await selectItem("Zoom with Acme", t.segments[0].text);
+      fireEvent.click(within(detail()).getByRole("button", { name: "Edit text" }));
+      let refuse: () => void = () => undefined;
+      respondWith("transcript_edit", () => new Promise((_, no) => { refuse = () => no(why === "line_changed" ? { code: why, message: "changed", transcript: withLine(t, 0, "Hello, this is Tom.") } : why); }));
+      await type(0, "Hello, this is Farah.");
+      unmount();
+      refuse();
+      await flushAsync();
+      expect(notify.mock.calls).toEqual([[said, true, { kind: "recording", id: "a" }]]);
+    });
+
     it("another sign-in before the answer comes: nothing of the words is kept, said or read again", async () => {
       const { notify } = await renderLibrary();
       const t = TRANSCRIPTS["tr-a"];

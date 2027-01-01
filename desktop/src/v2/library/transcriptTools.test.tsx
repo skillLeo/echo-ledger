@@ -528,6 +528,47 @@ describe("transcript tools", () => {
     });
   });
 
+  describe("the answer to a save got lost, and the person wants the old words back", () => {
+    const LOST = "The server took too long to answer. Try again in a moment.";
+    const old = "Hello, this is Sam.";
+    it.each([
+      ["typed back", (box: HTMLElement) => { fireEvent.change(box, { target: { value: old } }); fireEvent.blur(box); }],
+      ["Esc", (box: HTMLElement) => void fireEvent.keyDown(box, { key: "Escape" })],
+    ])("%s: they are sent too, for the server may have saved the first ones", async (_, back) => {
+      // It had: only its answer was lost.
+      const t = makeTranscript({ id: "tr-1" });
+      let there = t;
+      let lost = true;
+      respondWith("transcript_edit", (a) => {
+        const { index, text, was } = a as { index: number; text: string; was: string };
+        const now = there.segments[index].text;
+        if (!sameWords(now, was) && !sameWords(now, text)) return Promise.reject({ code: "line_changed", message: "changed", transcript: there });
+        there = { ...there, segments: there.segments.map((s, i) => (i === index ? { ...s, text } : s)) };
+        return lost ? Promise.reject(LOST) : there;
+      });
+      await open();
+      fireEvent.click(within(tools()).getByRole("button", { name: "Edit text" }));
+      fireEvent.click(screen.getByRole("button", { name: /^Edit line 1:/ }));
+      const box = () => screen.getByRole("textbox", { name: "Edit line" });
+      fireEvent.change(box(), { target: { value: "Hello, this is Farah." } });
+      fireEvent.blur(box());
+      await act(flushAsync);
+      lost = false;
+      back(box());
+      await act(flushAsync);
+      expect(callsOf("transcript_edit").map((c) => [c.text, c.was])).toEqual([["Hello, this is Farah.", old], [old, old]]);
+      // So the page shows what the server has, and the person decides.
+      expect(lines()[0]).toBe("Hello, this is Farah.");
+      const waits = document.querySelector<HTMLElement>(".el-line-waiting")!;
+      expect(waits).toHaveTextContent(old);
+      fireEvent.click(within(waits).getByRole("button", { name: "Try again" }));
+      await act(flushAsync);
+      expect(there.segments[0].text).toBe(old);
+      expect(lines()[0]).toBe(old);
+      expect(document.querySelector(".el-line-waiting")).toBeNull();
+    });
+  });
+
   describe("a line that has a newer text than the one that was typed over: never hidden, never overwritten by itself", () => {
     const NO_NET = "You're offline. Check your internet connection and try again.";
     const CHANGED = "This line has a newer text now. What you typed wasn't saved.";
