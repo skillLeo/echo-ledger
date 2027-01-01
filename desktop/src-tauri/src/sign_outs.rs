@@ -97,9 +97,10 @@ async fn told(ending: &Ending) -> AppResult<bool> {
     ApiClient::new(&ending.server, &ending.pins, Some(ending.key.clone()))?.sign_out_here().await
 }
 
-/// The wait after that many tries in a row which left something: a minute, then twice as long each time, an hour at most.
+/// The wait after that many tries in a row which left something: a minute, then twice as long each time, and five minutes
+/// at most, as nobody tells when the internet is back.
 fn pause(tries: u32) -> Duration {
-    Duration::from_secs((60 << tries.saturating_sub(1).min(6)).min(60 * 60))
+    Duration::from_secs((60 << tries.saturating_sub(1).min(3)).min(5 * 60))
 }
 
 /// At the start, after each sign-out, and again later as long as a server is still to be told.
@@ -108,8 +109,12 @@ pub fn spawn(app: AppHandle) {
         let state = app.state::<AppState>();
         let mut tries = 0;
         loop {
-            let here = state.token.lock().unwrap_or_else(|p| p.into_inner()).clone();
-            let waiting = waiting(state.token_store.as_ref(), here.as_deref(), chrono::Utc::now().timestamp());
+            let waiting = {
+                // Not in the middle of a sign-out: the key that ends would still look like the one that is here.
+                let _one_at_a_time = state.sign_in_lock.lock().await;
+                let here = state.token.lock().unwrap_or_else(|p| p.into_inner()).clone();
+                waiting(state.token_store.as_ref(), here.as_deref(), chrono::Utc::now().timestamp())
+            };
             let mut left = false;
             if !waiting.is_empty() {
                 let _ = tokio::time::timeout(LAST_UPLOAD, state.upload_round.lock()).await;
@@ -155,7 +160,7 @@ mod tests {
 
     #[test]
     fn a_server_that_does_not_answer_is_asked_less_and_less_often() {
-        assert_eq!([1, 2, 3, 6, 7, 8, 500].map(|n| pause(n).as_secs() / 60), [1, 2, 4, 32, 60, 60, 60]);
+        assert_eq!([1, 2, 3, 4, 5, 500].map(|n| pause(n).as_secs() / 60), [1, 2, 4, 5, 5, 5]);
     }
 
     #[test]
@@ -215,5 +220,15 @@ mod tests {
         let actions = include_str!("actions.rs");
         assert!(actions.contains("let _round = state.upload_round.lock().await;\n                run_upload_cycle(&app).await;"));
         assert!(include_str!("lib.rs").contains("actions::spawn_upload_worker(handle.clone());\n            sign_outs::spawn(handle.clone());"));
+        // What waits is read while nobody signs in or out, and that lock is let go before a server is asked.
+        let source = include_str!("sign_outs.rs");
+        let sender = &source[source.find("pub fn spawn(app: AppHandle) {").unwrap()..];
+        let (held, here, let_go, told) = (
+            at(sender, "let _one_at_a_time = state.sign_in_lock.lock().await;"),
+            at(sender, "let here = state.token.lock()"),
+            at(sender, "            };\n"),
+            at(sender, "tell(state.token_store.as_ref(), waiting).await"),
+        );
+        assert!(held < here && here < let_go && let_go < told);
     }
 }
