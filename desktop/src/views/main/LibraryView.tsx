@@ -17,7 +17,7 @@ import { MoveRecordingsDialog, moveRecordings, movedText } from "./ProjectDialog
 import { playerLength, activeIndex, activeWord, continuesTurn, findMatches, hasUncertainWords, KEY_SECONDS, newTerms, playerKey, skipTarget, snippetParts, speakerLabels, speakerName, uncertainWord } from "../../lib/player";
 import { fixPlaces, heardLine, piecesOf, viewLine, type Place } from "../../lib/lineMarks";
 import { ExportMenu, FindBar, HistoryPanel, LearnOfferBar, PlayerControls, PlayerDock, ReplaceBar, SpeakersPanel, SuggestionPop, VocabularyHint, WaitingLine, Waveform } from "./TranscriptTools";
-import { bringLines, giveUpLine, hasNewerText, lineOutdated, lineRefused, lineSaved, momentOf, sendingLine, settleLines, useUnsavedLines, type UnsavedLine } from "../../v2/library/unsavedLines";
+import { bringLines, giveUpLine, hasNewerText, lineBack, lineOutdated, lineRefused, lineSaved, momentOf, sendingLine, settleLines, useUnsavedLines, type UnsavedLine } from "../../v2/library/unsavedLines";
 import { ShareDialog } from "./ShareDialog";
 import { copiedTranscript, DEFAULT_UNSURE, formatDuration, formatWhen, timestamp, whenPart, whenParts, type UnsureMarkers } from "../../lib/format";
 import { bookmarksOf, namesOf, filterByTag, itemState, LIVE_STATUS_MS, libraryTags, needsLiveStatus, recordingName, searchItems, SORT_LABELS, sortItems, type Bookmark, type SortKey } from "../../lib/library";
@@ -1046,10 +1046,10 @@ export function LibraryView({ notify, focus = null, onFocusHandled, openRequest 
     const id = transcript.id;
     const session = current;
     const words = { text, base: waited?.base ?? before, recording: session.id, moment: waited?.moment ?? momentOf(transcript.segments[index]) };
-    const line = waited && sendingLine(id, index, words, waited);
+    const line = sendingLine(id, index, words, waited);
     try {
       const { learn: offers, ...edited } = await api.editTranscript(id, index, text, before);
-      if (line) lineSaved(id, index, line, edited);
+      lineSaved(id, index, line, edited);
       if (shownTranscript.current !== id) return;
       setTranscript(edited);
       // For a client's recording the server names the words worth a rule ("always write X as Y"); that offer takes
@@ -1060,14 +1060,14 @@ export function LibraryView({ notify, focus = null, onFocusHandled, openRequest 
     } catch (e) {
       const now = newerTranscript(e);
       if (now?.segments.length) {
-        lineOutdated(id, index, line ?? sendingLine(id, index, words), now);
+        // Another sign-in meanwhile: its window has none of these words, and hears nothing of them.
+        if (!lineOutdated(id, index, line, now)) return;
         if (shownTranscript.current === id) setTranscript(now);
         else notify(`Your changes to ${recordingName(session.title)} weren't saved: What you typed stays in its line until you close this window.`, true, { kind: "recording", id: session.id });
         if (now.id !== id) api.refreshLibrary().then(setItems).catch(() => undefined);
         return;
       }
-      if (line) lineRefused(id, index, line, errorMessage(e));
-      notify(errorMessage(e), true);
+      if (waited ? lineRefused(id, index, line, errorMessage(e)) : lineBack(id, index, line)) notify(errorMessage(e), true);
     }
   };
 

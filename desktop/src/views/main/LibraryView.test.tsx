@@ -1408,6 +1408,14 @@ describe("transcript tools in the library (B6-B12)", () => {
       return { ...t, segments: t.segments.map((s, i) => (i === index ? { ...s, text: text as string } : s)) };
     });
     const withLine = (t: TranscriptDetail, i: number, text: string) => ({ ...t, segments: t.segments.map((s, k) => (k === i ? { ...s, text } : s)) });
+    /** A better version, with one line more at the start; the Library names it from now on, or only once it is read again. */
+    const betterVersion = () => {
+      const t = TRANSCRIPTS["tr-a"];
+      return TRANSCRIPTS["tr-b"] = makeTranscript({ id: "tr-b", segments: [
+        { ...t.segments[0], start_ms: 0, end_ms: 20, text: "Good morning." }, { ...t.segments[0], start_ms: 30, text: "Hello, this is Samuel." }, ...t.segments.slice(1),
+      ] });
+    };
+    const naming = (id: string) => ITEMS.map((i) => (i.id === "a" ? { ...i, transcript: { ...i.transcript!, final_transcript_id: id } } : i));
     beforeEach(() => forgetUnsavedLines());
 
     it("the newer words stand in the line, the typed ones wait under it: Try again puts them there, Discard drops them", async () => {
@@ -1450,6 +1458,25 @@ describe("transcript tools in the library (B6-B12)", () => {
       expect(field(1)).toHaveValue("Another text.");
     });
 
+    it("another sign-in before the answer comes: nothing of the words is kept, said or read again", async () => {
+      const { notify } = await renderLibrary();
+      const t = TRANSCRIPTS["tr-a"];
+      await selectItem("Zoom with Acme", t.segments[0].text);
+      fireEvent.click(within(detail()).getByRole("button", { name: "Edit text" }));
+      for (const answer of [{ code: "line_changed", message: "changed", transcript: withLine(t, 0, "Hello, this is Tom.") }, { code: "transcript_replaced", message: "replaced", transcript: betterVersion() }, "You're offline."]) {
+        let refuse: (e: unknown) => void = () => undefined;
+        respondWith("transcript_edit", () => new Promise((_, no) => { refuse = no; }));
+        await type(0, `Mine ${typeof answer}`);
+        // The window does this when the sign-in changes.
+        act(() => forgetUnsavedLines());
+        const read = callsOf("library_refresh").length;
+        refuse(answer);
+        await flushAsync();
+        expect([box(), notify.mock.calls.length, callsOf("library_refresh").length]).toEqual([null, 0, read]);
+        expect(row(0).querySelector("textarea")?.defaultValue).toBe(t.segments[0].text);
+      }
+    });
+
     it("no connection at Try again: the words wait on, with the reason", async () => {
       await renderLibrary();
       await selectItem("Zoom with Acme", TRANSCRIPTS["tr-a"].segments[0].text);
@@ -1469,15 +1496,6 @@ describe("transcript tools in the library (B6-B12)", () => {
         expect(within(box(name)!).getByRole("alert")).toHaveTextContent(why);
       }
     });
-
-    /** A better version, with one line more at the start; the Library names it from now on, or only once it is read again. */
-    const betterVersion = () => {
-      const t = TRANSCRIPTS["tr-a"];
-      return TRANSCRIPTS["tr-b"] = makeTranscript({ id: "tr-b", segments: [
-        { ...t.segments[0], start_ms: 0, end_ms: 20, text: "Good morning." }, { ...t.segments[0], start_ms: 30, text: "Hello, this is Samuel." }, ...t.segments.slice(1),
-      ] });
-    };
-    const naming = (id: string) => ITEMS.map((i) => (i.id === "a" ? { ...i, transcript: { ...i.transcript!, final_transcript_id: id } } : i));
 
     it("another version is there by now: a refused line brings it and the Library is read again; words that wait go along with it", async () => {
       await renderLibrary();

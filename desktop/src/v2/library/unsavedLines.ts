@@ -93,6 +93,13 @@ export function lineRefused(transcript: string, index: number, line: UnsavedLine
   return true;
 }
 
+/** That try didn't save it, and its words still stand in the field they were typed in (the older page). False as above. */
+export function lineBack(transcript: string, index: number, line: UnsavedLine): boolean {
+  if (!isKept(transcript, index, line)) return false;
+  put(transcript, index, line, null);
+  return true;
+}
+
 /**
  * That try wasn't saved, because the recording has a newer text by now (`now`, from the server). The words wait under their
  * line there: another version's line is the one at the same moment. False when the words aren't kept any more, or `now` has
