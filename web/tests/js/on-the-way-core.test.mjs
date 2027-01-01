@@ -163,3 +163,14 @@ test('an upload the server was told of has stopped for every browser, until a pa
     assert.equal(core.unfinished({ held: true, mine: true, quiet: 5, said: true }), 'up');
     assert.equal(core.unfinished({ held: false, mine: false, quiet: 5 }), 'quiet');
 });
+
+test('a long file name keeps its end, which tells it from the next one', () => {
+    // The same as in tests/Feature/V2/OnTheWayTest.php.
+    for (const [name, head, tail] of [
+        ['WhatsApp Video 2027-01-01 at 09.14.22 (1)', 'WhatsApp Video 2027-01-01 at ', '09.14.22 (1)'],
+        ['WhatsApp Video 2027-01-01 at 09.14.22', 'WhatsApp Video 2027-01-01 at ', '09.14.22'],
+        ['AUD-20270101-WA00123456789012', 'AUD-20270101-WA0012', '3456789012'],
+        ['Interview', 'Interview', ''],
+        ['میٹنگ' + 'ا'.repeat(30), 'میٹنگ' + 'ا'.repeat(30), ''],
+    ]) assert.deepEqual(core.halves(name), [head, tail]);
+});

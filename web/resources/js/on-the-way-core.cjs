@@ -220,5 +220,19 @@
         return (upload.project || '') === (file.project || '') && spoken(upload.language) === spoken(file.language) ? 'goes' : 'same';
     }
 
-    return { restOf, median, nextPace, secondsLeft, perMinute, secondsToReady, isLong, nextSaid, nextStep, knownOf, lineFor, FEW, folded, isFilm, QUIET_S, unfinished };
+    /**
+     * A file's name in two parts, of which only the first gets shorter: its end tells it from the next one ("09.14.22 (1)").
+     * Cut at the last space that leaves 5 to 12 letters; without one only between plain letters and digits, as Urdu letters
+     * are joined. A short name stays one (the server's rows: OnTheWay::halves).
+     */
+    function halves(name) {
+        const all = Array.from(name || '');
+        if (all.length <= 24) return [name || '', ''];
+        let cut = 0;
+        for (let i = all.length - 13; i <= all.length - 6; i++) if (all[i] === ' ') cut = i + 1;
+        if (! cut && /^[\w.()-]{2}$/.test(all[all.length - 11] + all[all.length - 10])) cut = all.length - 10;
+        return cut ? [all.slice(0, cut).join(''), all.slice(cut).join('')] : [name, ''];
+    }
+
+    return { halves, restOf, median, nextPace, secondsLeft, perMinute, secondsToReady, isLong, nextSaid, nextStep, knownOf, lineFor, FEW, folded, isFilm, QUIET_S, unfinished };
 });

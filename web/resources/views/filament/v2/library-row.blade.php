@@ -39,7 +39,11 @@
             @if ($row['unread'])
                 <span class="v2-unread-dot" role="img" aria-label="{{ __('Not opened yet') }}" title="{{ __('Not opened yet') }}" data-unread></span>
             @endif
-            <span class="v2-row-title" dir="auto">{{ $row['title'] }}</span>
+            @if ($row['file_title'])
+                <span class="v2-row-title is-name" dir="auto" title="{{ $row['title'] }}">@include('filament.v2.name', ['name' => $row['title']])</span>
+            @else
+                <span class="v2-row-title" dir="auto">{{ $row['title'] }}</span>
+            @endif
             @foreach ($shownLabels as $label)
                 @include('filament.v2.library-row-label', ['label' => $label])
             @endforeach

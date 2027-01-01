@@ -106,14 +106,14 @@
                     {{-- Two lines, each as wide as the row: its name with the way out of it (and, with a pointer, when it will be ready in the same place); how it stands with what helps (on a touch screen with the time). --}}
                     <span class="v2-row-main">
                         <span class="v2-way-line">
-                            <span class="v2-row-title" dir="auto" x-text="nameOf(row)" x-bind:title="nameOf(row)"></span>
+                            <span class="v2-row-title is-name" dir="auto" x-bind:title="nameOf(row)"><span class="v2-name-head" x-text="halvesOf(row)[0]"></span><span class="v2-name-tail" x-text="halvesOf(row)[1]"></span></span>
                             <span class="v2-way-end">
                                 <span class="v2-way-when" x-bind:hidden="! soonOf(row)" x-text="soonOf(row)" data-ready-in></span>
                                 <button type="button" class="v2-way-act is-quiet" x-bind:hidden="! quietOf(row)" x-on:click="away(row, $event)" x-text="quietOf(row)" x-bind:aria-label="quietOf(row) + ': ' + nameOf(row)" data-way-cancel></button>
                             </span>
                         </span>
                         <span class="v2-way-line is-under">
-                            <span class="v2-way-says" x-bind:id="row.key + '-line'" x-bind:class="{ 'is-stopped': stoppedRed(row) }"><template x-if="stoppedRed(row)"><x-el.v2.icon name="warning" /></template><template x-if="row.item?.ready?.from"><span class="v2-row-from"><span x-text="row.item.ready.from[0]"></span><bdi x-text="row.item.ready.from[1]"></bdi><span x-text="row.item.ready.from[2]"></span></span></template><bdi x-text="lineOf(row)"></bdi><bdi class="v2-way-short" x-bind:hidden="! shortOf(row)" x-text="shortOf(row)"></bdi></span>
+                            <span class="v2-way-says" x-bind:id="row.key + '-line'" x-bind:class="{ 'is-stopped': stoppedRed(row) }"><template x-if="stoppedRed(row)"><x-el.v2.icon name="warning" /></template><template x-if="row.item?.ready?.from"><span class="v2-row-from"><span x-text="row.item.ready.from[0]"></span><bdi class="is-name"><span class="v2-name-head" x-text="nameHalves(row.item.ready.from[1])[0]"></span><span class="v2-name-tail" x-text="nameHalves(row.item.ready.from[1])[1]"></span></bdi><span x-text="row.item.ready.from[2]"></span></span></template><bdi x-text="lineOf(row)"></bdi><bdi class="v2-way-short" x-bind:hidden="! shortOf(row)" x-text="shortOf(row)"></bdi></span>
                             <span class="v2-way-end">
                                 <span class="v2-way-when" x-bind:hidden="! soonOf(row)" x-text="soonOf(row)"></span>
                                 <button type="button" class="v2-way-act is-main" x-bind:hidden="! canAgain(row)" x-on:click="again(row, $event)" x-text="againWord(row)" x-bind:aria-label="againWord(row) + ': ' + nameOf(row)" data-way-again></button>

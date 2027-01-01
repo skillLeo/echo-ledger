@@ -25,7 +25,11 @@
                         <a href="{{ $row['url'] }}" class="v2-row" data-recent="{{ $row['id'] }}">
                             @include('filament.v2.components.source-logo', ['app' => $row['app'], 'device' => $row['device_kind'], 'label' => $row['source_words'], 'fallback' => $row['icon']])
                             <span class="v2-row-main">
-                                <span class="v2-row-title" dir="auto">{{ $row['title'] }}</span>
+                                @if ($row['file_title'])
+                                    <span class="v2-row-title is-name" dir="auto" title="{{ $row['title'] }}">@include('filament.v2.name', ['name' => $row['title']])</span>
+                                @else
+                                    <span class="v2-row-title" dir="auto">{{ $row['title'] }}</span>
+                                @endif
                                 @if ($row['status'] !== null)
                                     <span class="v2-lib-line">
                                         <span @class(['v2-status', 'is-'.$row['status']['tone']]) data-recent-status="{{ $row['status']['state'] }}">

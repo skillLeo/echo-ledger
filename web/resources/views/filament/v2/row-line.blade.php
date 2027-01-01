@@ -5,7 +5,7 @@
 --}}
 @php($more ??= '')
 @if ($row['from'] !== null)
-    <span class="v2-row-meta v2-row-from" title="{{ implode('', $row['from']) }}"><span>{{ $row['from'][0] }}</span><bdi>{{ $row['from'][1] }}</bdi><span>{{ $row['from'][2].$more }}</span></span>
+    <span class="v2-row-meta v2-row-from" title="{{ implode('', $row['from']) }}"><span>{{ $row['from'][0] }}</span><bdi class="is-name">@include('filament.v2.name', ['name' => $row['from'][1]])</bdi><span>{{ $row['from'][2].$more }}</span></span>
 @elseif ($row['line'].$more !== '')
     <span class="v2-row-meta" dir="auto">{{ $row['line'].$more }}</span>
 @endif

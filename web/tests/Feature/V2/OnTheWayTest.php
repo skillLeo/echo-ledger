@@ -161,12 +161,12 @@ it('tells where a file went that is ready: its own title, and the old name until
     expect($feed['items'])->toBe([])
         ->and($feed['ended'])->toBe([['id' => (string) $made->id, 'ready' => true, 'name' => 'Delivery dates with Kestrel Foods', 'film' => true, 'from' => ['from ', 'WhatsApp Video 2027-01-01 at 09.14.22', ''], 'line' => 'The first pallets leave on Monday.']]);
     expect(wayRows($page->html())[(string) $made->id])->toContain('Delivery dates with Kestrel Foods')
-        ->toContain('title="from WhatsApp Video 2027-01-01 at 09.14.22"><span>from </span><bdi>WhatsApp Video 2027-01-01 at 09.14.22</bdi>');
+        ->toContain('title="from WhatsApp Video 2027-01-01 at 09.14.22"><span>from </span><bdi class="is-name"><span class="v2-name-head">WhatsApp Video 2027-01-01 at </span><span class="v2-name-tail">09.14.22</span>');
     // In Urdu the word comes after the name: in parts of its own, as a name in Latin letters would turn the line round and push it out of a narrow row.
     app()->setLocale('ur');
     $urdu = Livewire::test(ListCaptureSessions::class)->html();
     expect(wayFeed($urdu)['ended'][0]['from'])->toBe(['', 'WhatsApp Video 2027-01-01 at 09.14.22', ' سے']);
-    expect(wayRows($urdu)[(string) $made->id])->toContain('<bdi>WhatsApp Video 2027-01-01 at 09.14.22</bdi><span> سے</span>');
+    expect(wayRows($urdu)[(string) $made->id])->toMatch('~<span class="v2-name-tail">09.14.22</span>\s*(?:<!--.*?-->\s*)*</bdi><span> سے</span>~s');
     app()->setLocale('en');
 
     SessionOpen::mark((string) $made->id, $this->owner->id);
@@ -267,6 +267,21 @@ it('draws one that is ready beside others, and asks nothing more for each', func
         wayTranscript(wayUpload($this->owner, "$name.ogg", 10, ['status' => SessionStatus::Completed]), TranscriptStatus::Completed, ['text' => 'The first pallets leave on Monday.', 'completed_at' => now()]);
     }
     expect(wayFeed(Livewire::test(ListCaptureSessions::class)->html())['ended'])->toHaveCount(3);
+});
+
+it('shortens a long file name in its middle, and only a file name', function () {
+    // The same as in tests/js/on-the-way-core.test.mjs.
+    expect(OnTheWay::halves('WhatsApp Video 2027-01-01 at 09.14.22 (1)'))->toBe(['WhatsApp Video 2027-01-01 at ', '09.14.22 (1)'])
+        ->and(OnTheWay::halves('WhatsApp Video 2027-01-01 at 09.14.22'))->toBe(['WhatsApp Video 2027-01-01 at ', '09.14.22'])
+        ->and(OnTheWay::halves('AUD-20270101-WA00123456789012'))->toBe(['AUD-20270101-WA0012', '3456789012'])
+        ->and(OnTheWay::halves('Interview'))->toBe(['Interview', ''])
+        ->and(OnTheWay::halves('میٹنگ'.str_repeat('ا', 30))[1])->toBe('');
+
+    $file = wayTranscript(wayUpload($this->owner, 'WhatsApp Video 2027-01-01 at 09.14.22 (1).mp4', 10, ['status' => SessionStatus::Failed]), TranscriptStatus::Failed, ['error_code' => 'provider_timeout']);
+    $meeting = Fx::session($this->owner, $this->device, ['title' => 'Quarterly planning with the finance team 2027', 'status' => SessionStatus::Completed]);
+    $rows = wayRows(Livewire::test(ListCaptureSessions::class)->html());
+    expect($rows[(string) $file->id])->toContain('title="WhatsApp Video 2027-01-01 at 09.14.22 (1)"')->toContain('<span class="v2-name-tail">09.14.22 (1)</span>')
+        ->and($rows[(string) $meeting->id])->toContain('Quarterly planning with the finance team 2027</span>')->not->toContain('v2-name-tail');
 });
 
 it('keeps the name a person gave a file on its way', function () {

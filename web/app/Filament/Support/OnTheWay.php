@@ -112,6 +112,39 @@ final class OnTheWay
         return blank($session->file_name) ? $session->displayTitle() : ConsoleUploads::titleFromFileName((string) $session->file_name);
     }
 
+    /** Whether what stands as a recording's title is its file's name: that one is shortened in its middle (halves). */
+    public static function isFileName(CaptureSession $session): bool
+    {
+        return $session->origin === CaptureSession::ORIGIN_IMPORTED && filled($session->file_name) && $session->displayTitle() === self::nameOf($session);
+    }
+
+    /**
+     * A file's name in two parts, of which only the first gets shorter: its end tells it from the next one ("09.14.22 (1)").
+     * Cut at the last space that leaves 5 to 12 letters; without one only between plain letters and digits, as Urdu letters
+     * are joined. A short name stays one (the browser's rows: on-the-way-core.cjs halves).
+     *
+     * @return array{0: string, 1: string}
+     */
+    public static function halves(string $name): array
+    {
+        $all = mb_str_split($name);
+        $length = count($all);
+        if ($length <= 24) {
+            return [$name, ''];
+        }
+        $cut = 0;
+        for ($i = $length - 13; $i <= $length - 6; $i++) {
+            if ($all[$i] === ' ') {
+                $cut = $i + 1;
+            }
+        }
+        if ($cut === 0 && preg_match('/^[\w.()-]{2}$/', $all[$length - 11].$all[$length - 10]) === 1) {
+            $cut = $length - 10;
+        }
+
+        return $cut === 0 ? [$name, ''] : [implode('', array_slice($all, 0, $cut)), implode('', array_slice($all, $cut))];
+    }
+
     /**
      * "from WhatsApp Video 2027-01-01 at 09.14.22": the file an imported recording came from, while it has a title of its
      * own by now and this person has not opened it, so whoever looks for the file still finds it. Null for any other.

@@ -249,6 +249,9 @@
                 if (f && f.state === 'refused') return f.name;
                 return item && item.ready ? item.ready.name : (item ? item.name : this.bare(f.name));
             },
+            nameHalves: core.halves,
+            /** Its name as the list shortens it: a file's in the middle, the title of a ready one at its end. */
+            halvesOf(row) { return row.item?.ready && row.item.ready.name !== row.item.name ? [this.nameOf(row), ''] : core.halves(this.nameOf(row)); },
             /** Its sign: a film, a sound, or a file this page can't send. */
             signOf({ f, item }) {
                 if (f && f.state === 'refused' && f.size > 0) return 'file';

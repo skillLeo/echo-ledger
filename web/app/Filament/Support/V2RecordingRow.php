@@ -42,7 +42,7 @@ final class V2RecordingRow
     public const MAX_LABEL_DOTS = 3;
 
     /**
-     * @return array{id: string, title: string, icon: string, source: string, line: string, device: string|null, pinned: bool, kept: bool,
+     * @return array{id: string, title: string, file_title: bool, icon: string, source: string, line: string, device: string|null, pinned: bool, kept: bool,
      *     time: string, full_time: string, iso: string, app: string, device_kind: string|null, source_words: string, quick_source: string, quick_source_words: string, length: string, status: array{label: string, tone: string, icon: string}|null,
      *     important: bool, unread: bool, snippet: string|null, labels: list<array{name: string, class: string, own: string|null}>, more_labels: list<string>, left: array{text: string, days: int, soon: bool}|null,
      *     from: array{0: string, 1: string, 2: string}|null, way: array{step: string, percent: int|null, line: string, short: string|null, done: float, left: int|null, ran: int, sound: float|null, plain: bool}|null, again: bool,
@@ -68,6 +68,8 @@ final class V2RecordingRow
         return [
             'id' => (string) $session->id,
             'title' => $session->displayTitle(),
+            // A file's name is shortened in its middle (filament.v2.name), any other title at its end.
+            'file_title' => OnTheWay::isFileName($session),
             // An imported file's sign says what it is, as in the group Importing: a film or a sound (never the voice note's mark).
             'icon' => $imported ? ($film ? 'film' : 'wave') : self::glyph($session->source_app),
             // Since U9b (WEB-LIB-020): the app's own mark with the device it came from, named as the desktop names it.

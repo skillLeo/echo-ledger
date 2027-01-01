@@ -157,7 +157,7 @@ html[lang='ur'] .fi-wi-stats-overview-stat-value {
 html[lang='ur'] :is(.v2-rail-label, .v2-sb-label, .v2-pv2-name, .v2-pv2-rec-title, .v2-lib-title, .v2-lib-line, .v2-lib-opt-label,
     .v2-lib-opt-parts, .v2-row-title, .v2-row-meta, .v2-project-card-name, .v2-project-icon-letters, .v2-ap-tile-name,
     .v2-ap-tile-description, .v2-ap-tile-meta, .v2-pp-name, .v2-po-rec-title, .v2-person-name, .v2-person-sub, .v2-um-email,
-    .v2-moment-file, .v2-pill-values, .v2-way-says, .v2-row-from > bdi, .el-row-title, .el-tb-workspace-name, .el-waiting-chip-label, .el-sb-label, .el-col-label,
+    .v2-moment-file, .v2-pill-values, .v2-way-says, .v2-row-from > bdi, .v2-name-head, .el-row-title, .el-tb-workspace-name, .el-waiting-chip-label, .el-sb-label, .el-col-label,
     .fi-badge-label, .v2-po-ask-input:placeholder-shown),
 html[lang='ur'] .el-row-sub > .el-row-meta,
 html[lang='ur'] .el-chip > span,
@@ -4834,7 +4834,34 @@ html[lang='ur'] .v2-library .v2-row-length {
     font-variant-numeric: tabular-nums;
 }
 
-/* "from <the file's name>": the word stays whole, the name gets shorter at its own end. */
+/* A file's name gets shorter in its middle: its end, the time and "(1)", tells it from the next one. */
+.is-name {
+    display: flex;
+    min-inline-size: 0;
+}
+
+.v2-name-head {
+    min-inline-size: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: pre;
+}
+
+.v2-name-tail {
+    flex: none;
+    white-space: pre;
+}
+
+/* A name in Latin letters runs from left to right and still begins at the list's own edge. */
+html[dir='rtl'] .is-name {
+    justify-content: right;
+}
+
+html:not([dir='rtl']) .is-name {
+    justify-content: left;
+}
+
+/* "from <the file's name>": the word stays whole, the name gets shorter. */
 .v2-row-from {
     display: flex;
     min-inline-size: 0;
