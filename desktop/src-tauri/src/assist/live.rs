@@ -994,6 +994,10 @@ async fn start_as(app: &AppHandle, prep_id: Option<String>, mode: Option<String>
         Some(id) => Some(api.assist_prep(checked(id)?).await?),
         None => None,
     };
+    // While it was read: nothing begins to record for whoever is here now.
+    if signed_out() {
+        return Err(offer_gone());
+    }
     let mode = mode.filter(|m| !m.is_empty()).or_else(|| prep.as_ref().map(|p| p.mode.clone())).unwrap_or_else(|| "balanced".into());
     // F4: the prep's project (its brief and memory) is read while the session starts, for the relay's `memory`.
     let project_read = prep.as_ref().and_then(reads_project).map(|project| {
@@ -1082,8 +1086,6 @@ async fn start_as(app: &AppHandle, prep_id: Option<String>, mode: Option<String>
     .await;
     let running_now = state.capture.info().map(|i| i.client_ref);
     let attempt = attempt.left(beside.as_deref(), running_now.as_deref());
-    // After a sign-out what it turned on goes on as it is, the recording first of all.
-    let attempt = if signed_out() { Attempt::default() } else { attempt };
     let first = match asked {
         Asked::Answer(answer) => answer,
         Asked::Stopped | Asked::CallGone => {
@@ -1303,6 +1305,11 @@ async fn start_as(app: &AppHandle, prep_id: Option<String>, mode: Option<String>
     show_window(app);
     spawn_upkeep(app, started.session_id.clone());
     super::screen_help::session_started(app, deeper_left);
+    // Signed out in this very moment: the card had closed before the words above came.
+    if signed_out() {
+        end_with_sign_in(app, state.assist.take_session(&started.session_id), Ok(theirs));
+        return Err(offer_gone());
+    }
     Ok(started)
 }
 
@@ -1868,10 +1875,13 @@ fn cancelled_by(state: &crate::AppState) -> Why {
     if super::enabled(&crate::ui_flags::cached(state)) { Why::Declined } else { Why::Failed }
 }
 
-/// Undoes what an attempt turned on.
+/// Undoes what an attempt turned on; never the recording of somebody who has signed out since ([`is_left`]).
 async fn undo(app: &AppHandle, attempt: &Attempt, why: Why) {
     let state = app.state::<crate::AppState>();
     let started = attempt.started_recording.as_deref();
+    if started.is_some_and(|started| is_left(&state, started)) {
+        return;
+    }
     let running = state.capture.info().map(|i| i.client_ref);
     let by_quit = started.is_some_and(|started| state.session_link.lock().unwrap_or_else(|p| p.into_inner()).by_quit_alone(started));
     match undo_of(attempt, running.as_deref(), by_quit, why) {
@@ -1888,6 +1898,11 @@ async fn undo(app: &AppHandle, attempt: &Attempt, why: Why) {
         Undo::CaptionsOff => crate::actions::stop_captions(app),
         Undo::Nothing => {}
     }
+}
+
+/// Whether the sign-in `recording` began in is over: it is still that person's, and goes on as it is.
+pub(crate) fn is_left(state: &crate::AppState, recording: &str) -> bool {
+    state.recording_sign_ins.of(recording).is_some_and(|began| began.number != state.sign_in_number())
 }
 
 /// "Keep running" on the `session_active` card (or the card closed): what the waiting start turned on is undone.
@@ -2382,15 +2397,22 @@ fn end_with_sign_in(app: &AppHandle, taken: Option<Taken>, api: AppResult<Arc<cr
     let (Some(taken), Ok(api)) = (taken, api) else { return };
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
-        // Held, not waited for: an upload that is on its way keeps the key as long.
+        // Held, not waited for: an upload that is on its way keeps the key as long. On a dead connection not for long, as the
+        // next person's uploads wait for it.
         let state = app.state::<crate::AppState>();
         let _round = state.upload_round.try_lock();
-        send_turns_of(&api, &taken).await;
-        if let Err(e) = end_on_server(|| api.assist_end(&taken.id), END_AGAIN_AFTER).await {
-            eprintln!("[echoledger] ending Live Assist with its sign-in (the server ends it by its own time): {e}");
+        let told = async {
+            send_turns_of(&api, &taken).await;
+            end_on_server(|| api.assist_end(&taken.id), END_AGAIN_AFTER).await
+        };
+        if !matches!(tokio::time::timeout(LAST_WORDS, told).await, Ok(Ok(()))) {
+            eprintln!("[echoledger] ending Live Assist with its sign-in: the server ends it by its own time");
         }
     });
 }
+
+/// How long the last turns and the end of a session may take after its sign-in ended.
+const LAST_WORDS: Duration = Duration::from_secs(20);
 
 /// A practice asked its every question (`practice_done`, V23-08): it ends as the person's own end does (its microphone,
 /// its last turns, the server's report), but its card stays on Practice done (Practice again, Close) until closed.

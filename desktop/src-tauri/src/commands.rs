@@ -397,8 +397,9 @@ async fn adopt_registration(app: &AppHandle, api: &ApiClient, registered: crate:
     // account.json names this sign-in now, and its token replaced any a sign-in before it kept: their marks go.
     forget_sign_in_mark(&state.data_dir, &signing_in, true);
     state.cut_short_replaced();
-    // Live Assist of a call that runs is the sign-in before's, whoever signed in: it ends, and the recording goes on.
-    crate::assist::live::sign_in_ends(app, theirs);
+    // Live Assist of a call that runs is the sign-in before's, whoever signed in: it ends, and the recording goes on. (Of the
+    // same person the server takes only the new key from now on.)
+    crate::assist::live::sign_in_ends(app, if same_person { state.api() } else { theirs });
     // No PIN of before opens this sign-in, whoever set it there: also who signs in over their own sign-in sets one again. The list
     // behind it is empty by then (nothing waits here; one that is read just now goes below).
     if !same_person && let Ok(mut library) = state.library.try_lock() {

@@ -6,7 +6,7 @@ use std::time::Instant;
 
 use tokio::sync::{mpsc, watch};
 
-use super::live::{Armed, AtEnd, Attempt, at_end_of, due_turns, gone_meanwhile, taken_at_sign_out, taken_by_next, taken_with};
+use super::live::{Armed, AtEnd, Attempt, at_end_of, due_turns, gone_meanwhile, is_left, taken_at_sign_out, taken_by_next, taken_with};
 use super::protocol::ClientMessage;
 use super::{Running, card, client::AssistHandle};
 use crate::actions::press;
@@ -216,27 +216,47 @@ fn the_session_ends_with_its_sign_in_and_the_recording_goes_on() {
     // finds it too; with the key that was read before; and before the lock opens or the server hears that the key ended.
     let commands = include_str!("../commands.rs");
     in_order(body(commands, "pub async fn unpair("), &["let theirs = state.api();", "state.token_store.sign_out(", "*state.token.lock().unwrap() = None;", "crate::assist::live::sign_in_ends(&app, theirs);", "state.sign_outs_wake.notify_one();"]);
-    in_order(body(commands, "async fn adopt_registration("), &["let theirs = state.api();", "state.token_store.save(&registered.token)", "*state.token.lock().unwrap() = Some(registered.token);", "return Err(e);", "crate::assist::live::sign_in_ends(app, theirs);", "end_app_lock(app);", "drop(one_at_a_time);", "crate::sign_outs::replaced(&state, ends);"]);
+    in_order(body(commands, "async fn adopt_registration("), &["let theirs = state.api();", "state.token_store.save(&registered.token)", "*state.token.lock().unwrap() = Some(registered.token);", "return Err(e);", "crate::assist::live::sign_in_ends(app, if same_person { state.api() } else { theirs });", "end_app_lock(app);", "drop(one_at_a_time);", "crate::sign_outs::replaced(&state, ends);"]);
     // Nothing stays on the card, also where no session runs any more, and nothing that records is touched.
     let live = include_str!("live.rs");
     let ends = body(live, "fn end_with_sign_in(");
-    in_order(ends, &["session_ended(app, &taken.id);", "release_stream(app, &taken.id);", "emit(app, &card::ended_message(\"closed\", None));", "crate::lifecycle::hide(app, WINDOW, \"assist\");", "let (Some(taken), Ok(api)) = (taken, api) else { return };", "tauri::async_runtime::spawn(", "state.upload_round.try_lock();", "send_turns_of(&api, &taken).await;", "api.assist_end(&taken.id)"]);
+    in_order(ends, &["session_ended(app, &taken.id);", "release_stream(app, &taken.id);", "emit(app, &card::ended_message(\"closed\", None));", "crate::lifecycle::hide(app, WINDOW, \"assist\");", "let (Some(taken), Ok(api)) = (taken, api) else { return };", "tauri::async_runtime::spawn(", "state.upload_round.try_lock();", "send_turns_of(&api, &taken).await;", "api.assist_end(&taken.id)", "tokio::time::timeout(LAST_WORDS, told)"]);
     for (name, text) in [("sign_in_ends", body(live, "pub fn sign_in_ends(")), ("end_with_sign_in", ends)] {
         assert!(["stop_", "cancel", "undo(", ".api()", "hides_at_end"].iter().all(|no| !text.contains(no)), "{name}: {text}");
     }
     // A start that is on its way belongs to the sign-in it began in: it says nothing more, and what it turned on goes on.
     in_order(body(live, "async fn start_as("), &[
         "let sign_in = state.sign_in_number();\n    let signed_out = || state.sign_in_number() != sign_in;",
+        "api.assist_prep(checked(id)?).await?",
+        "if signed_out() {\n        return Err(offer_gone());",
+        "match recording_session(app, &mut fresh).await {",
         "let call_over = |running: Option<&str>| signed_out() || gone_meanwhile(",
         "if by == By::Person && !signed_out() {\n                card_starting.show(app);",
-        "let attempt = attempt.left(",
-        "let attempt = if signed_out() { Attempt::default() } else { attempt };",
         "if !matches!(first, Ok(Ok(_))) && (starting.cancelled() || signed_out()) {",
         "if stopped || call_over(running_now.as_deref()) {",
         "state.assist.begin(Running {",
         "if call_over(running_now.as_deref()) {\n        let taken = state.assist.take_session(&started.session_id);\n        if signed_out() {\n            end_with_sign_in(app, taken, Ok(theirs));\n            return Err(offer_gone());",
         "undo(app, &attempt.left(",
+        "show_window(app);",
+        "if signed_out() {\n        end_with_sign_in(app, state.assist.take_session(&started.session_id), Ok(theirs));\n        return Err(offer_gone());",
+        "Ok(started)",
     ]);
+}
+
+/// Call Assistant began the recording of a call, and its start fails or is stopped after somebody signed out.
+#[test]
+fn a_start_that_is_undone_never_deletes_the_recording_of_somebody_who_signed_out_since() {
+    let app = app();
+    let call = app.begins();
+    assert!(!is_left(&app.state, &call), "the sign-in it began in is here");
+    app.state.end_sign_in(None);
+    assert!(is_left(&app.state, &call), "signed out");
+    let next = app.state.recording_sign_ins.of("nobody knows");
+    assert!(next.is_none() && !is_left(&app.state, "nobody knows"), "one that is decided about is gone anyway");
+    // Asked first, whoever undoes a start and why: every way goes through it.
+    let live = include_str!("live.rs").split("\n#[cfg(test)]\nmod ").next().unwrap();
+    in_order(body(live, "async fn undo("), &["let started = attempt.started_recording.as_deref();", "if started.is_some_and(|started| is_left(&state, started)) {\n        return;", "Undo::Discard => {", "crate::actions::cancel_recording(app, started).await"]);
+    assert_eq!(live.matches("cancel_recording(").count(), 1, "nothing else of Live Assist discards a recording");
 }
 
 #[test]
