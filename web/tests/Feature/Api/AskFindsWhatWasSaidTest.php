@@ -101,6 +101,20 @@ describe('a question in one language about a call in another', function () {
         'Urdu about Arabic' => ['ar', ['urdu' => 'ur'], 'پورے کام کے کتنے ڈالر؟'],
     ]);
 
+    it('finds the place across all recordings of a person too', function (string $spoken, array $views, string $question) {
+        foreach (range(1, 12) as $days) {
+            saidCall($this, 'en', 0, [], ['The weather is good', 'Yes it is', 'The office moved', 'To the second floor'], ['started_at' => now()->subDays($days)]);
+        }
+        saidCall($this, $spoken, 60, $views, null, ['started_at' => now()->subDays(20)]);
+
+        $this->api($this->token)->postJson('/api/ask', ['question' => $question])->assertOk();
+        $given = implode("\n", saidGiven($this->ai));
+        expect($given)->toContain(saidMiddle($spoken))->not->toContain(saidMiddle(array_values($views)[0]));
+    })->with([
+        'English about Urdu' => ['ur', ['english' => 'en'], 'How many dollars for the whole job?'],
+        'Urdu about Arabic' => ['ar', ['urdu' => 'ur'], 'پورے کام کے کتنے ڈالر؟'],
+    ]);
+
     it('does not go by a translation that no longer fits its call', function () {
         $call = saidCall($this, 'ur', 120, ['english' => 'en']);
         $transcript = Transcript::query()->where('capture_session_id', $call->id)->sole();
@@ -140,22 +154,6 @@ it('gives the newest lines of a long memory, the pinned ones first', function ()
 });
 
 describe('what the AI was not given', function () {
-    it('names the minutes of one recording: as a field, and in the text in the answer\'s language', function (string $language, string $says) {
-        // 64 lines, 5 minutes; only the one window around the answer has a word of the question.
-        $lines = array_fill(0, 64, 'We looked at the pictures');
-        $lines[32] = 'The launch is in spring';
-        $call = saidCall($this, 'en', 0, [], $lines);
-
-        $data = $this->api($this->token)->postJson("/api/sessions/{$call->id}/ask", ['question' => 'When is the launch?', 'language' => $language])->assertOk()->json('data');
-
-        // Lines 30 to 37 were read: all before them and all after them was not.
-        [$from, $to, $end] = [30 * 4800, 37 * 4800 + 4600, 63 * 4800 + 4600];
-        expect($data['not_read'])->toBe(['ms' => $from + $end - $to, 'of_ms' => $end, 'parts' => [['from_ms' => 0, 'to_ms' => $from], ['from_ms' => $to, 'to_ms' => $end]]])->and($data['answer'])->toBe("Launch is on November 15.\n\n{$says}");
-    })->with([
-        'English' => ['en', 'Minutes 0 to 2, 3 to 5 were not read.'],
-        'Roman Urdu' => ['roman_urdu', 'Ye minute nahi parhe gaye: 0 se 2, 3 se 5.'],
-    ]);
-
     it('adds nothing when all of it was given', function () {
         $call = saidCall($this, 'en', 0, [], ['Hi', 'When do we launch?', 'In spring', 'Good']);
 
@@ -238,16 +236,15 @@ it('asks the AI never to take what it was not given for something that was not s
         }
     };
     app()->instance(ClientAi::class, $ai);
-    $whole = saidCall($this, 'en', 0, [], ['Hi', 'We talked about the price', 'Yes', 'Bye']);
-    $long = saidCall($this, 'en', 0, [], [...array_fill(0, 40, 'We looked at the pictures'), 'And the price', ...array_fill(0, 40, 'We looked at the pictures')]);
-
-    foreach ([$whole, $long] as $call) {
-        $this->api($this->token)->postJson("/api/sessions/{$call->id}/ask", ['question' => 'Did we agree on a price?'])->assertOk();
-    }
+    saidCall($this, 'en', 0, [], ['Hi', 'We talked about the price', 'Yes', 'Bye']);
+    $ask = fn (string $question) => $this->api($this->token)->postJson("/api/clients/{$this->project->id}/ask", ['question' => $question])->assertOk();
+    $ask('Did we agree on a price?');
+    saidCall($this, 'en', 0, [], [...array_fill(0, 40, 'We looked at the pictures'), 'And the price', ...array_fill(0, 40, 'We looked at the pictures')]);
+    $ask('What price did we agree on?');
 
     [$all, $parts] = array_map(fn (array $sent): string => end($sent['messages'][0]['content'])['text'], $ai->sent);
     expect($all)->toBe('Did we agree on a price?')
-        ->and($parts)->toStartWith("Did we agree on a price?\n\n(You were given parts only. Minutes 0 to 2, 3 to 6 were not read. ")
+        ->and($parts)->toStartWith("What price did we agree on?\n\n(You were given parts only. This answer is made from 2 of 2 recordings, about 1 of 7 minutes. ")
         ->toContain('Never say that something was not said or not agreed because you do not find it.')
         // The prompt is the same for both.
         ->and($ai->sent[0]['system'])->toBe($ai->sent[1]['system']);

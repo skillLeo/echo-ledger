@@ -136,6 +136,12 @@ final class ClientWorkspace
     /** How many passages one question carries (about 8 000 tokens). */
     private const PASSAGES = 12;
 
+    /** A recording longer than one reading is read in at most so many parts (about 15 hours), */
+    private const MOST_PARTS = 8;
+
+    /** and no further part is begun after so many seconds: the apps wait a minute for an answer. */
+    private const READ_PARTS_SECONDS = 30;
+
     /** How many lines of a project's memory one question carries. */
     private const MEMORY_LINES = 200;
 
@@ -1109,6 +1115,8 @@ final class ClientWorkspace
     /**
      * Since 2.0.0-o: answers a question about one recording from its transcript and its notes, with the same rules,
      * plan and budget checks and citations as a project's Ask. The caller has checked the recording is the person's.
+     * Since 2.0.0-di all of it is read: when the best pieces are not already all there is, the quick model reads every line.
+     * Only when that fails is it answered from those pieces, and the answer says which minutes were not read.
      *
      * @return array{answer: string, citations: list<array<string, mixed>>, not_read?: array<string, mixed>}
      */
@@ -1123,9 +1131,79 @@ final class ClientWorkspace
         }
         $note = CallNote::query()->withoutGlobalScopes()->where('capture_session_id', $session->id)->where('status', 'ready')->first();
         $memory = $note instanceof CallNote ? [$this->noteText($note->setRelation('captureSession', $session))] : [];
+        $payer = ['user' => (int) $session->user_id, 'workspace' => (int) $session->workspace_id, 'client' => $session->client_id, 'session' => (string) $session->id];
+        $answer = fn (array $passages, string $scope, ?array $left = null, ?string $asked = null): array => $this->answer($payer, $session->displayTitle(), ClientBrief::emptySections(), $memory,
+            $passages, $question, $language, $scope, $left, $asked);
 
-        return $this->answer(['user' => (int) $session->user_id, 'workspace' => (int) $session->workspace_id, 'client' => $session->client_id, 'session' => (string) $session->id],
-            $session->displayTitle(), ClientBrief::emptySections(), $memory, $passages, $question, $language, ClientAi::ASK_RECORDING, $search->notRead($passages));
+        $left = $search->notRead($passages);
+        if ($left !== null) {
+            $recording = new WholeRecording((string) $session->id, PassageSearch::label($session, $this->settings->displayTimezone()), $session->finalTranscript->segments ?? [],
+                LanguageChoice::normalize($session->finalTranscript?->language));
+            if ($recording->isOneRead()) {
+                try {
+                    return $answer([$recording->passage()], ClientAi::ASK_WHOLE);
+                } catch (ApiError $e) {
+                    // The quick model gave no answer. Every other refusal (the plan, the month's money, a pause) stands.
+                    if ($e->apiCode() !== 'provider_error') {
+                        throw $e;
+                    }
+                }
+            } else {
+                [$lines, $read] = $this->linesThatMatter($payer, $recording, $question);
+                if (in_array(true, $read, true)) {
+                    $missing = NotRead::ofLines($recording->times(), $read);
+
+                    return $answer($recording->around($lines), ClientAi::ASK_RECORDING, $missing, $missing === null ? ClaudeClientAi::askedOfAll($question, $lines !== []) : null);
+                }
+            }
+        }
+
+        return $answer($passages, ClientAi::ASK_RECORDING, $left);
+    }
+
+    /**
+     * Reads a long recording for [$question] in parts, one after the other. A part whose reading failed, or that came back
+     * with something found and no line of it, counts as not read, and so do the parts for which no time is left.
+     *
+     * @param  array{user: int, workspace: int, client: ?string, session: ?string}  $payer
+     * @return array{0: list<int>, 1: list<bool>} the lines that matter, the most important of each part first; and whether each line was read
+     */
+    private function linesThatMatter(array $payer, WholeRecording $recording, string $question): array
+    {
+        $read = array_fill(0, count($recording->times()), false);
+        $found = [];
+        $until = microtime(true) + self::READ_PARTS_SECONDS;
+        foreach ($recording->parts() as $n => [$from, $to]) {
+            if ($n >= self::MOST_PARTS || microtime(true) > $until) {
+                break;
+            }
+            $part = $recording->numbered($from, $to);
+            try {
+                $result = $this->spend($payer, 'ask_find', self::worst(self::material($part, $question), ClaudeClientAi::MAX_OUTPUT['ask_find'], model: ClaudeClientAi::CHEAP_MODEL),
+                    fn (): array => app(LineFinder::class)->find($question, $part));
+            } catch (ApiError $e) {
+                throw $e;
+            } catch (AiResting) {
+                throw AiRest::refusal(AiRest::AI);
+            } catch (Throwable) {
+                continue;
+            }
+            // Numbers of lines of this part, and nothing else of what the model wrote.
+            $lines = array_values(array_unique(array_filter(array_map(static fn (mixed $number): int => is_int($number) ? $number - 1 : -1, $result['lines']),
+                static fn (int $line): bool => $line >= $from && $line <= $to)));
+            if ($lines === [] && ($result['found'] || $result['lines'] !== [])) {
+                continue;
+            }
+            $found[] = $lines;
+            array_splice($read, $from, $to - $from + 1, array_fill(0, $to - $from + 1, true));
+        }
+        // The best of each part before the second best of any.
+        $lines = [];
+        for ($rank = 0, $most = max([0, ...array_map(count(...), $found)]); $rank < $most; $rank++) {
+            array_push($lines, ...array_values(array_filter(array_column($found, $rank), is_int(...))));
+        }
+
+        return [$lines, $read];
     }
 
     /**
@@ -1142,11 +1220,22 @@ final class ClientWorkspace
         $mine = fn (): Builder => CaptureSession::query()->withoutGlobalScopes([WorkspaceScope::class, OwnerScope::class])
             ->where('workspace_id', $workspaceId)->where('user_id', $userId);
         $transcribed = $mine()->whereHas('finalTranscript', fn (Builder $q) => $q->where('status', TranscriptStatus::Completed->value));
-        $ids = (clone $transcribed)->latest('started_at')->orderByDesc('id')->limit(self::ASK_ALL_RECORDINGS)->pluck('id')->all();
+        $latest = (clone $transcribed)->withExists(['finalTranscript as has_translations' => fn ($q) => $q->whereNotNull('meta->views')])
+            ->latest('started_at')->orderByDesc('id')->limit(self::ASK_ALL_RECORDINGS)->get(['id']);
+        $ids = $latest->modelKeys();
+        $translated = $latest->where('has_translations', true)->modelKeys();
         $search = new PassageSearch($this->settings);
         $passages = $search->topOfManyRecordings(
             array_values(array_map('strval', $ids)),
-            fn (array $batch): iterable => $mine()->whereKey($batch)->with(['finalTranscript' => fn ($q) => $q->select(PassageSearch::TRANSCRIPT_COLUMNS)])->get(),
+            function (array $batch) use ($mine, $translated): iterable {
+                // Only a transcript with stored translations is read with them: they are larger than the words.
+                $some = array_values(array_intersect($batch, $translated));
+                foreach ([[array_values(array_diff($batch, $some)), PassageSearch::TRANSCRIPT_COLUMNS], [$some, PassageSearch::TRANSLATED_COLUMNS]] as [$keys, $columns]) {
+                    if ($keys !== []) {
+                        yield from $mine()->whereKey($keys)->with(['finalTranscript' => fn ($q) => $q->select($columns)])->get();
+                    }
+                }
+            },
             $question,
             self::PASSAGES,
         );
@@ -1167,14 +1256,16 @@ final class ClientWorkspace
      * @param  list<string>  $memory
      * @param  list<array<string, mixed>>  $passages
      * @param  array<string, mixed>|null  $left  what the AI is not given (NotRead): the answer's `not_read`, only when there is something
+     * @param  string|null  $asked  the question as the AI is asked it, when it is not [$question] with what is missing
      * @return array{answer: string, citations: list<array<string, mixed>>, not_read?: array<string, mixed>}
      */
-    private function answer(array $payer, string $name, array $brief, array $memory, array $passages, string $question, string $language, string $scope = ClientAi::ASK_PROJECT, ?array $left = null): array
+    private function answer(array $payer, string $name, array $brief, array $memory, array $passages, string $question, string $language, string $scope = ClientAi::ASK_PROJECT, ?array $left = null, ?string $asked = null): array
     {
         $sent = array_map(fn (array $p): array => ['title' => $p['title'], 'blocks' => $p['blocks']], $passages);
-        $asked = $left === null ? $question : ClaudeClientAi::askedOfParts($question, NotRead::sentence($left, 'en'));
+        $asked ??= $left === null ? $question : ClaudeClientAi::askedOfParts($question, NotRead::sentence($left, 'en'));
+        $model = $scope === ClientAi::ASK_WHOLE ? ClaudeClientAi::CHEAP_MODEL : ClaudeClientAi::MODEL;
         try {
-            $result = $this->spend($payer, 'ask', self::worst(self::material($brief, $memory, $sent, $asked), ClaudeClientAi::MAX_OUTPUT['ask']),
+            $result = $this->spend($payer, 'ask', self::worst(self::material($brief, $memory, $sent, $asked), ClaudeClientAi::MAX_OUTPUT['ask'], model: $model),
                 fn () => $this->ai->ask($name, $brief, $memory, $sent, $asked, $language, $scope));
         } catch (ApiError $e) {
             throw $e;

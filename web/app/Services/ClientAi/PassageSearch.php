@@ -46,6 +46,9 @@ final class PassageSearch
     /** The transcript columns the search reads (never the text, meta or anything else of a large row). */
     public const TRANSCRIPT_COLUMNS = ['id', 'capture_session_id', 'kind', 'status', 'segments'];
 
+    /** The same with what the stored translations need, for a transcript that has some. */
+    public const TRANSLATED_COLUMNS = [...self::TRANSCRIPT_COLUMNS, 'language', 'completed_at', 'edited_at', 'meta'];
+
     private const STOP = ['the', 'and', 'for', 'was', 'what', 'when', 'did', 'does', 'are', 'with', 'that', 'this', 'from', 'have', 'has',
         'how', 'which', 'who', 'about', 'they', 'there', 'their', 'kya', 'hai', 'tha', 'thi', 'ki', 'ka', 'ke', 'ko', 'aur', 'mein', 'se'];
 
@@ -198,11 +201,10 @@ final class PassageSearch
             $ends = array_map(fn (array $s): int => (int) ($s['end_ms'] ?? $s['start_ms'] ?? 0), $segments);
             $this->searched[$session->id] = [(int) ($segments[0]['start_ms'] ?? 0), max($ends)];
             $translations = self::translations($transcript);
-            $label = $session->displayTitle().' · '.$session->started_at->copy()->setTimezone($zone)->format('M j');
+            $label = self::label($session, $zone);
             for ($start = 0, $window = 0; $start < count($segments); $start += self::STEP, $window++) {
                 $slice = array_slice($segments, $start, self::WINDOW);
-                $blocks = array_map(fn (array $s): string => '['.ClientWorkspace::clock((int) ($s['start_ms'] ?? 0)).'] '
-                    .(in_array($s['speaker'] ?? '', ['Me', ''], true) ? 'You' : $s['speaker']).': '.($s['text'] ?? ''), $slice);
+                $blocks = array_map(self::line(...), $slice);
                 $out[] = [
                     'kind' => 'call',
                     'id' => $session->id,
@@ -223,6 +225,28 @@ final class PassageSearch
         }
 
         return $out;
+    }
+
+    /** How a recording is named where an answer says what it rests on: its title and its day. */
+    public static function label(CaptureSession $session, string $zone): string
+    {
+        return $session->displayTitle().' · '.$session->started_at->copy()->setTimezone($zone)->format('M j');
+    }
+
+    /**
+     * A line of a call as the AI reads it: "[2:05] Ali: ...".
+     *
+     * @param  array<string, mixed>  $segment
+     */
+    public static function line(array $segment): string
+    {
+        return '['.ClientWorkspace::clock((int) ($segment['start_ms'] ?? 0)).'] '.self::speaker($segment).': '.($segment['text'] ?? '');
+    }
+
+    /** @param  array<string, mixed>  $segment */
+    public static function speaker(array $segment): string
+    {
+        return in_array($segment['speaker'] ?? '', ['Me', ''], true) ? 'You' : (string) $segment['speaker'];
     }
 
     /**
