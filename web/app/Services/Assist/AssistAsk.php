@@ -28,7 +28,8 @@ final class AssistAsk
     /**
      * @return array{answer: string, citations: list<array{at_ms: int, channel: string, text: string}>}
      *
-     * @throws ApiError 422 nothing to ask about, 402 budget_exhausted, 503 provider_not_configured, 502 provider_error
+     * @throws ApiError 422 nothing to ask about, 402 budget_exhausted (also while a running session holds the rest:
+     *                  AssistBudget::refusal()), 503 provider_not_configured, 502 provider_error
      */
     public function ask(AssistSession $session, string $question): array
     {
@@ -57,11 +58,10 @@ final class AssistAsk
         AiRest::refuse(AiRest::AI);
         // The worst case is reserved first, with the person's row locked: asks from several devices at once cannot
         // together spend more than is left.
-        $reservation = $this->budget->reserve($session, 'ask', $model, AssistReport::worstCaseCentsOf($model, $worst['output'], $prompt), 'ask-'.$session->id.'-'.Str::ulid());
+        $cents = AssistReport::worstCaseCentsOf($model, $worst['output'], $prompt);
+        $reservation = $this->budget->reserve($session, 'ask', $model, $cents, 'ask-'.$session->id.'-'.Str::ulid());
         if ($reservation === null) {
-            throw new ApiError(402, 'budget_exhausted', $session->practice
-                ? 'This month\'s Practice allowance is used up. It starts again next month.'
-                : 'This month\'s Live Assist allowance is used up.', ['fallback' => 'none']);
+            throw $this->budget->refusal($session, $cents);
         }
         try {
             $answer = $this->ai->ask($input);

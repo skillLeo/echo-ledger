@@ -1,5 +1,15 @@
 # Live Assist contract — revision 1.10.TBD (frozen 2026-11-17 for the sprint; 1.9.0-t 2026-12-19; 1.9.0-u 2026-12-20; 1.9.0-v 2026-12-21; 1.9.0-w 2026-12-22; 1.10.0 2026-12-22; 1.10.1 2026-12-22; 1.10.2 2026-12-22; 1.10.3 2026-12-22; 1.10.4 2026-12-22; 1.10.5 2026-12-22; 1.10.6 2026-12-22; 1.10.7 2026-12-22; 1.10.8 2026-12-22; 1.10.9 2026-12-23; 1.10.10 2026-12-23; 1.10.11 2026-12-23; 1.10.12 2026-12-27; 1.10.13 2027-01-01; 1.10.TBD 2027-01-01)
 
+1.10.TBD (held is not used up; built on the one below): the token of a running session holds what is left of the month's
+money, and the report of the session before it comes due half a minute after that one's end. When the next session had
+begun by then, the report had `ai.reason` `budget`, and nothing made it again. Now it has `ai.status` `skipped` with
+`ai.reason` `held` for as long, and the AI's part comes by itself when the running session is over, once, for what
+a report costs (asked for at that session's end, and every 15 minutes in case its app went away). `budget` means used up.
+What waits, `held` and `resting`, waits until the call is 14 days old; then it has `failed` with `unavailable`.
+`POST /api/assist/sessions/{id}/ask` answers `402 budget_exhausted` with `reason: "held"` while only a running
+session holds the money ("A call is running now. Try again when it is over.", "A practice is running now. …"). The
+console's report page has Try again for an AI part that does not come by itself. Additions only; the apps need no change.
+
 1.10.TBD (a call over the change of the month; built on 1.10.13): each second of a session counts in the month it falls
 in, by the console's clock. So `plan.seconds_left`, the relay token's `budget.seconds_left` and `grace_left_secs`, and
 `limits.assist_seconds` in `GET /api/me/entitlements` count a session that runs over the 1st from 00:00 on; until now the
@@ -445,7 +455,7 @@ Errors added by Live Assist:
 | Status | `code` | When |
 |---|---|---|
 | 403 | `feature_not_in_plan` | `feature: "live_assist"` (a live session on a plan with no live modes) or `feature: "assist_mode"` with `mode` and `lowest_plan` |
-| 402 | `budget_exhausted` | The month's allowance is used; `fallback`: `"captions_only"` (live) or `"none"` (Practice). Since 1.10.9 also while the server's AI is paused, with `reason: "ai_paused"` |
+| 402 | `budget_exhausted` | The month's allowance is used; `fallback`: `"captions_only"` (live) or `"none"` (Practice). Since 1.10.9 also while the server's AI is paused, with `reason: "ai_paused"`; since 1.10.TBD a question also while a running session of the person holds the rest, with `reason: "held"` |
 | 409 | `session_ended` | Turns, refresh or end on a session that has ended |
 | 409 | `session_active` | A second live session from the same person while one runs |
 
@@ -704,8 +714,9 @@ person's prep, bubble or saved CV answers 404. Limits and errors are **codes** (
   verdict, better_answer, missed}], "mistakes": [], "promises": [], "coaching": {"words_per_minute", "fillers",
   "talk_ratio", "pauses", "grammar": []}, "action_items": [], "memory_added", "follow_up_email", "facts",
   "follow_up", "practice_again", "prep_id", "prep_coverage", "running_summary", "suggestions", "used"}`; without the
-  model (`ai.status` not `done`) the Q&A table, coaching, running summary and facts are still there (since 1.10.12
-  `ai.reason` `resting`: the AI's part comes later by itself) ·
+  model (`ai.status` not `ready`) the Q&A table, coaching, running summary and facts are still there (`ai.reason`
+  `resting`, since 1.10.12, and `held`, since 1.10.TBD, while another session of the person is running: the AI's
+  part comes later by itself) ·
   `DELETE /api/assist/sessions/{id}`.
   `action_items` are what the model proposes to do next. Nobody agreed to them, so they stay in the report: nothing of a
   report goes into a project's memory. `memory_added` is `0` in reports made since 1.10.13; a report stored before keeps
@@ -740,7 +751,8 @@ person's prep, bubble or saved CV answers 404. Limits and errors are **codes** (
   characters) → `200 {"answer": "…", "citations": [{"at_ms", "channel", "text"}]}`: the answer comes only from the
   session's own lines, summary and facts; citations are the session's own lines, never the model's words; nothing is
   stored. Billed as usage kind `ask` to the session's allowance (reserved at the worst case before the call). `402
-  budget_exhausted`, `503 provider_not_configured`, `502` when the call fails, `422` for a question over the limit or a
+  budget_exhausted` (since 1.10.TBD with `reason: "held"` while a running session holds the rest: free again
+  when that one is over), `503 provider_not_configured`, `502` when the call fails, `422` for a question over the limit or a
   session with nothing said. Since 1.10.10 a question is answered once: the same `Idempotency-Key` and question within
   60 seconds, or the same question within 10 seconds without one, gets the first answer; `409 ask_in_progress` while
   the first is still being answered.

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services\Assist;
 
+use App\Exceptions\ApiError;
 use App\Models\AssistPrep;
 use App\Models\AssistSession;
 use App\Models\AssistSuggestion;
@@ -40,10 +41,19 @@ use Illuminate\Support\Collection;
  * Without the model (not set up, the allowance spent, or it failed) the report still has the table, the coaching
  * numbers, the relay's running summary and the facts ledger. A report made again (a late post from the relay) asks the
  * model at most `assist.report.max_runs` times in all, then keeps the last answer.
+ *
+ * Two reasons pass by themselves (WAITS): the AI answers nothing for now, and another call of the person is running, which
+ * holds the rest of the month's money. Then the AI's part comes later, asked for by MakeAssistReportJob.
  */
 final class AssistReport
 {
     public const VERSION = 1;
+
+    /** `ai.reason` of a report whose AI part comes by itself, */
+    public const WAITS = [AiRest::REASON, AssistBudget::HELD];
+
+    /** as long as the call is not older than this. Then the reason is that the AI could not, and only a person asks again. */
+    public const WAIT_DAYS = 14;
 
     public function __construct(private readonly AssistReportAi $ai, private readonly AssistBudget $budget) {}
 
@@ -276,7 +286,7 @@ final class AssistReport
         }
         // The AI answers nothing for now: MakeAssistReportJob asks again later.
         if (AiRest::on()) {
-            return self::without('skipped', AiRest::REASON, $runs, $previous);
+            return self::notNow($session, AiRest::REASON, $runs, $previous);
         }
         $input = $this->input($session, $prep, $own, $qa);
         // Its worst case is reserved first from what is left of the allowance (Practice's for Practice), with the
@@ -284,21 +294,25 @@ final class AssistReport
         $prompt = $this->ai->promptText($input);
         $model = (string) config('assist.report.model', 'claude-sonnet-5-5');
         $worst = ['input' => 0, 'cached' => 0, 'written' => self::worstCaseTokens($prompt), 'output' => (int) config('assist.report.max_output_tokens', 6000)];
+        $cents = self::worstCaseCents($prompt);
         try {
-            $reservation = $this->budget->reserve($session, 'report', $model, self::worstCaseCents($prompt), 'report-'.$session->id.'-'.($runs + 1));
+            $reservation = $this->budget->reserve($session, 'report', $model, $cents, 'report-'.$session->id.'-'.($runs + 1));
         } catch (UniqueConstraintViolationException) {
             // This run is being made already (the same job twice): keep what there is.
             return self::without('failed', 'unavailable', $runs, $previous);
         }
         if ($reservation === null) {
-            return self::without('skipped', 'budget', $runs, $previous);
+            // Held for the call that runs now is not used up: MakeAssistReportJob asks again when that one is over.
+            return $this->budget->heldBack($session, $cents, withPending: false)
+                ? self::notNow($session, AssistBudget::HELD, $runs, $previous)
+                : self::without('skipped', 'budget', $runs, $previous);
         }
         try {
             $answer = $this->ai->write($input);
         } catch (AiResting) {
             $this->budget->release($reservation);
 
-            return self::without('skipped', AiRest::REASON, $runs, $previous);
+            return self::notNow($session, AiRest::REASON, $runs, $previous);
         } catch (AssistReportFailed $e) {
             if ($e->usage !== null || $e->unknownCost) {
                 // Billed (a refusal, an answer that is not the report), or sent with no answer back (its worst case,
@@ -406,6 +420,47 @@ final class AssistReport
         $all = array_values(array_unique(array_filter(array_map(fn (AssistTurn $t): ?string => LanguageChoice::normalize($t->language), $turns))));
 
         return count($all) === 1 ? $all[0] : null;
+    }
+
+    /**
+     * What is in the way of the AI's part when a person asks for the report again: the same as for a question about the
+     * call (AssistAsk), so nobody waits for a report that cannot come.
+     *
+     * @throws ApiError
+     */
+    public function assertCanBeWritten(AssistSession $session): void
+    {
+        if (AiPause::on()) {
+            throw new ApiError(402, 'budget_exhausted', __($session->practice ? AiPause::PRACTICE : AiPause::LIVE_ASSIST), ['fallback' => 'none', 'reason' => AiPause::REASON]);
+        }
+        AiRest::refuse(AiRest::AI);
+        $own = OwnCall::of($session);
+        $prep = $session->prep;
+        $input = $this->input($session, $prep instanceof AssistPrep ? $prep : null, $own, $this->pairs($session, $own->turns, $own->suggestions()));
+        $this->budget->assertFits($session, self::worstCaseCents($this->ai->promptText($input)));
+    }
+
+    /** Whether [$session]'s report is there without the AI's part. */
+    public static function lacksAi(AssistSession $session): bool
+    {
+        return in_array($session->report['ai']['status'] ?? null, ['skipped', 'failed'], true);
+    }
+
+    /** Whether the call is too old for its report to come by itself (WAIT_DAYS). */
+    public static function tooOld(AssistSession $session): bool
+    {
+        return (bool) $session->ended_at?->lt(now()->subDays(self::WAIT_DAYS));
+    }
+
+    /**
+     * No answer of the model for now, for a [$reason] that passes (WAITS), unless nobody waits for it any more.
+     *
+     * @param  array<string, mixed>|null  $previous
+     * @return array{0: array<string, mixed>, 1: array<string, mixed>}
+     */
+    private static function notNow(AssistSession $session, string $reason, int $runs, ?array $previous): array
+    {
+        return self::tooOld($session) ? self::without('failed', 'unavailable', $runs, $previous) : self::without('skipped', $reason, $runs, $previous);
     }
 
     /**

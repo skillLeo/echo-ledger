@@ -644,6 +644,9 @@ account). It is the same prep the computer and phone apps use.
 - both: **From your prep: 6 of 10 questions came up**, and **Use again for the next round**, which copies the prep's
   words into a new prep for the next interview or call.
 
+When the AI's part of a report is missing (the summary, the better answers, the email), the report says why. While another
+call is running it comes by itself when that call is over. Otherwise press **Try again**.
+
 ## 6c. Call Assistant on the computer: check your setup, and help during the call
 
 This is in the Mac and Windows apps.
