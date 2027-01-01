@@ -92,6 +92,19 @@ describe('a new report', function () {
             ->and($report)->toHaveKey('memory_added', 0);
     })->with(['with a recording' => [true], 'without one' => [false]]);
 
+    it('says 0 lines were added; a report stored before keeps the number it had until it is made again', function () {
+        fakeAssistReportAi();
+        $session = ideaCall($this->device, $this->project);
+        $said = fn (): int => $this->api(Fx::token($this->device))->getJson("/api/assist/sessions/{$session->id}/report")->assertOk()->json('memory_added');
+        $session->forceFill(['report' => app(AssistReport::class)->make($session, null), 'report_status' => 'ready'])->save();
+        expect($said())->toBe(0);
+
+        $session->forceFill(['report' => [...$session->report, 'memory_added' => 2]])->save();
+        expect($said())->toBe(2);
+        $session->forceFill(['report' => app(AssistReport::class)->make($session->fresh(), $session->report)])->save();
+        expect($said())->toBe(0);
+    });
+
     it('leaves every line that is in the memory as it is, also when it is made again', function () {
         fakeAssistReportAi();
         $session = ideaCall($this->device, $this->project);
