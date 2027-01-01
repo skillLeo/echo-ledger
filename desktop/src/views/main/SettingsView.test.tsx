@@ -1,6 +1,6 @@
 // Settings (v1.7): the Overview landing with who you are, the plan's button per plan, the one state row, the sections and
 // rows of the registry on every page (and only those), search that lands on a single setting, and the rows' saves.
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { LEGACY_SECTIONS, SettingsView, settingsAvailability, settingsPages, signOutBody } from "./SettingsView";
 import { errorMessage, type Account, type AppStatus, type Entitlements, type Settings } from "../../lib/ipc";
@@ -147,6 +147,9 @@ describe("the Overview and who you are", () => {
   });
 
   it("puts the deletion first in the state row, with Cancel deletion", async () => {
+    // A day before it: another year's day is said with it.
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date(2026, 10, 18, 12) });
+    onTestFinished(() => void vi.useRealTimers());
     await setup({ e: sampleEntitlements("free"), account: { ...ACCOUNT, deletes_at: "2026-12-09T10:00:00Z" } });
     const row = await screen.findByTestId("state-row");
     expect(row).toHaveAttribute("data-state", "deleting");

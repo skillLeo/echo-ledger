@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { formatWhen } from "../../lib/format";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { getConfig, getRoles } from "@testing-library/dom";
@@ -443,6 +443,9 @@ describe("the new project page does what today's does", () => {
   });
 
   it("memory: pin, remove after asking, add; two changes in flight both stay", async () => {
+    // The year of its lines: another year's day is said with it.
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date(2026, 10, 18, 12) });
+    onTestFinished(() => void vi.useRealTimers());
     let pin: (v: unknown) => void = () => undefined;
     respondWith("client_memory_update", () => new Promise((r) => (pin = r)));
     respond("client_memory_add", { data: line("m8", "decision", "Insurance by the buyer") });

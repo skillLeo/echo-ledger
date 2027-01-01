@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { callsOf, fail, flushAsync, resetTauriMock, respond, respondWith } from "../../test/tauri";
 import { makeItem, makeSettings, makeStatus } from "../../test/fixtures";
@@ -211,6 +211,9 @@ describe("Help v2", () => {
   });
 
   it("What's new: this platform's releases, newest first, each with its date and notes", async () => {
+    // The year of these releases: another year's day is said with it.
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date(2026, 10, 18, 12) });
+    onTestFinished(() => void vi.useRealTimers());
     await show();
     fireEvent.click(screen.getByRole("tab", { name: "What's new" }));
     await act(flushAsync);
