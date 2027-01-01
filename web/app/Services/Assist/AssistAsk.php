@@ -135,7 +135,7 @@ final class AssistAsk
      */
     private static function lines(array $turns, int $chars): array
     {
-        $read = CallLines::read(array_map(fn (AssistTurn $t): array => [mb_strlen($t->text) + 20], $turns), [$chars]);
+        $read = FittingLines::read(array_map(fn (AssistTurn $t): array => [mb_strlen($t->text) + 20], $turns), [$chars]);
         $lines = [];
         foreach ($turns as $i => $turn) {
             if ($read[$i]) {

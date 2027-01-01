@@ -11,9 +11,9 @@ use App\Services\Assist\AssistAskAi;
 use App\Services\Assist\AssistPlans;
 use App\Services\Assist\AssistReport;
 use App\Services\Assist\AssistReportAi;
-use App\Services\Assist\CallLines;
 use App\Services\Assist\ClaudeAssistAskAi;
 use App\Services\Assist\ClaudeAssistReportAi;
+use App\Services\Assist\FittingLines;
 use App\Services\ClientAi\AnswerCut;
 use App\Services\CredentialVault;
 use App\Support\NotRead;
@@ -323,13 +323,13 @@ it('tells the AI to conclude nothing from the minutes it was not given, and only
 
 it('reads all lines while they fit, else the two ends in equal shares, by every measure', function () {
     $ten = array_fill(0, 10, [10, 1]);
-    expect(CallLines::read($ten, [100, 10]))->toBe(array_fill(0, 10, true))
+    expect(FittingLines::read($ten, [100, 10]))->toBe(array_fill(0, 10, true))
         // Too many letters, and then too many tokens.
-        ->and(array_keys(array_filter(CallLines::read($ten, [60, 10]))))->toBe([0, 1, 2, 7, 8, 9])
-        ->and(array_keys(array_filter(CallLines::read($ten, [100, 4]))))->toBe([0, 1, 8, 9])
+        ->and(array_keys(array_filter(FittingLines::read($ten, [60, 10]))))->toBe([0, 1, 2, 7, 8, 9])
+        ->and(array_keys(array_filter(FittingLines::read($ten, [100, 4]))))->toBe([0, 1, 8, 9])
         // One line that fills it all: nothing is read, and that is told too.
-        ->and(CallLines::read([[500, 1]], [100, 10]))->toBe([false])
-        ->and(CallLines::read([], [100, 10]))->toBe([]);
+        ->and(FittingLines::read([[500, 1]], [100, 10]))->toBe([false])
+        ->and(FittingLines::read([], [100, 10]))->toBe([]);
 });
 
 it('says in words what was left out', function (array $left, string $en, string $roman, string $ur) {

@@ -530,10 +530,10 @@ final class AssistReport
         $input = $this->around($session, $prep, $own, $qa);
         $room = (int) config('assist.report.most_input_tokens', 130000) - self::INSTRUCTION_TOKENS - self::likelyTokens((string) json_encode($input, JSON_UNESCAPED_UNICODE), $spoken);
         $letters = array_map(fn (string $line): int => mb_strlen($line) + 1, $lines);
-        $read = CallLines::read(array_map(fn (string $line, int $n): array => [$n, self::likelyTokens('"'.$line.'",', $spoken)], $lines, $letters), [$chars, max(0, $room)]);
+        $read = FittingLines::read(array_map(fn (string $line, int $n): array => [$n, self::likelyTokens('"'.$line.'",', $spoken)], $lines, $letters), [$chars, max(0, $room)]);
         // In a call of many hours the questions with their answers alone can fill that room: of the lines never fewer than a
         // report always read.
-        $least = CallLines::read(array_map(fn (int $n): array => [$n], $letters), [min($chars, (int) config('assist.report.short_transcript_chars', 60000))]);
+        $least = FittingLines::read(array_map(fn (int $n): array => [$n], $letters), [min($chars, (int) config('assist.report.short_transcript_chars', 60000))]);
         if (count(array_filter($read)) < count(array_filter($least))) {
             $read = $least;
         }

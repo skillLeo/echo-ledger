@@ -130,6 +130,13 @@ it('gives the newest lines of a long memory, the pinned ones first', function ()
         ->and($memory[0])->toContain('The oldest decision, pinned.')
         ->and($memory[1])->toContain('Decision of 1 days ago.')
         ->and($memory[199])->toContain('Decision of 199 days ago.');
+
+    // Two more of today: the newest of all, in the order they were written; the two oldest make room for them.
+    $line(0, 'First of today.');
+    $line(0, 'Second of today.');
+    $this->api($this->token)->postJson("/api/clients/{$this->project->id}/ask", ['question' => 'What is the deadline, please?'])->assertOk();
+    $memory = end($this->ai->calls)[1]['memory'];
+    expect($memory[1])->toContain('First of today.')->and($memory[2])->toContain('Second of today.')->and($memory[199])->toContain('Decision of 197 days ago.');
 });
 
 describe('what the AI was not given', function () {

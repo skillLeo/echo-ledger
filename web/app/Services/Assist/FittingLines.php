@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace App\Services\Assist;
 
 /** Which lines of a call an AI reads when it cannot read all of them. */
-final class CallLines
+final class FittingLines
 {
     /**
      * All lines while they fit; else the start and the end of the call, each in half of the room: what it was about, and

@@ -1075,27 +1075,21 @@ final class ClientWorkspace
         $search = new PassageSearch($this->settings);
         $passages = $search->top($client, $question, self::PASSAGES);
         $brief = ClientBrief::query()->withoutGlobalScopes()->where('client_id', $client->id)->first();
-        // The newest lines first, by the day they are of, else the day they were written down: what no longer fits is the oldest.
+        // The newest lines first, by the day they are of, else the day they were written down: what no longer fits is the
+        // oldest. One line more is read, to know whether there are more.
         $lines = ClientMemoryItem::query()->withoutGlobalScopes()->handedOn($client);
+        $newest = (clone $lines)->orderByDesc('pinned')->orderByRaw('coalesce(happened_on, created_at) desc')->orderByDesc('id')->limit(self::MEMORY_LINES + 1)->get();
         $left = self::leftOut($search->notRead($passages), [
-            'older_recordings' => $this->notSearched($client),
-            'memory_lines' => max(0, (clone $lines)->count() - self::MEMORY_LINES),
+            'older_recordings' => $search->olderOf($client),
+            'memory_lines' => $newest->count() > self::MEMORY_LINES ? $lines->count() - self::MEMORY_LINES : 0,
         ]);
-        $memory = $lines->orderByDesc('pinned')->orderByRaw('coalesce(happened_on, created_at) desc')->orderByDesc('id')
-            ->limit(self::MEMORY_LINES)->get()->map(fn (ClientMemoryItem $m): string => '- '.ucfirst($m->kind).($m->happened_on ? ' ('.$m->happened_on->toDateString().')' : '').': '.$m->text)->all();
+        $memory = $newest->take(self::MEMORY_LINES)
+            // Within a day as they were written: what one call brought reads in its order.
+            ->sortBy([['pinned', 'desc'], fn (ClientMemoryItem $a, ClientMemoryItem $b): int => ($b->happened_on ?? $b->created_at)->toDateString() <=> ($a->happened_on ?? $a->created_at)->toDateString(), ['id', 'asc']])
+            ->map(fn (ClientMemoryItem $m): string => '- '.ucfirst($m->kind).($m->happened_on ? ' ('.$m->happened_on->toDateString().')' : '').': '.$m->text)->all();
 
         return $this->answer(self::payer($client),
             $client->name, $brief?->toApi()['sections'] ?? ClientBrief::emptySections(), array_values($memory), $passages, $question, $language, left: $left);
-    }
-
-    /** How many of [$client]'s recordings with a finished transcript are older than the ones Ask searches. */
-    private function notSearched(Client $client): int
-    {
-        $own = fn (): Builder => CaptureSession::query()->withoutGlobalScopes()->where('client_id', $client->id)->where('user_id', $client->user_id);
-        $searched = $own()->latest('started_at')->limit(PassageSearch::PROJECT_RECORDINGS)->pluck('id');
-
-        return $searched->count() < PassageSearch::PROJECT_RECORDINGS ? 0
-            : $own()->whereNotIn('id', $searched->all())->whereHas('finalTranscript', fn (Builder $q) => $q->where('status', TranscriptStatus::Completed->value))->count();
     }
 
     /**

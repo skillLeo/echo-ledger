@@ -13,6 +13,7 @@ use App\Services\SettingsRepository;
 use App\Services\Views\TranscriptViews;
 use App\Support\NotRead;
 use Closure;
+use Illuminate\Database\Eloquent\Builder;
 
 /**
  * The passages of a client's transcripts and files that best match a question (v1.4, Ask): windows of 8 transcript
@@ -51,7 +52,23 @@ final class PassageSearch
     /** @var array<string, array{0: int, 1: int}> each recording that was searched: where its words begin and end, in ms */
     private array $searched = [];
 
+    /** @var array<int, int|string> the recordings of a project that top() looked at */
+    private array $latest = [];
+
     public function __construct(private readonly SettingsRepository $settings) {}
+
+    /** How many of [$client]'s recordings with a finished transcript are older than the ones that top() looked at. */
+    public function olderOf(Client $client): int
+    {
+        return count($this->latest) < self::PROJECT_RECORDINGS ? 0 : self::recordingsOf($client)->whereNotIn('id', $this->latest)
+            ->whereHas('finalTranscript', fn (Builder $q) => $q->where('status', TranscriptStatus::Completed->value))->count();
+    }
+
+    /** @return Builder<CaptureSession> */
+    private static function recordingsOf(Client $client): Builder
+    {
+        return CaptureSession::query()->withoutGlobalScopes()->where('client_id', $client->id)->where('user_id', $client->user_id);
+    }
 
     /**
      * What of the recordings that were searched is not in [$passages] (the additional field `not_read`); null: nothing.
@@ -74,9 +91,8 @@ final class PassageSearch
     /** @return list<Passage> the best [$count] passages, most recent first among equals */
     public function top(Client $client, string $question, int $count): array
     {
-        $sessions = CaptureSession::query()->withoutGlobalScopes()->where('client_id', $client->id)->where('user_id', $client->user_id)->with('finalTranscript')
-            ->latest('started_at')->limit(self::PROJECT_RECORDINGS)->get();
-
+        $sessions = self::recordingsOf($client)->with('finalTranscript')->latest('started_at')->limit(self::PROJECT_RECORDINGS)->get();
+        $this->latest = $sessions->modelKeys();
         $words = self::words($question);
 
         return self::best([...$this->calls($sessions, $words), ...$this->files($client, $words)], $count);
