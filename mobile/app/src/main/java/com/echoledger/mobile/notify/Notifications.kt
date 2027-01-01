@@ -347,6 +347,7 @@ object Notifications {
             .setStyle(NotificationCompat.BigTextStyle().bigText(text))
             .setAutoCancel(true)
             .setContentIntent(openApp(context))
+            .ofAccount()
         postAs(context, NotifyCategory.USAGE, EVERY_CALL_ID) { builder.build() }
     }
 
@@ -664,7 +665,7 @@ object Notifications {
         firstCaptionLine(words, rec.liveSegments)?.let { line ->
             builder.setStyle(NotificationCompat.BigTextStyle().bigText("$text\n$line"))
         }
-        builder.setTimeoutAfter(DecisionTimeoutWorker.WINDOW_SECONDS * 1000)
+        builder.setTimeoutAfter(DecisionTimeoutWorker.WINDOW_SECONDS * 1000).ofAccount()
         // Android 13+ needs the notification permission; without it the question is in the app's Record tab only.
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
             ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
@@ -717,6 +718,7 @@ object Notifications {
             .setTimeoutAfter(com.echoledger.mobile.overlay.DecisionPopup.DONE_MS)
             .setContentIntent(openApp(context))
             .addAction(0, com.echoledger.mobile.notify.NoticeWords.say(context, "Undo"), undo)
+            .ofAccount()
         runCatching { NotificationManagerCompat.from(context).notify(rec.id.hashCode(), builder.build()) }
     }
 
@@ -775,6 +777,7 @@ object Notifications {
             .setTimeoutAfter(timeoutMs)
             .setContentIntent(openApp(context))
             .addAction(0, com.echoledger.mobile.notify.NoticeWords.say(context, "Undo"), undo)
+            .ofAccount()
         return runCatching { NotificationManagerCompat.from(context).notify(rec.id.hashCode(), builder.build()) }.isSuccess
     }
 
@@ -818,6 +821,7 @@ object Notifications {
             .setAutoCancel(true)
             .setTimeoutAfter(timeoutMs)
             .setContentIntent(openApp(context))
+            .ofAccount()
         if (!transcribe) {
             val transcribeNow = PendingIntent.getBroadcast(
                 context,
@@ -857,6 +861,7 @@ object Notifications {
             .setTimeoutAfter(timeoutMs)
             .setContentIntent(review)
             .addAction(0, com.echoledger.mobile.notify.NoticeWords.drawn(words, words.getString(R.string.cc_grouped_review)), review)
+            .ofAccount()
         return runCatching { NotificationManagerCompat.from(context).notify(GROUPED_ID, builder.build()) }.isSuccess
     }
 

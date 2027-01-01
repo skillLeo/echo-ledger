@@ -66,7 +66,7 @@ class LastPersonTest : AppTest() {
         val settings = runBlocking { app.graph.settings.current() }
         if (settings.recentSearches.isNotEmpty()) add("the words of a search")
         if (vm.library.value.isNotEmpty()) add("the Library")
-        for (notice in listOf("Transcript ready", "Transcribing…", "Missed recording")) if (notice in notices()) add("notice: $notice")
+        (notices() - ofThePhone).forEach { add("notice: $it") }
         if (DeviceReports(app).lastAt() != null) add("a device report")
         if (SecretClip.waiting) add("a secret on the clipboard")
         if (SignOuts.signOuts.value == signOuts) add("the codes on an open page")
@@ -82,6 +82,12 @@ class LastPersonTest : AppTest() {
         "notice: Transcript ready",
         "notice: Transcribing…",
         "notice: Missed recording",
+        "notice: Save this recording?",
+        "notice: Saved · Call with Sample Caller · 1:00",
+        "notice: Deleted · Call with Sample Caller · 1:00",
+        "notice: Saved as audio",
+        "notice: 2 calls saved as audio",
+        "notice: Call Assistant isn't helping on this call. The call is still recording.",
         "a device report",
         "a secret on the clipboard",
         "the codes on an open page",
@@ -117,6 +123,7 @@ class LastPersonTest : AppTest() {
         ready("A1")
         AfterCallNotice.transcribing(app, app.storeRecording(id = "L1", callerName = "Sample Caller"))
         runBlocking { MissedNotice.post(app, listOf(MissedItem("M1", "whatsapp", 1, 60, MissedReason.HELPER_NOT_ARMED.wire, "", 2))) }
+        callsHaveEnded()
         phoneSays()
         DeviceReports(app).sent()
         SecretClip.copy(app, "Recovery codes", "aaaa-1111")
@@ -126,7 +133,7 @@ class LastPersonTest : AppTest() {
         AssistHub.arm("prep", 0, Long.MAX_VALUE)
         EveryCall.Budget.of(app).refused("budget_exhausted", "2027-01")
         assertEquals(everything, left())
-        assertEquals(ofThePhone, notices() - setOf("Transcript ready", "Transcribing…", "Missed recording"))
+        assertEquals(ofThePhone, notices() - everything.map { it.removePrefix("notice: ") }.toSet())
     }
 
     @After
@@ -137,6 +144,17 @@ class LastPersonTest : AppTest() {
 
     private fun ready(key: String) =
         Notifications.activity(app, key, "Transcript ready", "Call with Sample Caller", session, category = NotifyCategory.TRANSCRIPTION)
+
+    /** What the phone asks and says right after a call, each about a call of its own, and why nothing helped on one. */
+    private fun callsHaveEnded() {
+        fun call(id: String, state: String = "queued") = app.storeRecording(id = id, state = state, callerName = "Sample Caller")
+        Notifications.showSaveDecision(app, call("C1", "pending_decision"), clientName = null)
+        Notifications.savedWithUndo(app, call("C2"))
+        Notifications.discardedWithUndo(app, call("C3", "discarding"))
+        Notifications.choiceLine(app, call("C4"), transcribe = false, timeoutMs = 60_000)
+        Notifications.groupedLine(app, count = 2, timeoutMs = 60_000)
+        Notifications.everyCallOff(app, "This month's minutes are used up.")
+    }
 
     private fun phoneSays() {
         shade.notify(Notifications.ID_FOREGROUND, Notifications.recording(app, "Recording call", "0:12"))
@@ -154,6 +172,19 @@ class LastPersonTest : AppTest() {
 
         assertEquals(nothing, left())
         assertEquals(ofThePhone, notices())
+    }
+
+    /** Its question is gone from the shade, the call is not: it waits in the app, for its own person too. */
+    @Test
+    fun `a call that waits for its choice still waits when its person is back`() {
+        val out = vm.unpair()
+        pumpUntil("signed out") { out.isCompleted }
+        signsIn(me, typed = true)
+        answer.open()
+
+        pumpUntil("the call in the app") { vm.pending.value.any { it.id == "C1" } }
+        val call = vm.pending.value.single { it.id == "C1" }
+        assertEquals("pending_decision" to "Sample Caller", call.state to call.callerName)
     }
 
     @Test
@@ -242,10 +273,17 @@ class LastPersonTest : AppTest() {
         assertEquals("in time", listOf("Transcript ready"), said<ReadyWatchWorker>(watched))
         assertEquals("in time", listOf("Voice note transcribed"), said<SharedNotesWorker>(shared))
 
+        val many = (1..9).map { "B$it" }.toTypedArray()
+        server.on("GET", "/api/activity", FakeServer.json(200, activity(*many)))
+        assertEquals("in time, much at once is one notice", 1, said<ActivityWorker>().size)
+
         answersTooLate("/api/activity", activity("A3"))
         answersTooLate("/api/library", library)
+        val one = said<ActivityWorker>()
+        answersTooLate("/api/activity", activity(*many.map { "late-$it" }.toTypedArray()))
         val late = mapOf(
-            "Activity" to said<ActivityWorker>(),
+            "Activity" to one,
+            "much Activity at once" to said<ActivityWorker>(),
             "Notify me when ready" to said<ReadyWatchWorker>(watched),
             "a shared note" to said<SharedNotesWorker>(shared)
         )
