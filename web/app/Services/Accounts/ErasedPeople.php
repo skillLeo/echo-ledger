@@ -24,9 +24,9 @@ use Throwable;
  * invitation that names the address, a reset, a mail that waits or could not be sent. The Privacy Policy keeps an event, and
  * of a payment its reference and amount; never who it was.
  *
- * It is found by the row's own link to the account (notifications.actor_id), or by the whole address where a row is made of
- * one; never by a name in its words. Each row is on its own: one that cannot be changed is reported, without what it says,
- * and holds up neither the others nor the erasure.
+ * It is found by the row's own link to the account (notifications.actor_id), by the whole address where a row is made of one,
+ * and a job by whose it is (WhoseJob); never by a name in its words. Each row is on its own: one that cannot be changed is
+ * reported, without what it says, and holds up neither the others nor the erasure.
  */
 final class ErasedPeople
 {
