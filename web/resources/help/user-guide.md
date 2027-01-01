@@ -787,6 +787,16 @@ WebM videos.
   to cancel it; tap a failed one to try again.
 - **Computer:** imported files are listed under **Importing** at the top of the Library, each with its own percent and
   **Cancel**.
+- **Website:** press **Upload**, or drop files on the Library. Choose a project and a language for them, then **Upload
+  files**. Each file stands under **Importing** at the top of the Library until you can read it. A thin ring around its
+  sign shows how far it is. On the right stands when you can read it, for example **Ready in about 6 min**, once the page
+  knows how fast the file goes up, how long its sound is, and how long your last recordings took. Point at a file and
+  **Cancel** comes there; on a phone it is always there. More than three files fold into one line; **Show all** opens it.
+  When a file is ready it goes to its day, and its old file name stands under a new title until you open it.
+- **Website, keep the tab open:** a browser can only upload while its tab is open. The Library says so while files go up,
+  and tells you when you can close the tab: the transcript is made without it. Without internet a file waits and goes on
+  by itself. If you close the tab too early, what is uploaded stays for at least 7 days: the file's line says how far it
+  came, and **Try again** asks for the same file and goes on from there, into the same project.
 
 **Where a recording is (computer, since v1.5).** Each recording goes through three steps: **Upload** (the percent sent),
 **Transcribing** (which part, and the time left, for example "Transcribing… part 2 of 3 · about 20 s left") and
@@ -796,12 +806,13 @@ the same way. The transcript shows as soon as it is ready, with a small spinner 
 be made you see **Couldn't convert to Roman Urdu · Try again**, on the recording and on its Library row. **Notify me when ready** on the recording page
 sends a notification when the transcript is ready, even if Transcription notifications are off.
 
-**In the web console (since v1.6)** the Library row and the recording page say it with the same words: **Uploading
-40%**, **Transcribing · part 2 of 3 · about 20 s left**, **Converting to Roman Urdu… 60%** (with a small spinner, from
-the moment the transcript is there). The recording page shows the
-three steps (**Upload · Transcribe · Improve**, each named for where it is: Uploading, Uploaded…), that line and a bar,
-and updates by itself. **Notify me when ready** sends you one email for that recording when its transcript is ready (or
-if it could not be made), even if transcript emails are off in your profile; the bell shows it as always.
+**On the website** the Library row and the recording page say it with the same words: **Uploading… 40%**,
+**Transcribing… part 2 of 3**, **Converting to Roman Urdu… 60%**, and when you can read it, or **Taking longer than usual**
+when it takes much longer than your recordings do. The recording page shows the three steps in one line (**Upload ·
+Transcribe · Improve**) and updates by itself. **Notify me when ready** sends you one email for that recording when its
+transcript is ready (or if it could not be made), even if transcript emails are off in your profile; the bell shows it as
+always. A recording that could not be transcribed says **Transcription failed**, with **Try again** at the end of its line
+where that can help.
 
 ### Rename
 
