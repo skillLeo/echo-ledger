@@ -172,6 +172,7 @@ describe("something a voice says, to know it by", () => {
 
   it("is the longest of short ones, the first of two alike, and nothing of a voice without a word", () => {
     expect(saidBy(said(["A", "Yes."], ["A", "That is right."], ["A", "I think so."]), "A")).toBe("That is right.");
+    expect(saidBy(said(["A", "Yes."], ["A", "No."]), "A")).toBe("Yes.");
     expect(saidBy(said(["A", "  "]), "A")).toBe("");
     expect(saidBy([], "A")).toBe("");
   });

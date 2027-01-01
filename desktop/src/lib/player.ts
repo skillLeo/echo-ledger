@@ -77,7 +77,7 @@ const SAYS_LETTERS = 140;
 export function saidBy(segments: readonly { speaker: string; text: string }[], label: string): string {
   const words = (text: string) => text.trim().split(/\s+/).length;
   const own = segments.filter((s) => s.speaker === label && s.text.trim() !== "").map((s) => s.text.trim());
-  const line = own.find((text) => words(text) >= SAYS_WORDS) ?? own.reduce((a, b) => (words(b) > words(a) ? b : a), "");
+  const line = own.find((text) => words(text) >= SAYS_WORDS) ?? own.reduce((a, b) => (words(b) > words(a) ? b : a), own[0] ?? "");
   return line.length > SAYS_LETTERS ? `${line.slice(0, SAYS_LETTERS).trimEnd()}…` : line;
 }
 
