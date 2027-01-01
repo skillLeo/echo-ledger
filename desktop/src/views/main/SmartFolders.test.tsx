@@ -206,6 +206,13 @@ describe("Shared with me", () => {
     expect(props.notify).toHaveBeenCalledWith("Saved Northwind to your projects", false, anyTarget);
   });
 
+  it("says how many recordings of a project were left out", async () => {
+    respond("shared_save", { client_id: "c-new", left_out: 1 });
+    const props = await renderShared();
+    fireEvent.click(within(screen.getAllByRole("listitem")[1]).getByRole("button", { name: "Save to my library" }));
+    await waitFor(() => expect(props.notify).toHaveBeenCalledWith("Saved Northwind to your projects · 1 without a transcript left out", false, anyTarget));
+  });
+
   it("takes an item off the list", async () => {
     respond("shared_remove", undefined);
     await renderShared();

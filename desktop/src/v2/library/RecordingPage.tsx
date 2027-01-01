@@ -7,7 +7,7 @@
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type MutableRefObject, type ReactNode } from "react";
 import { flushSync } from "react-dom";
 import {
-  api, errorMessage, type AiExportFormat, type ExportFormat, type LearnOffer, type LibraryItem, type TranscriptionLanguage, type TranscriptSuggestion, type MeetingPackFormat, type ScreenMoment, type TranscriptDetail, type TranscriptView,
+  api, errorMessage, newerTranscript, type AiExportFormat, type ExportFormat, type LearnOffer, type LibraryItem, type TranscriptionLanguage, type TranscriptSuggestion, type MeetingPackFormat, type ScreenMoment, type TranscriptDetail, type TranscriptView,
   type TranscriptViewsState, type ViewCheck,
 } from "../../lib/ipc";
 import { AUDIO_IN_TRASH_TEXT } from "../../lib/ipc";
@@ -19,12 +19,15 @@ import { LineScreens, ScreensStrip, ScreenViewerV2 } from "./screens";
 import { checksOf, checkText } from "../../lib/checkMarks";
 import { itemState } from "../../lib/library";
 import { copiedTranscript, DEFAULT_UNSURE, fileSize, formatDuration, formatWhen, providerName, recordingSourceLabel, SOURCE_APP_LABELS, sourceAppLabel, timestamp, type UnsureMarkers } from "../../lib/format";
-import { playerHint, activeIndex, activeWord, waveformBars, findMatches, KEY_SECONDS, markParts, newTerms, playerKey, playerLength, skipTarget, speakerLabels, speakerName, suggestionSpan, hasUncertainWords, uncertainWord, type PlayerKey } from "../../lib/player";
+import { playerHint, activeIndex, activeWord, waveformBars, findMatches, KEY_SECONDS, newTerms, playerKey, playerLength, skipTarget, speakerLabels, speakerName, hasUncertainWords, uncertainWord, type PlayerKey } from "../../lib/player";
+import { fixPlaces, heardLine, viewLine, wordsMatch, wordsOf } from "../../lib/lineMarks";
+import { markedLine, unsureButton, unsureWord } from "./markedLine";
 import { peopleNames } from "../../lib/placeNames";
 import { CallNotesV2, ConvertingLine, FindBar, HistoryDialog, LineEditor, notSavedText, ReplaceDialog, SpeakersDialog, WaitingWords } from "./TranscriptToolsV2";
-import { giveUpLine, hasNewerText, keepLine, lineRefused, lineSaved, onLineSaved, sayWordsWait, sendingLine, settleLines, useUnsavedLines, type UnsavedLine } from "./unsavedLines";
+import { bringLines, giveUpLine, hasNewerText, keepLine, lineOutdated, lineRefused, lineSaved, momentOf, onLineSaved, sayWordsWait, sendingLine, settleLines, useUnsavedLines, type UnsavedLine } from "./unsavedLines";
 import { isAnswerLost } from "../../lib/connection";
 import { defaultViewOf, improvingView, transcribingLine, viewLang, viewName, viewPercent } from "../../lib/progress";
+import { useHeld } from "../../lib/useHeld";
 import { usePoll } from "../../lib/usePoll";
 import { canTryAgain, failureLine, languageLabel, needsKeyAction, normalizeLanguage, partsText, retryLine, scriptWarning, transcribedIn, usedBackupEngine } from "../../lib/languages";
 import { openSettings, openSettingsSection } from "../../lib/entitlements";
@@ -69,7 +72,6 @@ export function primarySize(detail: Record<string, unknown>): number | null {
 
 /** Tooltips of what the engine was not sure of (kept as heard), as classic's: in the window's language, or English with
  * `lang` "en" (UNSURE_WORD and UNSURE_LINE, as the tests read them). */
-export const unsureWord = (lang?: Lang) => wordsIn(lang).t("Not sure of this word. Click to hear it.");
 export const unsureLine = (lang?: Lang) => wordsIn(lang).t("The engine was not sure of this line. Click to hear it.");
 const withUnclear = (unclear: ReactNode, note: ReactNode): ReactNode => (unclear ? <>{note}{unclear}</> : note);
 /** A Show as view's mark of an unsure word. */
@@ -78,16 +80,6 @@ const UNSURE_MARK = /\[\?[^\]]+\]/;
 const SLOWER = 0.8;
 export const UNSURE_WORD = unsureWord("en");
 export const UNSURE_LINE = unsureLine("en");
-/**
- * The words with timings join back into the line's text, ignoring spaces, punctuation and capitals (engines send words
- * without the line's commas and full stops): only then are they drawn one by one.
- */
-export function wordsMatch(words: readonly { text: string }[], text: string): boolean {
-  // An apostrophe joins its word ("don't" is one word whether an engine sends "don't" or "dont"); other marks split.
-  const squash = (t: string) => t.toLowerCase().replace(/['’‘`ʼ]/g, "").replace(/[^\p{L}\p{M}\p{N}]+/gu, " ").trim();
-  return squash(words.map((w) => w.text).join(" ")) === squash(text);
-}
-
 /** No speaker names yet: one empty object, so what is worked out from them keeps while the page reads. */
 const NO_NAMES: Record<string, string> = {};
 /** Double-check: what a second transcription heard on a line it disagreed on (never the engine's name, D-132). */
@@ -249,13 +241,18 @@ export function RecordingPage({ item, startAt = null, onBack, onMessage, menu, o
   const [version, setVersion] = useState<"final" | "alternate">("final");
   useEffect(() => setVersion("final"), [item.id]);
   const alternateId = item.transcript?.alternate_status === "completed" ? item.transcript?.alternate_transcript_id ?? null : null;
-  const transcriptId = (version === "alternate" && alternateId) || (item.transcript?.final_transcript_id ?? item.transcript?.live_transcript_id ?? null);
+  /** The line that has the keyboard: no other version of the text comes under the person's hands, it waits until they leave it. */
+  const [typing, setTyping] = useState<number | null>(null);
+  const typingNow = useRef(typing);
+  typingNow.current = typing;
+  const transcriptId = useHeld((version === "alternate" && alternateId) || (item.transcript?.final_transcript_id ?? item.transcript?.live_transcript_id ?? null), typing !== null, item.id);
   // After an edit: "Always write X as Y for Acme?" (one at a time), else the new words to add to the vocabulary.
   const [learn, setLearn] = useState<LearnOffer[]>([]);
   const [vocabTerms, setVocabTerms] = useState<string[]>([]);
   useEffect(() => {
     setLearn([]);
     setVocabTerms([]);
+    setEditLine(null);
   }, [transcriptId]);
 
   useEffect(() => {
@@ -290,7 +287,12 @@ export function RecordingPage({ item, startAt = null, onBack, onMessage, menu, o
   // The transcript; read again when the recording's transcript changes state under the same id (Try again: failed →
   // processing → completed), so the lines show without a floating message.
   const finalStatus = item.transcript?.final_status ?? null;
+  /** Another version that a refused line brought with it (`saveLine`): it is on screen, the Library names it a moment later. */
+  const brought = useRef<string | null>(null);
   useEffect(() => {
+    const here = transcriptId !== null && brought.current === transcriptId;
+    brought.current = null;
+    if (here) return;
     let live = true;
     setTranscript(transcriptId ? { state: "loading" } : { state: "ready", value: null });
     if (transcriptId) {
@@ -416,7 +418,8 @@ export function RecordingPage({ item, startAt = null, onBack, onMessage, menu, o
     : []),
   // eslint-disable-next-line react-hooks/exhaustive-deps
   [transcript, names, showAs, views]);
-  const matches = useMemo(() => (findOpen ? findMatches(segments.map((s) => s.text), findQuery) : []),
+  // In a view's line the words as they are read, without the brackets of an unsure one.
+  const matches = useMemo(() => (findOpen ? findMatches(segments.map((s, i) => (viewText(i) !== null ? viewLine(s.text).text : s.text)), findQuery) : []),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [findOpen, findQuery, transcript, showAs, views]);
   const findCurrent = matches.length ? Math.min(findAt, matches.length - 1) : -1;
@@ -445,10 +448,13 @@ export function RecordingPage({ item, startAt = null, onBack, onMessage, menu, o
   // Lines whose typed words the server doesn't have: on their way, or not saved. Those stay open until they are.
   const unsaved = useUnsavedLines(tDetail?.id ?? null);
   // Whenever the transcript is another one (read again, Find and replace, Undo, History, a line saved): what stands in it
-  // by now isn't unsaved any more.
+  // by now isn't unsaved any more. Another version that is the recording's text by now (Improve, "Use this version") gets
+  // the words that wait in the one before; one that is only looked at doesn't.
   useLayoutEffect(() => {
-    if (tDetail) settleLines(tDetail.id, tDetail.segments.map((s) => s.text));
-  }, [tDetail]);
+    if (!tDetail) return;
+    if (canEdit) bringLines(item.id, tDetail);
+    settleLines(tDetail.id, tDetail.segments.map((s) => s.text));
+  }, [tDetail]); // eslint-disable-line react-hooks/exhaustive-deps
   // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(() => onLineSaved(showTranscript), []);
   /** A reason as a whole sentence, so that another one can follow it. */
@@ -486,15 +492,16 @@ export function RecordingPage({ item, startAt = null, onBack, onMessage, menu, o
     const id = tDetail?.id;
     if (!id) return;
     const before = (newest.current?.id === id ? newest.current : tDetail).segments[index]?.text ?? "";
-    if (!over && hasNewerText({ text, base }, before)) {
-      keepLine(id, index, { text, base }, was);
+    const typed = { text, base, recording: item.id, moment: was?.moment ?? momentOf(tDetail.segments[index]) };
+    if (!over && hasNewerText(typed, before)) {
+      keepLine(id, index, typed, was);
       closeLine(index);
       if (!stillShown(id)) sayTheyWait(null);
       return;
     }
-    const line = sendingLine(id, index, { text, base }, was);
+    const line = sendingLine(id, index, typed, was);
     try {
-      const { learn: offers, ...edited } = await api.editTranscript(id, index, text);
+      const { learn: offers, ...edited } = await api.editTranscript(id, index, text, over ? before : base);
       lineSaved(id, index, line, edited);
       if (!stillShown(id)) return;
       if (!over) closeLine(index);
@@ -504,6 +511,19 @@ export function RecordingPage({ item, startAt = null, onBack, onMessage, menu, o
       setVocabTerms(rules.length ? [] : newTerms(before, text, peopleNames() || undefined));
       onMessage(t("Line saved"));
     } catch (e) {
+      // Another device has changed the line, or the recording has another version: the page shows it, the words wait there.
+      const now = newerTranscript(e);
+      if (now && lineOutdated(id, index, line, now)) {
+        const another = now.id !== id;
+        if (stillShown(id) && !(another && typingNow.current !== null)) {
+          if (another) brought.current = now.id;
+          setTranscript({ state: "ready", value: now });
+          closeLine(index);
+        } else sayTheyWait(null);
+        // The Library still opens the version before, where nobody can edit and no words wait.
+        if (another) void api.refreshLibrary().catch(() => undefined);
+        return;
+      }
       const why = errorMessage(e);
       // Drawn at once: with the reason in sight a message would only say it again, and lie over the next line.
       const waits = flushSync(() => lineRefused(id, index, line, why));
@@ -575,48 +595,24 @@ export function RecordingPage({ item, startAt = null, onBack, onMessage, menu, o
     void audio.current?.play().catch(() => undefined);
   };
   const canPlay = detail.state === "ready" && !!detail.value.url;
+  const play = canPlay ? playWord : undefined;
   /**
-   * A line as heard: its suggested fixes marked, else its unsure words underlined (a press plays from the word), and on
+   * A line as heard, with no fix and no found word in it: its unsure words underlined (a press plays from the word), and on
    * the line being played the word heard now (`on`, -1 for none). Words are drawn only when they join back into the
    * line's text (an edited line keeps its words as written).
    */
   const heardText = (i: number, on = -1): ReactNode | undefined => {
     const raw = tDetail?.segments[i];
     if (!raw) return undefined;
-    const fixes = fixesShown.filter((f) => f.index === i).map((f) => ({ f, span: suggestionSpan(raw.text, f.from) }))
-      .filter((x): x is { f: TranscriptSuggestion; span: [number, number] } => !!x.span).sort((a, b) => a.span[0] - b.span[0]);
-    if (fixes.length) {
-      const out: ReactNode[] = [];
-      let pos = 0;
-      for (const { f, span: [from, to] } of fixes) {
-        if (from < pos) continue;
-        out.push(raw.text.slice(pos, from));
-        out.push(
-          <button key={f.id} type="button" className="el-suggest" aria-expanded={openFix === f.id}
-            title={f.reason ? t("Suggested: :to (:reason)", { to: f.to, reason: f.reason }) : t("Suggested: :to", { to: f.to })}
-            aria-label={t("Suggested fix: :from to :to", { from: raw.text.slice(from, to), to: f.to })} onClick={(e) => { e.stopPropagation(); setOpenFix(openFix === f.id ? null : f.id); }}>
-            {raw.text.slice(from, to)}
-          </button>,
-        );
-        pos = to;
-      }
-      out.push(raw.text.slice(pos));
-      return out;
-    }
     if (!raw.words?.length || !wordsMatch(raw.words, raw.text)) return undefined;
     // The line being played shows its words one by one: the word being heard now is marked (classic's).
     if (on < 0 && !raw.words.some(uncertainWord)) return undefined;
     const words = raw.words;
     return words.map((w, wi) => {
-      const cls = ["el-word", uncertainWord(w) && "el-word--unsure", wi === on && "el-word--on"].filter(Boolean).join(" ");
       return (
         <span key={wi}>
-          {uncertainWord(w) ? (
-            // Out of the Tab order (a long transcript would be hundreds of stops): the line's time plays it from the keys.
-            <button type="button" tabIndex={-1} className={cls} title={unsureWord()}
-              aria-label={canPlay ? t(":word, not sure of this word, play it", { word: w.text }) : t(":word, not sure of this word", { word: w.text })}
-              disabled={!canPlay} onClick={(e) => { e.stopPropagation(); playWord(w.start_ms); }}>{w.text}</button>
-          ) : <span className={cls} data-on={wi === on || undefined}>{w.text}</span>}
+          {uncertainWord(w) ? unsureButton(w, wi, play, wi === on)
+            : <span className={wi === on ? "el-word el-word--on" : "el-word"} data-on={wi === on || undefined}>{w.text}</span>}
           {wi < words.length - 1 ? " " : ""}
         </span>
       );
@@ -637,31 +633,33 @@ export function RecordingPage({ item, startAt = null, onBack, onMessage, menu, o
   };
   /** The words a line has in the transcript itself (never a Show as view's): what an edit starts from. */
   const rawText = (i: number) => (transcript.state === "ready" ? transcript.value?.segments[i]?.text ?? segments[i].text : segments[i].text);
-  /** The words typed in a line that the server doesn't have: `now` its own, `older` those with a newer text over them. */
+  /** The words typed in a line that the server doesn't have: `now` its own, `older` those with a newer text over them (or more of them). */
   const typedIn = (i: number): { now?: UnsavedLine; older: readonly UnsavedLine[] } => {
     const all = (canEdit && unsaved[i]) || [];
-    return { now: all.find((l) => !hasNewerText(l, rawText(i))), older: all.filter((l) => hasNewerText(l, rawText(i))) };
+    const now = all.find((l) => !hasNewerText(l, rawText(i)));
+    return { now, older: all.filter((l) => l !== now) };
   };
   const lineText = (i: number, on = -1): ReactNode | undefined => {
     const typed = typedIn(i).now;
     // A line that couldn't be saved is open whatever the page shows (Done editing pressed, or come back to it later).
     if ((typed && (typed.why !== null || !typed.saving)) || (editing && editLine === i)) return (
-      <LineEditor text={rawText(i)} unsaved={typed} onSave={(text, base, was) => void saveLine(i, { text, base }, was)}
+      <LineEditor text={rawText(i)} unsaved={typed} onTyping={(on) => setTyping((l) => (on ? i : l === i ? null : l))} onSave={(text, base, was) => void saveLine(i, { text, base }, was)}
         onCancel={(was) => { closeLine(i); if (tDetail) giveUpLine(tDetail.id, i, was); }} />
     );
     // On its way to the server: what was typed, never the old words again.
     const words = typed?.text ?? rawText(i);
     if (editing) return <button type="button" className="el-line-edit" aria-label={t("Edit line :n: :text", { n: i + 1, text: words })} onClick={(e) => { e.stopPropagation(); setEditLine(i); }}>{words}</button>;
     if (typed) return words;
-    const inLine = matches.map((m, index) => ({ ...m, index })).filter((m) => m.seg === i);
-    if (!inLine.length) return viewText(i) !== null ? viewMarks(segments[i].text, checks(i)) : heardText(i, on);
-    let from = 0;
-    return markParts(segments[i].text, inLine).map((p, k) => {
-      const words = doubted(p.text, from, checks(i));
-      from += p.text.length;
-      return p.match === null ? <span key={k}>{words}</span>
-        : <mark key={k} className={p.match === findCurrent ? "el-find el-find--current" : "el-find"}>{words}</mark>;
-    });
+    const found = matches.flatMap((m, index) => (m.seg === i ? [{ from: m.start, to: m.start + m.length, mark: index }] : []));
+    const fixes = fixPlaces(rawText(i), fixesShown.filter((f) => f.index === i));
+    if (found.length || fixes.length) {
+      const view = viewText(i);
+      return markedLine({
+        line: view !== null ? viewLine(view, checks(i)) : heardLine(rawText(i), tDetail && wordsOf(tDetail.segments[i])),
+        found, current: findCurrent, play, fixes, openFix, onFix: (fix) => setOpenFix(openFix === fix.id ? null : fix.id),
+      });
+    }
+    return viewText(i) !== null ? viewMarks(segments[i].text, checks(i)) : heardText(i, on);
   };
   // The line being played is marked once playing has started, not on a page just opened.
   const active = transcript.state === "ready" && transcript.value && (playing || position > 0) ? activeIndex(transcript.value.segments, position * 1000) : -1;

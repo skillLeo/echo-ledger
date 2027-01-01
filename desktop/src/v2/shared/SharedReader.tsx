@@ -13,20 +13,22 @@ import { copiedTranscript, DEFAULT_UNSURE, formatDuration, formatWhen, recording
 import { failureLine, needsKeyAction, normalizeLanguage, partsText, retryLine, scriptWarning, transcribedIn, transcriptStatusLine } from "../../lib/languages";
 import { openSettingsSection } from "../../lib/entitlements";
 import { needsKeyText } from "../../views/main/PlanBadge";
-import { playerHint, activeIndex, findMatches, KEY_SECONDS, markParts, playerKey, playerLength, skipTarget, speakerName } from "../../lib/player";
+import { playerHint, activeIndex, findMatches, KEY_SECONDS, playerKey, playerLength, skipTarget, speakerName } from "../../lib/player";
 import { transcribingLine, viewLang } from "../../lib/progress";
 import { checksOf, checkText } from "../../lib/checkMarks";
+import { heardLine, viewLine, wordsOf } from "../../lib/lineMarks";
 import { noAudioHint } from "../../lib/pending";
 import { bookmarksOf, type Bookmark } from "../../lib/library";
 import { NO_TARGET, type Notify } from "../../lib/notice";
 import { lineDir, t, useT } from "../../i18n";
-import { Badge, Banner, Button, Card, CheckMark, copyMenuItems, doubted, EmptyState, Icons, Loading, Player, Segmented, Select, Skeleton, SplitButton, Toggle, Transcript, type Segment } from "../components";
+import { Badge, Banner, Button, Card, CheckMark, copyMenuItems, EmptyState, Icons, Loading, Player, Segmented, Select, Skeleton, SplitButton, Toggle, Transcript, type Segment } from "../components";
 import { Menu } from "../components/Menu";
+import { markedLine } from "../library/markedLine";
 import { SourceAvatar } from "../library/SourceAvatar";
 import { FindBar } from "../library/TranscriptToolsV2";
 import { aiHeader } from "../library/organise";
 import { quoted, sentLine, sharedTitle, when } from "./model";
-import { needsPlayableCopy, playbackUrlNow, retryPlayback } from "../../lib/playable";
+import { needsPlayableCopy, playbackUrlNow, retryPlayback, soundKept } from "../../lib/playable";
 import { overPage } from "../../lib/overPage";
 
 type Load<T> = { state: "loading" } | { state: "error"; message: string } | { state: "ready"; value: T };
@@ -62,7 +64,7 @@ export function SharedReader({ item, busy, notify, onBack, onSave, onRemove }: {
   const session = item.session!;
   const title = sharedTitle(item);
   const transcriptId = session.transcript?.final_transcript_id ?? session.transcript?.live_transcript_id ?? null;
-  const [detail, setDetail] = useState<Load<{ url: string | null; preparing: boolean; names: Record<string, string>; bookmarks: Bookmark[] }>>({ state: "loading" });
+  const [detail, setDetail] = useState<Load<{ url: string | null; preparing: boolean; kept: ReturnType<typeof soundKept>; names: Record<string, string>; bookmarks: Bookmark[] }>>({ state: "loading" });
   const [transcript, setTranscript] = useState<Load<TranscriptDetail | null>>({ state: "loading" });
   const [attempt, setAttempt] = useState(0);
   // Ask for the audio and the names again, with the words left as they are.
@@ -100,6 +102,7 @@ export function SharedReader({ item, busy, notify, onBack, onSave, onRemove }: {
           // STO-E: a Mac that cannot play Ogg gets the app's playable copy a moment later ("Preparing audio…" till then).
           url: playbackUrlNow(d, (url) => live && setDetail((s) => (s.state === "ready" ? { state: "ready", value: { ...s.value, url, preparing: false } } : s))),
           preparing: needsPlayableCopy(d),
+          kept: soundKept(d),
           names: names && typeof names === "object" && !Array.isArray(names) ? (names as Record<string, string>) : {},
           bookmarks: bookmarksOf(d),
         },
@@ -155,7 +158,8 @@ export function SharedReader({ item, busy, notify, onBack, onSave, onRemove }: {
   const rawSegments = tDetail?.segments ?? null;
   const segments: Segment[] = (rawSegments ?? []).map((s, i) => ({ speaker: speakerName(names, s.speaker), start: s.start_ms / 1000, text: viewText(i) ?? s.text }));
   const lines = useMemo(() => (rawSegments ?? []).map((s) => ({ ...s, speaker: speakerName(names, s.speaker) })), [rawSegments, names]);
-  const matches = useMemo(() => (findOpen ? findMatches(segments.map((s) => s.text), findQuery) : []),
+  // In a view's line the words as they are read, without the brackets of an unsure one.
+  const matches = useMemo(() => (findOpen ? findMatches(segments.map((s, i) => (viewText(i) !== null ? viewLine(s.text).text : s.text)), findQuery) : []),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [findOpen, findQuery, transcript, showAs, views]);
   const findCurrent = matches.length ? Math.min(findAt, matches.length - 1) : -1;
@@ -164,15 +168,10 @@ export function SharedReader({ item, busy, notify, onBack, onSave, onRemove }: {
     if (findCurrent >= 0) page.current?.querySelector("mark.el-find--current")?.scrollIntoView?.({ block: "center" });
   }, [findCurrent, findQuery]);
   const renderText = (i: number) => {
-    const inLine = matches.map((m, index) => ({ ...m, index })).filter((m) => m.seg === i);
-    if (!inLine.length) return checks(i).length ? doubted(segments[i].text, 0, checks(i)) : undefined;
-    let from = 0;
-    return markParts(segments[i].text, inLine).map((p, k) => {
-      const words = doubted(p.text, from, checks(i));
-      from += p.text.length;
-      return p.match === null ? <span key={k}>{words}</span>
-        : <mark key={k} className={p.match === findCurrent ? "el-find el-find--current" : "el-find"}>{words}</mark>;
-    });
+    const view = viewText(i);
+    const line = view !== null ? viewLine(view, checks(i)) : heardLine(segments[i].text, rawSegments && wordsOf(rawSegments[i]));
+    const found = matches.flatMap((m, index) => (m.seg === i ? [{ from: m.start, to: m.start + m.length, mark: index }] : []));
+    return found.length || line.unsure.length || line.checks.length ? markedLine({ line, found, current: findCurrent, play: url ? playWord : undefined }) : undefined;
   };
 
   // The player's length: the longest of the recording's, the audio file's and the last line's end (classic's rule), so a
@@ -198,10 +197,11 @@ export function SharedReader({ item, busy, notify, onBack, onSave, onRemove }: {
     if (url && audio.current && position > 0) audio.current.currentTime = position;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [url]);
-  const playFrom = (i: number) => {
-    seek(segments[i]?.start ?? 0);
+  const playWord = (ms: number) => {
+    seek(ms / 1000);
     void audio.current?.play().catch(() => undefined);
   };
+  const playFrom = (i: number) => playWord((segments[i]?.start ?? 0) * 1000);
   const timeUpdate = (a: HTMLAudioElement) => {
     if (skipSilence && !a.paused && rawSegments) {
       const to = skipTarget(rawSegments, a.currentTime * 1000);
@@ -299,6 +299,14 @@ export function SharedReader({ item, busy, notify, onBack, onSave, onRemove }: {
     );
   }
 
+  /** Why there is nothing to play, said in the player's place, which would be a dead one. */
+  const noSound = !url && detail.state === "ready" && !detail.value.preparing && !playbackExpiredNow ? {
+    // The server keeps a sound and gives no address: a film somebody imported, say.
+    stored: t("Only the transcript of this recording was sent to you, not its audio."),
+    trash: t("Audio is in the Trash. The transcript stays."),
+    none: t("Audio is not available (still uploading, deleted, or retention expired)."),
+  }[detail.value.kept] : null;
+
   return (
     <div className="el-page" data-v2="shared-reader" ref={page}>
       <Button variant="quiet" size="sm" icon={Icons.ChevronStartIcon} directional className="el-page__back" onClick={onBack}>{t("Shared")}</Button>
@@ -347,15 +355,19 @@ export function SharedReader({ item, busy, notify, onBack, onSave, onRemove }: {
             )}
             {!url && detail.state === "ready" && detail.value.preparing && !playbackExpiredNow && <Loading label={t("Preparing audio…")}><Skeleton shape="line" /></Loading>}
             {playbackExpiredNow && <Banner tone="warning" icon={Icons.WarningIcon}>{playbackExpired()}</Banner>}
-            <Player playing={playing} position={Math.round(position)} duration={durationS} onToggle={toggle} onSeek={seek}
-              onSkip={(s) => seek(position + s)}
-              end={<Select label={t("Playback speed")} hideLabel value={speed} onChange={setSpeed} className="el-page__speed"
-                options={SPEEDS.map((v) => ({ value: v, label: `${v}×`, dir: "ltr" as const }))} />} />
-            <div className="el-recording__toggles">
-              <Toggle label={t("Skip silence")} checked={skipSilence} onChange={setSkipSilence} />
-              <Toggle label={t("Follow")} checked={follow} onChange={setFollow} />
-              <span className="el-caption el-secondary el-recording__keys">{playerHint()}</span>
-            </div>
+            {noSound ? <p className="el-secondary" role="status" dir={lineDir(noSound)}>{noSound}</p> : (
+              <>
+                <Player playing={playing} position={Math.round(position)} duration={durationS} onToggle={toggle} onSeek={seek}
+                  onSkip={(s) => seek(position + s)}
+                  end={<Select label={t("Playback speed")} hideLabel value={speed} onChange={setSpeed} className="el-page__speed"
+                    options={SPEEDS.map((v) => ({ value: v, label: `${v}×`, dir: "ltr" as const }))} />} />
+                <div className="el-recording__toggles">
+                  <Toggle label={t("Skip silence")} checked={skipSilence} onChange={setSkipSilence} />
+                  <Toggle label={t("Follow")} checked={follow} onChange={setFollow} />
+                  <span className="el-caption el-secondary el-recording__keys">{playerHint()}</span>
+                </div>
+              </>
+            )}
             {bookmarks.length > 0 && (
               <ul className="el-bookmarks" aria-label={t("Bookmarks")}>
                 {bookmarks.map((b) => (

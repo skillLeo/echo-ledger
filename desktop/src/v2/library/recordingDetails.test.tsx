@@ -37,7 +37,9 @@ describe("the recording page's details", () => {
     await act(flushAsync);
     const row = screen.getByRole("button", { name: "Payment terms" });
     // Its first words, then what the row doesn't all show (pinned, every label), Recovered, when and how long (UX-06).
-    expect(row).toHaveAccessibleDescription("Hello Pinned, Q4, VIP Recovered 24 Oct 1h 02m");
+    // The call was in 2026: in another year its day says the year too.
+    const day = new Date().getFullYear() === 2026 ? "24 Oct" : "24 Oct 2026";
+    expect(row).toHaveAccessibleDescription(`Hello Pinned, Q4, VIP Recovered ${day} 1h 02m`);
     expect(row.closest("li")!.querySelectorAll(".el-rec__label")).toHaveLength(2);
   });
 

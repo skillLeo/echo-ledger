@@ -10,8 +10,10 @@ import { ChevronRightIcon, CloseIcon, SearchIcon, SkipIcon } from "../../compone
 import { ChevronLeftIcon, PauseIcon, PlayIcon } from "../../components/ControlIcons";
 import type { Notify } from "../../lib/notice";
 import { confirmAction } from "../../lib/confirm";
+import { isAnswerLost } from "../../lib/connection";
 import { revokeLinkQuestion } from "../../lib/sharing";
 import { wordsIn, type Lang } from "../../i18n";
+import type { UnsavedLine } from "../../v2/library/unsavedLines";
 
 /** Speed, skip silence and follow. */
 export function PlayerControls({ rate, onRate, skipSilence, onSkipSilence, follow, onFollow }: {
@@ -158,6 +160,57 @@ export function SuggestionPop({ suggestion, busy, onDecide, onClose }: {
       <button type="button" className="btn primary compact" disabled={busy} onClick={() => onDecide(true)}>Accept</button>
       <button type="button" className="btn ghost compact" disabled={busy} onClick={() => onDecide(false)}>Dismiss</button>
       <button type="button" className="btn ghost compact icon-only" aria-label="Close" onClick={onClose}><CloseIcon size={14} /></button>
+    </div>
+  );
+}
+
+/**
+ * The field of a line being edited. What is typed stays as it is, whatever comes for the line meanwhile, and goes out with the
+ * text it was typed over when the line is left, also when the page closes it. `sending`: words of it on their way.
+ */
+export function LineField({ text, sending, label, onTyping, onSave }: {
+  text: string;
+  sending?: string;
+  label: string;
+  /** The line has the keyboard, or has it no more. */
+  onTyping: (on: boolean) => void;
+  onSave: (words: string, base: string) => void;
+}) {
+  const [typed, setTyped] = useState<{ words: string; base: string } | null>(null);
+  const latest = useRef({ typed, text, onTyping, onSave });
+  latest.current = { typed, text, onTyping, onSave };
+  const send = () => {
+    const now = latest.current;
+    if (!now.typed) return;
+    const { words, base } = now.typed;
+    now.typed = null;
+    setTyped(null);
+    // Typed back, or what stands there by now: nothing to save.
+    if (![base, now.text].some((t) => t.trim() === words.trim())) now.onSave(words.trim(), base);
+  };
+  useEffect(() => () => { latest.current.onTyping(false); send(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  return (
+    <textarea className="input seg-edit" dir="auto" rows={2} aria-label={label} value={typed?.words ?? sending ?? text}
+      onChange={(e) => setTyped({ words: e.target.value, base: typed?.base ?? sending ?? text })}
+      onFocus={() => onTyping(true)} onBlur={() => { onTyping(false); send(); }}
+      onKeyDown={(e) => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) e.currentTarget.blur(); }} />
+  );
+}
+
+/**
+ * Words typed in a line that has a newer text by now (`newer`: another device, or a better version): the line shows that text,
+ * and these wait under it. Only Try again puts them in its place; Discard drops them.
+ */
+export function WaitingLine({ line, newer, onSend, onDrop }: { line: UnsavedLine; newer: boolean; onSend: () => void; onDrop: () => void }) {
+  const id = useId();
+  return (
+    <div className="suggest-pop" role="group" aria-labelledby={id}>
+      <span id={id}>{newer ? "This line has a newer text now. " : ""}{line.why && isAnswerLost(line.why) ? "What you typed may not be saved:" : "What you typed wasn't saved:"}</span>
+      <span className="seg-waiting-words" dir="auto">{line.text}</span>
+      {line.why && <span role="alert">{line.why}</span>}
+      <span className="spacer" />
+      <button type="button" className="btn primary compact" disabled={line.saving} onClick={onSend}>Try again</button>
+      <button type="button" className="btn ghost compact" disabled={line.saving} onClick={onDrop}>Discard</button>
     </div>
   );
 }

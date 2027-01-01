@@ -3697,6 +3697,14 @@ pub fn copy_last_minutes(app: &AppHandle, minutes: u64) -> AppResult<String> {
 /// asked to be deleted (since v1.5).
 const UNPAIRED: &str = "This computer was signed out on the server. Sign in again to upload.";
 
+/// [`UNPAIRED`], while the sign-in of the round (`sign_in`) is still the one here: one that ended on this computer is over on
+/// the server too, and whoever signed in since has nothing to do with it.
+fn say_unpaired(app: &AppHandle, sign_in: u64) {
+    if still_signed_in(&app.state::<crate::AppState>(), sign_in) {
+        let _ = app.emit("app:error", UNPAIRED);
+    }
+}
+
 /// Background worker: on notify / every 30 s it sends queued usage reports (v1.1 servers), deletes discarded
 /// server sessions, then uploads the queue oldest first; refreshes the library after uploads.
 pub fn spawn_upload_worker(app: AppHandle) {
@@ -3726,6 +3734,7 @@ pub fn spawn_upload_worker(app: AppHandle) {
             let _ = tokio::time::timeout(std::time::Duration::from_secs(30), notified).await;
             // While the server holds the queue (maintenance, a refused version) nothing is asked until the hold is over.
             if state.is_paired() && !state.uploads_held() {
+                let _round = state.upload_round.lock().await;
                 run_upload_cycle(&app).await;
             }
         }
@@ -3825,7 +3834,7 @@ async fn run_upload_cycle(app: &AppHandle) {
             config
         }
         Err(AppError::NotPaired) => {
-            let _ = app.emit("app:error", UNPAIRED);
+            say_unpaired(app, sign_in.number);
             return;
         }
         Err(e) => {
@@ -3874,7 +3883,7 @@ async fn run_upload_cycle(app: &AppHandle) {
             config.usage = Some(usage);
         }
         if matches!(drain.stopped, Some(AppError::NotPaired)) {
-            let _ = app.emit("app:error", UNPAIRED);
+            say_unpaired(app, sign_in.number);
             return;
         }
         if drain.stopped.as_ref().is_some_and(|e| state.note_hold(e)) {
@@ -3904,7 +3913,7 @@ async fn run_upload_cycle(app: &AppHandle) {
             }
         }
         if matches!(drain.stopped, Some(AppError::NotPaired)) {
-            let _ = app.emit("app:error", UNPAIRED);
+            say_unpaired(app, sign_in.number);
             return;
         }
         if drain.stopped.as_ref().is_some_and(|e| state.note_hold(e)) {
@@ -3927,7 +3936,7 @@ async fn run_upload_cycle(app: &AppHandle) {
             let _ = queue.save(&path);
         }
         if matches!(drain.stopped, Some(AppError::NotPaired)) {
-            let _ = app.emit("app:error", UNPAIRED);
+            say_unpaired(app, sign_in.number);
             return;
         }
         if drain.stopped.as_ref().is_some_and(|e| state.note_hold(e)) {
@@ -4046,7 +4055,7 @@ async fn run_upload_cycle(app: &AppHandle) {
             // The Library already holds this file: its copy here is gone (finish_item) and nothing is retried.
             Ok(UploadOutcome::Duplicate) => duplicates += 1,
             Err(AppError::NotPaired) => {
-                let _ = app.emit("app:error", UNPAIRED);
+                say_unpaired(app, sign_in.number);
                 break;
             }
             // Maintenance began, or this version is refused: the rest of the queue waits too (no toast, no failure).
@@ -4858,7 +4867,7 @@ mod pill_tests {
         assert!(quit.contains("crate::read_only::app::end(app);"));
         let commands = include_str!("commands.rs");
         let out = body(commands, "pub async fn unpair(");
-        assert!(out.find("crate::read_only::app::end(&app);").unwrap() < out.find("state.token_store.forget()").unwrap(), "with the token it was opened with");
+        assert!(out.find("crate::read_only::app::end(&app);").unwrap() < out.find("state.token_store.sign_out(").unwrap(), "with the token it was opened with");
         let new = body(commands, "async fn adopt_registration(");
         assert!(new.find("crate::read_only::app::end(app);").unwrap() < new.find("*state.token.lock().unwrap() = Some(registered.token);").unwrap());
         assert!(include_str!("ui_flags.rs").contains("crate::read_only::app::follow_flag(app, flags.is_on(crate::read_only::app::FLAG));"));

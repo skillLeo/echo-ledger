@@ -203,9 +203,10 @@ async fn every_call_the_desktop_makes_passes_the_server_and_reads_back() {
         log.note("retranscribe", api.retranscribe(id, Some("ur")).await);
     }
     if let Some(t) = &transcript_id {
-        log.note("transcript", api.transcript(t).await);
+        let text = log.note("transcript", api.transcript(t).await);
+        let was = text.as_ref().and_then(|t| t["segments"][0]["text"].as_str()).unwrap_or_default();
         log.note("revisions", api.transcript_revisions(t).await);
-        log.note("edit line", api.edit_transcript(t, 0, "Edited line.").await);
+        log.note("edit line", api.edit_transcript(t, 0, "Edited line.", was).await);
         log.note("replace", api.replace_in_transcript(t, "Edited", "Changed", false, true).await);
         log.note("restore text", api.restore_transcript(t).await);
         log.note("views", api.transcript_views(t).await);

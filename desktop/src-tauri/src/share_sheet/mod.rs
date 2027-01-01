@@ -396,7 +396,7 @@ mod tests {
         let at = source.find("pub async fn unpair(").unwrap();
         let body = &source[at..at + source[at..].find("\n}\n").unwrap()];
         let cleared = body.find("forget_whatsapp_shares(").expect("unpair clears the share copies");
-        let keychain = body.find("token_store.forget()").expect("unpair forgets the token");
+        let keychain = body.find("token_store.sign_out(").expect("unpair forgets the token");
         assert!(cleared < keychain, "a failing keychain must not leave the share copies behind");
     }
 

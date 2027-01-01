@@ -37,9 +37,28 @@ async fn an_edit_patches_one_line() {
     let path = format!("/api/transcripts/{ID}");
     let server = MockServer::start(Router::new().fixed("PATCH", &path, Reply::json(200, json!({"id": ID, "segments": []}))));
 
-    client(&server).edit_transcript(ID, 3, "Corrected text").await.unwrap();
+    client(&server).edit_transcript(ID, 3, "Corrected text", "Corected text").await.unwrap();
 
-    assert_eq!(server.requests()[0].json(), json!({"edits": [{"index": 3, "text": "Corrected text"}]}));
+    assert_eq!(server.requests()[0].json(), json!({"edits": [{"index": 3, "text": "Corrected text", "was": "Corected text"}]}));
+}
+
+#[tokio::test]
+async fn an_edit_of_a_line_that_changed_meanwhile_brings_the_transcript_as_it_is_now() {
+    let path = format!("/api/transcripts/{ID}");
+    let now = json!({"id": ID, "segments": [{"text": "The other device's words"}]});
+    for (code, sentence) in [
+        ("line_changed", "This line has a newer text now. What you typed wasn't saved."),
+        ("transcript_replaced", "This recording has a newer version of its text now. What you typed wasn't saved."),
+    ] {
+        let server = MockServer::start(Router::new().fixed("PATCH", &path, Reply::json(409, json!({"code": code, "message": "the server's words", "index": 0, "transcript": now}))));
+        let refused = client(&server).edit_transcript(ID, 0, "mine", "theirs before").await.unwrap_err();
+        assert_eq!(serde_json::to_value(&refused).unwrap(), json!({"code": code, "message": sentence, "text": sentence, "transcript": now}));
+    }
+    // Every other refusal stays what it was: words, and no transcript.
+    let server = MockServer::start(Router::new().fixed("PATCH", &path, Reply::json(409, json!({"code": "transcript_not_ready", "message": "Not ready."}))));
+    let refused = client(&server).edit_transcript(ID, 0, "mine", "theirs").await.unwrap_err();
+    assert_eq!((refused.status(), refused.code()), (Some(409), Some("transcript_not_ready")));
+    assert!(serde_json::to_value(&refused).unwrap().is_string());
 }
 
 #[tokio::test]

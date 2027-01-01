@@ -24,6 +24,7 @@ use std::sync::atomic::Ordering;
 
 use serde::{Deserialize, Serialize};
 
+use crate::dictation::rules::History;
 use crate::error::AppResult;
 use crate::net::api::ApiClient;
 use crate::net::models::UsageReport;
@@ -167,6 +168,12 @@ pub fn current(data_dir: &Path, server_url: Option<&str>) -> Option<Owner> {
 /// sign-in, and waits until that server says it has no accounts ([`bring_back`]) or the person adds it to an account.
 pub fn may_upload(owner: Option<&Owner>, current: Option<&Owner>) -> bool {
     owner.is_none_or(|o| o.is_known() && current.is_some_and(|c| o.may_upload_as(c)))
+}
+
+/// Whether the sign-in `incoming` is surely the person who was here `before`: both accounts were read, and they are one.
+/// For what only that person may read on this computer.
+pub fn same_person(before: Option<&Owner>, incoming: &Owner) -> bool {
+    incoming.is_known() && before.is_some_and(|before| before.is_known() && before.may_upload_as(incoming))
 }
 
 /// Whether something the sign-in here asked for itself (its `owner` as known then; none = the account here) goes with
@@ -435,10 +442,34 @@ pub fn finish_cut_short(data_dir: &Path, server: Option<&str>, renew: impl FnOnc
         if let Some(incoming) = &incoming {
             sign_in_ends(data_dir, outgoing.as_ref())?;
             hand_over(data_dir, outgoing.as_ref(), incoming, false)?;
+            forget_person_before(data_dir, outgoing.as_ref(), incoming);
         }
         renew()?;
         clear_mark(data_dir)
     })
+}
+
+/// What this computer keeps only to show to the person who is signed in, or to use for them: their dictated texts, the list
+/// of their recordings, their call rules and the log of their starts. It goes when another person signs in, in the step that
+/// changes the account (its caller holds the queue lock), also when a crash cut that sign-in short. Not when the server says
+/// later who the sign-in here is ([`learn`]): what was made in it is theirs.
+pub fn forget_person_before(data_dir: &Path, before: Option<&Owner>, incoming: &Owner) {
+    if same_person(before, incoming) {
+        return;
+    }
+    let library = paths::library(data_dir);
+    let _ = std::fs::remove_file(library.with_extension("json.tmp"));
+    let list = match std::fs::remove_file(library) {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e),
+        _ => Ok(()),
+    };
+    for (what, gone) in [("dictated texts", History::forget(&crate::dictation::history_file(data_dir))), ("list of recordings", list)] {
+        if let Err(e) = gone {
+            eprintln!("[echoledger] the {what} of the person before could not be deleted: {e}");
+        }
+    }
+    crate::call_rules::clear(data_dir);
+    crate::start_log::forget(data_dir);
 }
 
 /// The token of a sign-in a crash cut short was forgotten ([`CutShort::Forget`]): its mark goes.
@@ -1125,6 +1156,51 @@ mod tests {
 
     fn report(id: &str) -> UsageReport {
         UsageReport { report_id: id.into(), use_case: "live_captions".into(), provider: "assemblyai".into(), streamed_ms: 60_000, channels: 2, ..UsageReport::default() }
+    }
+
+    #[test]
+    fn what_one_person_sees_here_goes_when_another_one_signs_in() {
+        let server = "https://ledger.example.test";
+        let (a, b, unread) = (Owner::new(server, Some("a@example.test")), Owner::new(server, Some("b@example.test")), Owner::new(server, None));
+        let used_by = |dir: &Path, person: &Owner| {
+            person.save(dir).unwrap();
+            let mut history = History::default();
+            history.push("2026-10-25T10:00:00Z".into(), "a private note");
+            history.save(&crate::dictation::history_file(dir)).unwrap();
+            for file in [paths::library(dir), paths::library(dir).with_extension("json.tmp"), dir.join("call_rules.json")] {
+                std::fs::write(file, "{}").unwrap();
+            }
+        };
+        let left = |dir: &Path| (History::load(&crate::dictation::history_file(dir)).entries.len(), paths::library(dir).exists(), dir.join("call_rules.json").exists());
+        for (before, incoming, stays) in [(Some(&a), &a, true), (Some(&a), &b, false), (Some(&a), &unread, false), (Some(&unread), &a, false), (None, &a, false)] {
+            let dir = tempfile::tempdir().unwrap();
+            used_by(dir.path(), before.unwrap_or(&unread));
+            forget_person_before(dir.path(), before, incoming);
+            assert_eq!(left(dir.path()), (usize::from(stays), stays, stays), "{before:?} {incoming:?}");
+            assert_eq!(paths::library(dir.path()).with_extension("json.tmp").exists(), stays);
+        }
+        // Whose the sign-in here is is learned later: what was dictated in it meanwhile is theirs.
+        let dir = tempfile::tempdir().unwrap();
+        used_by(dir.path(), &unread);
+        hand_over(dir.path(), Some(&unread), &a, true).unwrap();
+        assert_eq!(left(dir.path()), (1, true, true));
+        // A sign-in that a crash cut short is finished at the next start, as an account nobody has read.
+        let dir = tempfile::tempdir().unwrap();
+        used_by(dir.path(), &a);
+        begin_sign_in(dir.path(), server, &[]).unwrap();
+        finish_cut_short(dir.path(), Some(server), || Ok(())).unwrap();
+        assert_eq!(left(dir.path()), (0, false, false));
+    }
+
+    #[test]
+    fn an_account_nobody_read_is_never_surely_the_same_person() {
+        let of = |server: &str, email: Option<&str>| Owner::new(server, email);
+        let (a, b, unread) = (of("https://ledger.example.test", Some("a@example.test")), of("https://ledger.example.test", Some("b@example.test")), of("https://ledger.example.test", None));
+        assert!(same_person(Some(&a), &a));
+        assert!(same_person(Some(&a), &of("https://ledger.example.test/", Some(" A@example.test "))), "written in another way");
+        for (before, incoming) in [(Some(&a), &b), (Some(&a), &unread), (Some(&unread), &a), (Some(&unread), &unread), (None, &a), (Some(&a), &of("https://other.example.test", Some("a@example.test")))] {
+            assert!(!same_person(before, incoming), "{before:?} {incoming:?}");
+        }
     }
 
     #[test]

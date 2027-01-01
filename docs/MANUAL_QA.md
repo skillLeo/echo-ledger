@@ -752,7 +752,7 @@ screens and the requests with fakes; these rows prove the system around them.
 
 | # | Check | Expected |
 |---|---|---|
-| 16-S1 | Sign out. Look at the first screen. | Only **Email** and **Continue**, **Continue with Google** (when the server has it), a small **Sign in with QR / code**, **Advanced**, and "Your data is encrypted on this computer." No server field, no "token" or "keychain". |
+| 16-S1 | Sign out. Look at the first screen. | Only **Email** and **Continue**, **Continue with Google** (when the server has it), a small **Sign in with QR / code**, **Advanced**, and "Your sign-in is kept encrypted on this computer." No server field, no "token" or "keychain". |
 | 16-S2 | Type a new email, **Continue**. | An email with a 6-digit code arrives; the app says where it sent it; **Send a new code** counts down from 60 s. |
 | 16-S3 | Type the code, then your name; open **Terms** and **Privacy**; tick the box; **Create account**. | Both pages open in the browser on the server; the account is made on Free; Home opens with the Ready check; the device list shows this computer as "Windows 11 PC" / "MacBook Pro" (or "Mac", "iMac"). |
 | 16-S4 | Sign out; sign in with the same email and **Email me a code instead**; then with the password; then on an account with two-step sign-in. | Each reaches the Library; the two-step code is asked after the password or the emailed code. |
@@ -762,6 +762,10 @@ screens and the requests with fakes; these rows prove the system around them.
 | 16-S8 | Against a v1.5 server (no `/api/auth/start`). | Email → Continue shows the v1.5 password and browser sign-in; it works as before. |
 | 16-D1 | Sign in on the same computer three times (signing out between). | Account → Devices lists this computer once ("Signed in again" on the server), not three times. |
 | 16-D2 | Rename this computer and another device in Account → Devices. | The names change in the list, on the console and in Account → This computer for this computer. Against a server without the rename route: the app says to rename it on the console. |
+| 16-L1 | App lock on. Quit EchoLedger, write `"appLock": false` into `settings.json` in its data folder, start it. | It is locked all the same; the PIN and the computer's own check open it. Quit it, start the version before (2.4.0 or older) from another folder: it shows the sign-in page, not the recordings. |
+| 16-L2 | At the open app, turn App lock off, then change the PIN. | Each asks for the PIN of now first, or takes Windows Hello, Touch ID or the Mac's password. |
+| 16-L3 | Turn the internet off and record a minute. Lock EchoLedger, press **Forgot your PIN?**, then **Sign out**. Turn the internet on and sign in. | The sign-in page comes at once, the lock is off, and the recording goes up after the sign-in. |
+| 16-D4 | Sign out on this computer and look at **Devices** on the website. Sign in, turn the internet off, sign out, and turn it on again. | The app is signed out at once, both times. Within a minute after the sign-out, or within five minutes after the internet is back, the website lists this computer as signed out by you, and its place in the plan is free. |
 | 16-D3 | Two Windows user accounts on one PC, each signed in. | Two devices (each has its own install id); each keeps its own place on signing in again. |
 | 16-E1 | As the Free account: Home, a finished recording, Account → Calls & meetings → Screen moments, a project's Notes. | **BUSINESS ✦** on Live Translate, **PRO ✦** beside the views and on Screen moments, the badge on Notes; one style, the plan's colour, a lock. |
 | 16-E2 | Click a badge; compare the plans; **Request upgrade** with a message. | The sheet explains the feature, shows the plans with prices and limits, then the payment instructions and "We'll activate it once confirmed"; Plan & usage shows the request as pending; a second request shows the pending one. |

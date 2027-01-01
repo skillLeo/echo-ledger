@@ -132,9 +132,9 @@ describe("SignInView: one flow, the email first (v1.6)", () => {
     expect(button("Sign in with a code")).toBeInTheDocument();
   });
 
-  it("speaks plainly: the data is encrypted, no tokens or keychains", () => {
+  it("speaks plainly and promises only what is true: the sign-in is encrypted, no tokens or keychains", () => {
     setup();
-    expect(screen.getByText("Your data is encrypted on this computer.")).toBeInTheDocument();
+    expect(screen.getByText("Your sign-in is kept encrypted on this computer.")).toBeInTheDocument();
     expect(document.body.textContent).not.toMatch(/token|keychain/i);
   });
 

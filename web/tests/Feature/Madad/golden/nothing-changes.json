@@ -9973,6 +9973,10 @@
                 "token_expires_at": "text"
             }
         },
+        "POST api/devices/sign-out": {
+            "status": 204,
+            "answer": "nothing"
+        },
         "POST api/diagnostics/share-checks": {
             "status": 422,
             "answer": {
@@ -13662,6 +13666,10 @@
                 "token": "text",
                 "token_expires_at": "text"
             }
+        },
+        "POST api/devices/sign-out": {
+            "status": 204,
+            "answer": "nothing"
         },
         "POST api/diagnostics/share-checks": {
             "status": 422,
