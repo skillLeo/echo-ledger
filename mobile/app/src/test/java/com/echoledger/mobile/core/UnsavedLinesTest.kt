@@ -8,7 +8,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** The words typed in lines that are not saved yet, and what becomes of them as the server answers and the recording changes. */
+/** The words typed in lines that are not saved yet, and what becomes of them as they are typed, sent and refused. */
 class UnsavedLinesTest {
     private val lines = UnsavedLines()
 
@@ -28,6 +28,8 @@ class UnsavedLinesTest {
 
     private fun sent(text: String = "It is five.", recording: String = "R1", index: Int = 1) =
         lines.sending(recording, "Sample call", line(index), text)
+
+    private fun typed(text: String, id: Long? = null) = lines.typed(id, "R1", "Sample call", line(), text)
 
     /** What waits, or is on its way: where, and its words. */
     private fun kept() = lines.lines.value.map { "${it.line.transcriptId} ${it.line.index} ${it.text}" }
@@ -95,24 +97,95 @@ class UnsavedLinesTest {
     @Test
     fun `what is typed in words that wait is kept, and what says nothing new goes when they are closed`() {
         val sent = sent()
-        lines.type(sent.id, "Typed while it is on its way.")
+        assertEquals(sent.id, typed("Typed while it is on its way.", sent.id))
         assertEquals("It is five.", lines[sent.id]!!.text)
         lines.waits(sent.id, null, failed = true)
 
-        lines.type(sent.id, "It is five, he says.")
+        assertEquals(sent.id, typed("It is five, he says.", sent.id))
         lines.leave(sent.id)
         assertEquals(listOf("first 1 It is five, he says."), kept())
 
         for (nothing in listOf(" It is  four. ", " \n")) {
             val next = sent()
             lines.waits(next.id, null, failed = true)
-            lines.type(next.id, nothing)
+            assertEquals("it can be saved again until it is closed", next.id, typed(nothing, next.id))
             lines.leave(next.id)
             assertNull("\"$nothing\"", lines[next.id])
         }
         val going = sent(" It is four. ")
         lines.leave(going.id)
         assertEquals("on its way", going, lines[going.id])
+    }
+
+    @Test
+    fun `words wait from their first letter on, as one draft`() {
+        val id = typed("I")!!
+        assertEquals(id, typed("It is five.", id))
+        assertEquals(listOf("first 1 It is five."), kept())
+        val draft = lines[id]!!
+        assertTrue(draft.draft && !draft.saving && !draft.failed && !draft.newer)
+
+        val sent = lines.sending("R1", "Sample call, renamed", line(), "It is five.", draft)
+        assertEquals("the same words", id, sent.id)
+        assertEquals("one set of words", 1, kept().size)
+        assertTrue(sent.saving && !sent.draft)
+        assertEquals("Sample call, renamed", sent.title)
+    }
+
+    @Test
+    fun `a draft that says nothing new is gone, and what is typed then is a draft again`() {
+        for (nothing in listOf("", " \n", " It is  four. ")) {
+            assertNull("\"$nothing\"", typed(nothing))
+            assertNull("\"$nothing\"", typed(nothing, typed("It is five.")))
+            assertTrue("\"$nothing\"", kept().isEmpty())
+        }
+        assertTrue(lines[typed("It is six.")]!!.draft)
+    }
+
+    @Test
+    fun `a draft goes to the recording's newer text, but not while it is typed in`() {
+        val id = typed("It is five.")!!
+        lines.bring("R1", improved, typing = id)
+        assertEquals(listOf("first 1 It is five."), kept())
+
+        lines.leave(id)
+        lines.bring("R1", improved)
+        assertEquals(listOf("second 1 It is five."), kept())
+        assertTrue(lines[id]!!.newer && lines[id]!!.draft)
+
+        // Words that were sent move at once: what stands there now is the reason why they were not saved.
+        val refused = sent(index = 0)
+        lines.waits(refused.id, null, failed = true)
+        lines.bring("R1", improved, typing = refused.id)
+        assertEquals("second", lines[refused.id]!!.line.transcriptId)
+    }
+
+    @Test
+    fun `a sheet that the person closed stays closed until they open it or send the words again`() {
+        val id = typed("It is five.")!!
+        assertFalse(lines[id]!!.closed)
+        lines.leave(id)
+        assertTrue(lines[id]!!.closed)
+        lines.open(id)
+        assertFalse(lines[id]!!.closed)
+
+        lines.leave(id)
+        assertFalse(lines.sending("R1", "Sample call", line(), "It is five.", lines[id]).closed)
+        // Closed while they were on their way: what became of them is news.
+        lines.leave(id)
+        lines.waits(id, null, failed = true)
+        assertFalse(lines[id]!!.closed)
+    }
+
+    @Test
+    fun `where nobody could say what became of the words, they are unsure until the next try`() {
+        val sent = sent()
+        lines.waits(sent.id, null, failed = true, unsure = true)
+        assertTrue(lines[sent.id]!!.unsure && lines[sent.id]!!.failed)
+
+        assertFalse(lines.sending("R1", "Sample call", line(), "It is five.", lines[sent.id]).unsure)
+        lines.waits(sent.id, first, failed = true)
+        assertTrue(!lines[sent.id]!!.unsure && lines[sent.id]!!.failed)
     }
 
     @Test
@@ -123,6 +196,7 @@ class UnsavedLinesTest {
 
         assertFalse(lines.drop(saved.id))
         assertFalse(lines.waits(refused.id, first, failed = true))
+        assertEquals("the sheet that is still open closes", saved.id, typed("Typed on.", saved.id))
         assertTrue(kept().isEmpty())
     }
 }

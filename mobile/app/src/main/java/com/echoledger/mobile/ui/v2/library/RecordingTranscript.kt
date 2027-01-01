@@ -60,6 +60,7 @@ import com.echoledger.mobile.account.AccountFormat
 import com.echoledger.mobile.core.Languages
 import com.echoledger.mobile.core.Speakers
 import com.echoledger.mobile.core.Uncertain
+import com.echoledger.mobile.core.UnsavedLine
 import com.echoledger.mobile.core.ViewChecks
 import com.echoledger.mobile.data.LibraryItem
 import com.echoledger.mobile.data.SegmentDto
@@ -68,7 +69,7 @@ import com.echoledger.mobile.ui.LocalListenAgain
 import com.echoledger.mobile.ui.ShowAs
 import com.echoledger.mobile.ui.TranscriptVersion
 import com.echoledger.mobile.ui.UnclearNote
-import com.echoledger.mobile.ui.asHighAsNote
+import com.echoledger.mobile.ui.asHighAsItsWords
 import com.echoledger.mobile.ui.continuesTurn
 import com.echoledger.mobile.ui.previousVersionId
 import com.echoledger.mobile.ui.unsureParts
@@ -174,8 +175,8 @@ data class LineUi(
     val spoken: Int,
     /** What to check in [words] ("Check amount"): a number of the view that differs from what was said. */
     val checks: List<ViewCheckDto> = emptyList(),
-    /** Words typed in it were not saved and wait ([com.echoledger.mobile.core.UnsavedLines]). */
-    val unsaved: Boolean = false
+    /** The words typed in it that are not saved and wait ([com.echoledger.mobile.core.UnsavedLines]); null: none do. */
+    val unsaved: UnsavedLine? = null
 )
 
 /** The lines of the transcript as the page shows them (classic's speaker turns, view text, active and found lines). */
@@ -189,7 +190,7 @@ fun lines(
     foundIndex: Int?,
     kept: Set<Int>,
     checks: Map<Int, List<ViewCheckDto>> = emptyMap(),
-    unsaved: Set<Int> = emptySet()
+    unsaved: Map<Int, UnsavedLine> = emptyMap()
 ): List<LineUi> {
     val speakers = segments.map { it.speaker }
     return segments.mapIndexed { i, s ->
@@ -205,7 +206,7 @@ fun lines(
             found = i == foundIndex,
             spoken = if (active && s.words.isNotEmpty()) s.words.indexOfLast { it.startMs <= positionMs } else -1,
             checks = if (shown?.getOrNull(i) != null) checks[i].orEmpty() else emptyList(),
-            unsaved = i in unsaved
+            unsaved = unsaved[i]
         )
     }
 }
@@ -308,13 +309,13 @@ fun TranscriptRow(
             s.check?.let { check ->
                 Text(stringResource(R.string.v2_rec_second_engine, check.text), style = EchoV2.type.meta, color = c.textSecondary)
             }
-            if (line.unsaved) {
+            line.unsaved?.let { waits ->
                 Text(
-                    stringResource(R.string.v2_vm_ws_the_line_could_not_be_saved),
+                    stringResource(unsavedWords(waits)),
                     style = EchoV2.type.meta.copy(textDecoration = TextDecoration.Underline),
-                    color = c.danger,
+                    color = if (waits.draft) c.textSecondary else c.danger,
                     modifier = Modifier
-                        .asHighAsNote(EchoV2.type.meta)
+                        .asHighAsItsWords(EchoV2.type.meta)
                         .clickable(role = Role.Button, onClick = onUnsaved)
                         .sizeIn(minWidth = EchoTokens.Layout.controlTouchMin, minHeight = EchoTokens.Layout.controlTouchMin)
                         .wrapContentSize(Alignment.CenterStart)

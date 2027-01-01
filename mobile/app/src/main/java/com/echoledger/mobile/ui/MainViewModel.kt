@@ -69,7 +69,6 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
 /** The stored settings, or the fact that they have not been read yet (a cold start reads DataStore after the first frame). */
@@ -2038,13 +2037,20 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
      * were not saved wait ([unsavedLines]), and when their line is not on the screen any more the phone names the recording.
      */
     fun saveLine(line: com.echoledger.mobile.core.UnsavedLine) = viewModelScope.launch {
+        var sent = false
         try {
-            lineTurn.withLock { sendLine(line) }
+            lineTurn.withLock {
+                sent = true
+                sendLine(line)
+            }
         } finally {
-            // The app's screen is gone for good: what was on its way waits like the rest.
-            if (!isActive) graph.unsavedLines.waits(line.id, null, failed = true)
+            // The app's screen is gone for good: what was on its way waits like the rest, and nobody heard whether it arrived.
+            if (!isActive) graph.unsavedLines.waits(line.id, null, failed = true, unsure = sent)
         }
     }
+
+    /** How long the transcript is waited for after a line whose answer did not come (tests shorten it). */
+    internal var lineReadMs = LINE_READ_MS
 
     private suspend fun sendLine(line: com.echoledger.mobile.core.UnsavedLine) {
         val kept = graph.unsavedLines
@@ -2062,23 +2068,32 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
             is ApiClient.EditedLine.Newer -> came.now
 
-            // Perhaps only the answer got lost: the page must not go on showing the old words as the saved ones.
-            null -> withTimeoutOrNull(LINE_READ_MS) { transcript(at.transcriptId) }
+            // Perhaps only the answer got lost: the page must not go on showing the old words as the saved ones. The sheet and the
+            // next line wait for this, so the request itself has a limit: one that was sent can't be given up in any other way.
+            null -> withContext(Dispatchers.IO) { attempt { graph.api()?.transcript(at.transcriptId, lineReadMs) }.getOrNull() }
         }
         val stands = now?.let(at::on)?.segment?.text
         val saved = answer.getOrNull() is ApiClient.EditedLine.Saved ||
             (stands != null && com.echoledger.mobile.core.UnsavedLines.same(stands, line.text))
-        val theirs = if (saved) kept.drop(line.id) else kept.waits(line.id, now, failed = answer.isFailure)
+        // Neither an answer nor the transcript: nobody can say that the words are not saved.
+        val unsure = now == null && com.echoledger.mobile.core.Problems.mayBeDone(answer.exceptionOrNull())
+        val theirs = if (saved) kept.drop(line.id) else kept.waits(line.id, now, failed = answer.isFailure, unsure = unsure)
         // Signed out meanwhile: nobody is there to hear of them.
         if (!theirs) return
         val onScreen = kept.shown != null && (kept.shown == at.transcriptId || kept.shown == now?.id)
         if (!saved && !onScreen) {
             say(
-                "Your changes to ${line.title} weren't saved. What you typed stays in its line until you close EchoLedger.",
+                if (unsure) {
+                    "Your changes to ${line.title} may not be saved. Open the recording to check."
+                } else {
+                    "Your changes to ${line.title} weren't saved. Open the recording to save them."
+                },
                 com.echoledger.mobile.core.NoticeTarget.Recording(line.recording)
             )
         } else if (!saved) {
-            answer.exceptionOrNull()?.let { _message.value = workspaceProblem(it, "The line could not be saved.") }
+            answer.exceptionOrNull()?.let {
+                _message.value = workspaceProblem(it, if (unsure) "What you typed may not be saved." else "The line could not be saved.")
+            }
         }
         _lineCame.emit(LineCame(line, saved, now))
         if (now != null && now.id != at.transcriptId) refreshQuietly()

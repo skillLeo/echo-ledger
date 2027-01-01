@@ -199,9 +199,8 @@ class ApiClient(
         return builder
     }
 
-    private suspend fun <T> call(req: Request, serializer: KSerializer<T>?, allowEmpty: Boolean = false): T? = withContext(Dispatchers.IO) {
-        http.newCall(req).execute().use { resp -> parse(resp, serializer, allowEmpty) }
-    }
+    private suspend fun <T> call(req: Request, serializer: KSerializer<T>?, allowEmpty: Boolean = false, client: OkHttpClient = http): T? =
+        withContext(Dispatchers.IO) { client.newCall(req).execute().use { resp -> parse(resp, serializer, allowEmpty) } }
 
     /**
      * A success with an empty or unreadable body (a proxy page, a cut connection) is an [IOException] with words for
@@ -850,7 +849,11 @@ class ApiClient(
         call(req, com.echoledger.mobile.data.ResolvedLinkDto.serializer())
     }.getOrNull()
 
-    suspend fun transcript(id: String): TranscriptDto = call(request("transcripts/$id").get().build(), TranscriptDto.serializer())!!
+    /** [limitMs]: for the whole of it, where somebody waits for it; null: as long as any request may take. */
+    suspend fun transcript(id: String, limitMs: Long? = null): TranscriptDto {
+        val client = limitMs?.let { http.newBuilder().callTimeout(it, TimeUnit.MILLISECONDS).build() } ?: http
+        return call(request("transcripts/$id").get().build(), TranscriptDto.serializer(), client = client)!!
+    }
 
     /** `POST /api/transcripts/{id}/suggestions/{n}` (since 1.4): accept (the words change) or dismiss a suggested fix. */
     suspend fun decideSuggestion(id: String, suggestion: Int, accept: Boolean): TranscriptDto {

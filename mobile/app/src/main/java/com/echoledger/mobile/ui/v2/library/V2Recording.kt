@@ -24,6 +24,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -35,6 +36,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.structuralEqualityPolicy
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -52,6 +54,7 @@ import com.echoledger.mobile.R
 import com.echoledger.mobile.core.LineEdit
 import com.echoledger.mobile.core.Speakers
 import com.echoledger.mobile.core.TranscriptText
+import com.echoledger.mobile.core.UnsavedLine
 import com.echoledger.mobile.data.LibraryItem
 import com.echoledger.mobile.data.ScreenDto
 import com.echoledger.mobile.data.SegmentDto
@@ -222,8 +225,11 @@ private enum class RecordingSheet { Menu, Share, Rename, Move, Labels, Retranscr
 /** A line's menu, with the transcript it was opened in: Improve can end while it is open. */
 private class MenuOf(val line: LineUi, val transcript: TranscriptDto, val shown: List<String?>?, val checks: Map<Int, List<ViewCheckDto>>)
 
-/** Edit line's sheet: [line] as it was opened, and the words of it that are not saved yet ([unsaved], their id). [sheet]: this one. */
-private data class OpenLine(val line: LineEdit, val unsaved: Long?, val sheet: Any = Any())
+/** Edit line's sheet: [line] as it was opened, and the words typed in it that wait ([unsaved], their id; null while none do). */
+@Stable
+private class OpenLine(val line: LineEdit, unsaved: Long?) {
+    var unsaved by mutableStateOf(unsaved)
+}
 
 /** Only a finished transcript can be edited. */
 private fun isEditable(transcript: TranscriptDto) = transcript.kind == "final" && transcript.status == "completed"
@@ -510,11 +516,17 @@ private fun V2RecordingPage(
     // A finished transcript in the person's own Library can be edited line by line.
     val own = library.any { it.id == item.id }
     var editing by remember(item.id) { mutableStateOf<OpenLine?>(null) }
-    // The words typed in this recording's lines that are not saved yet: closing the sheet or the page loses none of them.
-    val unsavedLines by vm.unsavedLines.lines.collectAsState()
-    val unsaved = remember(unsavedLines, item.id) { unsavedLines.filter { it.recording == item.id } }
+    // The words typed in this recording's lines that are not saved yet: closing the sheet or the page loses none of them. They
+    // are kept letter by letter; here they stand without the words, so that the page isn't drawn anew with each letter.
+    val unsavedLines = vm.unsavedLines.lines.collectAsState()
+    val unsaved by remember(item.id) {
+        derivedStateOf(structuralEqualityPolicy()) {
+            unsavedLines.value.filter { it.recording == item.id }.map { it.copy(text = "") }
+        }
+    }
     fun openLine(line: LineEdit) {
         val waits = unsaved.firstOrNull { it.line.transcriptId == line.transcriptId && it.line.index == line.index }
+        waits?.let { vm.unsavedLines.open(it.id) }
         editing = OpenLine(line, waits?.id)
     }
     var learn by remember(item.id) { mutableStateOf(emptyList<com.echoledger.mobile.data.LearnOfferDto>()) }
@@ -559,7 +571,10 @@ private fun V2RecordingPage(
     }
     // What waits belongs to the recording's text of now; a version that is only looked at changes nothing.
     val current = t?.takeIf { own && isEditable(it) && it.id == item.transcript?.finalTranscriptId }
-    LaunchedEffect(current, unsaved.filterNot { it.saving }.map { it.id }) { current?.let { vm.unsavedLines.bring(item.id, it) } }
+    val typing = editing?.unsaved
+    LaunchedEffect(current, unsaved.filterNot { it.saving }.map { it.id }, typing) {
+        current?.let { vm.unsavedLines.bring(item.id, it, typing) }
+    }
     LaunchedEffect(item.id) {
         vm.lineCame.collect { came ->
             if (!came.saved || came.line.recording != item.id) return@collect
@@ -576,31 +591,27 @@ private fun V2RecordingPage(
             // Saved, or given up.
             LaunchedEffect(open) { editing = null }
         } else {
-            val line = kept?.line ?: open.line
-            key(open.sheet) {
+            val name = page.shownTitle?.takeIf { it.isNotBlank() } ?: text.sourceName(item.sourceApp)
+            key(open) {
                 EditLineSheet(
-                    line.segment.text,
+                    (kept?.line ?: open.line).segment.text,
                     saving = kept?.saving == true,
-                    failed = kept?.failed == true,
+                    failed = kept?.takeIf { it.failed }?.let { stringResource(unsavedWords(it)) },
                     onSave = { words ->
-                        if (kept?.saving != true) {
-                            val name = page.shownTitle?.takeIf { it.isNotBlank() } ?: text.sourceName(item.sourceApp)
-                            val sent = vm.unsavedLines.sending(item.id, name, line, words, kept)
-                            page.closedLines -= sent.id
-                            editing = open.copy(unsaved = sent.id)
+                        val was = vm.unsavedLines[open.unsaved]
+                        if (was?.saving != true) {
+                            val sent = vm.unsavedLines.sending(item.id, name, was?.line ?: open.line, words, was)
+                            open.unsaved = sent.id
                             vm.saveLine(sent)
                         }
                     },
                     onDismiss = {
-                        if (kept?.saving == false) {
-                            page.closedLines += kept.id
-                            vm.unsavedLines.leave(kept.id)
-                        }
+                        open.unsaved?.let(vm.unsavedLines::leave)
                         editing = null
                     },
                     newer = kept?.newer == true,
                     typed = kept?.text,
-                    onType = { words -> kept?.let { vm.unsavedLines.type(it.id, words) } },
+                    onType = { words -> open.unsaved = vm.unsavedLines.typed(open.unsaved, item.id, name, open.line, words) },
                     onDiscard = kept?.takeUnless { it.saving }?.let { waits -> { vm.unsavedLines.drop(waits.id) } }
                 )
             }
@@ -676,12 +687,16 @@ private fun V2RecordingPage(
     upgrading?.let { feature ->
         com.echoledger.mobile.ui.UpgradeSheet(vm, settings.plan, settings.plan.lockFor(feature)) { upgrading = null }
     }
-    // Words that were not saved come back by themselves as soon as nothing else is open: their line's sheet opens with them.
+    // Words that wait come back by themselves, their line's sheet opens with them, unless the person has closed it. Never over
+    // what the person does elsewhere: nothing else is open, and they are at the transcript, not on another tab or in Find.
     val waiting = unsaved.filter { !it.saving && it.line.transcriptId == t?.id }
+    var atTranscript by remember { mutableStateOf(false) }
+    val searching = finding && page.canCopy
     val covered = editing != null || lineActions != null || sheet != null || naming != null || namingAll || learn.isNotEmpty() ||
-        vocabulary.isNotEmpty() || upgrading != null
+        vocabulary.isNotEmpty() || upgrading != null || searching || !atTranscript
     LaunchedEffect(waiting, covered) {
-        val next = waiting.firstOrNull { it.id !in page.closedLines }
+        // As it is at this moment: a sheet that was just closed must not open again.
+        val next = waiting.firstOrNull { vm.unsavedLines[it.id]?.closed == false }
         if (next != null && !covered) editing = OpenLine(next.line, next.id)
     }
     val finalReady = t?.let(::isEditable) == true
@@ -704,13 +719,14 @@ private fun V2RecordingPage(
         canPlay = player.ready,
         onPlay = { player.seekTo(it) },
         onLineActions = { line -> t?.let { lineActions = MenuOf(line, it, shown, page.checks) } },
-        unsaved = waiting.map { it.line.index }.toSet(),
+        // Two in one line (the newer text has fewer): the one that its button opens.
+        unsaved = waiting.asReversed().associateBy { it.line.index },
         onUnsaved = { line -> t?.let { openLine(LineEdit(it.id, line.index, line.segment)) } },
         onShareWords = if (page.canCopy) ({ words -> shareText(context, words) }) else null,
         onAskAbout = { words -> askAbout = res.getString(R.string.v2_ask_about_words, words.take(ASK_WORDS_MAX)) + " " },
         onFind = if (page.canCopy) ({ finding = true }) else null,
         onSpeakers = if (library.any { it.id == item.id } && speakerLabels.isNotEmpty()) ({ namingAll = true }) else null,
-        finding = finding && page.canCopy,
+        finding = searching,
         findQuery = findQuery,
         findAt = findAt,
         findTotal = findHits.size,
@@ -760,6 +776,7 @@ private fun V2RecordingPage(
         onMore = { sheet = RecordingSheet.Menu },
         onRename = { sheet = RecordingSheet.Rename },
         startOnAsk = startOnAsk,
+        onTranscript = { atTranscript = it },
         tools = tools,
         // Ask about the person's own recordings with a finished transcript (a teammate's, opened from Shared with me, is
         // not theirs to ask about); a plan without AI notes gets Summary's lock and See plans.
@@ -1016,7 +1033,7 @@ data class TranscriptTools(
     val onPlay: (Long) -> Unit = {},
     val onLineActions: (LineUi) -> Unit = {},
     /** The lines whose typed words were not saved and wait, and what opens them. */
-    val unsaved: Set<Int> = emptySet(),
+    val unsaved: Map<Int, UnsavedLine> = emptyMap(),
     val onUnsaved: (LineUi) -> Unit = {},
     /** Selected words' Share (UX-23); null: words can't be selected (the line's long press opens its menu). */
     val onShareWords: ((String) -> Unit)? = null,
@@ -1076,7 +1093,9 @@ fun V2RecordingContent(
     /** The page's toasts: they sit above the player while it shows (null: a page drawn on its own). */
     toasts: EchoToastState? = null,
     /** Opens on the Ask tab once there is one (a row's Ask about this recording). */
-    startOnAsk: Boolean = false
+    startOnAsk: Boolean = false,
+    /** Whether the person is at the transcript, as they go from tab to tab; not while the page is still to open on Ask. */
+    onTranscript: (Boolean) -> Unit = {}
 ) {
     val res = LocalContext.current.resources
     val c = EchoV2.colors
@@ -1092,6 +1111,8 @@ fun V2RecordingContent(
             askedFor = false
         }
     }
+    val tellTranscript by rememberUpdatedState(onTranscript)
+    LaunchedEffect(tab, askedFor) { tellTranscript(tab == TAB_TRANSCRIPT && !askedFor) }
     Column(modifier.fillMaxSize().background(c.bgCanvas)) {
         val list = rememberLazyListState()
         // The title moves into the bar once the page's head has scrolled away (classic's collapsing title).

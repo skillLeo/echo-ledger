@@ -192,9 +192,6 @@ class RecordingPage internal constructor(
         }
     }
 
-    /** The unsaved words whose sheet the person has closed: they wait under their line, and don't open by themselves again. */
-    val closedLines = mutableSetOf<Long>()
-
     /**
      * The transcript as the server has it now. Another one (Current and Previous, the better one after Improve) starts in
      * its own words, as on the computer, and then opens in its default view.

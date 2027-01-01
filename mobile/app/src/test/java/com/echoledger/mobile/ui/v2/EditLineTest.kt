@@ -1,12 +1,17 @@
 package com.echoledger.mobile.ui.v2
 
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
@@ -15,14 +20,21 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.height
 import androidx.lifecycle.viewModelScope
+import com.echoledger.mobile.core.LineEdit
 import com.echoledger.mobile.core.NoticeTarget
+import com.echoledger.mobile.core.UnsavedLine
 import com.echoledger.mobile.data.ApiJson
 import com.echoledger.mobile.data.LibraryItem
 import com.echoledger.mobile.data.NamedRef
+import com.echoledger.mobile.data.SegmentDto
 import com.echoledger.mobile.data.TranscriptSummary
 import com.echoledger.mobile.testsupport.FakeServer
 import com.echoledger.mobile.testsupport.QuietMagnifier
@@ -36,10 +48,14 @@ import com.echoledger.mobile.ui.MainViewModel
 import com.echoledger.mobile.ui.ShowAs
 import com.echoledger.mobile.ui.v2.components.EchoToastHost
 import com.echoledger.mobile.ui.v2.components.rememberEchoToastState
+import com.echoledger.mobile.ui.v2.library.TranscriptRow
 import com.echoledger.mobile.ui.v2.library.V2RecordingScreen
+import com.echoledger.mobile.ui.v2.library.lines
 import com.echoledger.mobile.ui.v2.shell.LocalEchoToasts
+import com.echoledger.mobile.ui.v2.shell.v2Text
 import com.echoledger.mobile.ui.v2.theme.EchoLanguage
 import com.echoledger.mobile.ui.v2.theme.EchoV2Theme
+import com.echoledger.mobile.ui.v2.tokens.EchoTokens
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.jsonArray
@@ -51,12 +67,13 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 /**
  * Edit line on the recording page, as the computer's Edit text (bugs/PARITY.md section 3): the line's words saved to the
  * server, then "Always write X as Y" for the project when the server offers it, else the new words for the vocabulary. What
- * another device has written there meanwhile is never written over: it is shown, and the typed words wait. Words that were not
- * saved are never lost while the app runs, whatever the person closes or opens.
+ * another device has written there meanwhile is never written over: it is shown, and the typed words wait. Words that are not
+ * saved are never lost while the app runs, from their first letter on, whatever the person closes or opens.
  */
 @Config(shadows = [QuietMagnifier::class])
 class EditLineTest : ScreenTest() {
@@ -71,6 +88,9 @@ class EditLineTest : ScreenTest() {
 
     /** False once the person has gone Back. */
     private var open by mutableStateOf(true)
+
+    /** Opened from a row's "Ask about this recording". */
+    private var toAsk by mutableStateOf(false)
 
     private fun item() = LibraryItem(
         id = ServerFixtures.SESSION_ID,
@@ -120,7 +140,7 @@ class EditLineTest : ScreenTest() {
                 val toasts = rememberEchoToastState()
                 CompositionLocalProvider(LocalEchoToasts provides toasts, LocalPeopleNames provides people) {
                     androidx.compose.foundation.layout.Box {
-                        if (open) V2RecordingScreen(vm, recording, onBack = {})
+                        if (open) V2RecordingScreen(vm, recording, onBack = {}, startOnAsk = toAsk)
                         EchoToastHost(toasts)
                     }
                 }
@@ -280,9 +300,10 @@ class EditLineTest : ScreenTest() {
         press("Edit line")
         compose.onNode(hasSetTextAction()).performTextReplacement(words)
         press("Save")
-        // While it saves: the words stay in the sheet and Save waits.
+        // While it saves: the words stay in the sheet, and the button says so and waits, as Discard does.
         compose.onNode(hasText(words)).assertIsNotEnabled()
-        assertTrue(compose.onAllNodes(hasText("Save") and hasClickAction()).fetchSemanticsNodes().isEmpty())
+        compose.onNode(hasText("Saving") and hasClickAction()).assertIsNotEnabled()
+        compose.onNode(discard).assertIsNotEnabled()
         gate.open()
         awaitText("The line could not be saved.")
         compose.onNode(hasText(words)).assertIsEnabled()
@@ -347,14 +368,22 @@ class EditLineTest : ScreenTest() {
 
     private val sheetIsClosed get() = compose.onAllNodes(hasSetTextAction()).fetchSemanticsNodes().isEmpty()
 
+    /** Nothing lies over the page, which may have a field of its own (Ask, Find). */
+    private val nothingOver get() = compose.onAllNodes(isDialog()).fetchSemanticsNodes().isEmpty()
+
+    private val discard = hasText("Discard") and hasClickAction()
+
+    private fun typeInTheSheet(words: String) = compose.onNode(hasSetTextAction()).performTextReplacement(words)
+
+    private fun assertInTheSheet(words: String) = compose.onNode(hasSetTextAction() and hasText(words)).assertExists()
+
     private fun closeTheSheet() {
         press("Close")
         pumpUntil("the sheet to close") { sheetIsClosed }
     }
 
     /** What the phone says itself, whatever page is open (the shell shows it on every one). */
-    private val waitsInBilalTraders =
-        "Your changes to Bilal Traders weren't saved. What you typed stays in its line until you close EchoLedger."
+    private val waitsInBilalTraders = "Your changes to Bilal Traders weren't saved. Open the recording to save them."
 
     private fun awaitSaid(words: String) {
         pumpUntil("the phone to say something") { vm.message.value != null }
@@ -478,6 +507,191 @@ class EditLineTest : ScreenTest() {
         assertEquals(listOf("${ServerFixtures.TRANSCRIPT_ID} 1 Hi, thanks for calling."), tries())
     }
 
+    // ---- words that were never sent ------------------------------------------------------------------------------------
+
+    /** The sheet closed without Save: they wait under their line, the person opens them again, and only Save sends them. */
+    @Test
+    fun wordsTypedBeforeTheFirstSaveWaitUnderTheirLine() {
+        page(edited(typed))
+        openClientLine()
+        compose.onNode(discard).assertIsNotEnabled()
+        typeInTheSheet(typed)
+        closeTheSheet()
+        awaitText("Not saved yet.")
+
+        for (opens in listOf({ press("Not saved yet.") }, { openClientLine() })) {
+            opens()
+            assertInTheSheet(typed)
+            assertTrue("nothing went wrong", gone("The line could not be saved.") && gone(notSaved))
+            closeTheSheet()
+        }
+        // The person has closed them: they stay closed, also when the page is opened again.
+        open = false
+        compose.waitForIdle()
+        open = true
+        awaitText("Not saved yet.")
+        compose.mainClock.advanceTimeBy(2_000)
+        assertTrue("nothing opens by itself", nothingOver)
+        assertTrue("nothing was sent", server.requestsTo("PATCH", edit).isEmpty())
+
+        press("Not saved yet.")
+        press("Save")
+        awaitText("Line saved")
+        assertEquals(listOf("${ServerFixtures.TRANSCRIPT_ID} 1 Hi, thanks for calling."), tries())
+        pumpUntil("nothing to wait") { gone("Not saved yet.") }
+    }
+
+    /** A notice opens another recording, or the page is made anew (the phone turned, light or dark), in the middle of typing. */
+    @Test
+    fun whoIsInterruptedWhileTypingFindsTheSheetAsItWas() {
+        page(edited(typed))
+        openClientLine()
+        typeInTheSheet(typed)
+        val interruptions = listOf<() -> Unit>(
+            {
+                openAnotherRecording()
+                assertTrue("never on another recording's page", sheetIsClosed)
+                recording = item()
+            },
+            {
+                open = false
+                compose.waitForIdle()
+                open = true
+            }
+        )
+        for (interrupt in interruptions) {
+            interrupt()
+            pumpUntil("the sheet to open") { !sheetIsClosed }
+            assertInTheSheet(typed)
+            compose.onNode(hasText("Save") and hasClickAction()).assertIsEnabled()
+        }
+        assertTrue("nothing was sent", server.requestsTo("PATCH", edit).isEmpty())
+    }
+
+    /** With large letters what stands under a line takes two lines itself: between its words and the next line, over neither. */
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun aMarkOfTwoLinesHasItsRoom() {
+        val said = listOf("Hello there.", "Hi, thanks for calling.")
+        val segments = said.mapIndexed { i, words -> SegmentDto(i + 1, "Speaker $i", i * 1_000L, i * 1_000L + 900, words) }
+        val line = LineEdit(ServerFixtures.TRANSCRIPT_ID, 0, segments[0])
+        val waits = UnsavedLine(1, "R1", "Sample call", line, said[0], "Hello Sana.", saving = false, failed = true, unsure = true)
+        show {
+            EchoV2Theme(darkTheme = false, language = EchoLanguage.English) {
+                CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, 1.6f)) {
+                    Column(Modifier.width(320.dp)) {
+                        lines(segments, null, emptyMap(), v2Text, -1, 0, null, emptySet(), unsaved = mapOf(0 to waits)).forEach {
+                            TranscriptRow(it, canPlay = false, onPlay = {}, onActions = {})
+                        }
+                    }
+                }
+            }
+        }
+        val (words, mark, next) = listOf(said[0], "What you typed may not be saved.", said[1]).map {
+            compose.onNodeWithText(it, useUnmergedTree = true).getUnclippedBoundsInRoot()
+        }
+        assertTrue("two lines: $mark", mark.height > EchoTokens.Layout.controlTouchMin)
+        assertTrue("$words, $mark, $next", words.bottom <= mark.top && mark.bottom <= next.top)
+    }
+
+    /** Emptied, or the line's own words again, or given up with Discard: the line is as if nobody had typed in it. */
+    @Test
+    fun aDraftThatIsTakenBackLeavesNothing() {
+        page(edited(typed))
+        for (nothing in listOf(" ", " Hi,  thanks for calling. ")) {
+            openClientLine()
+            typeInTheSheet(typed)
+            compose.onNode(discard).assertIsEnabled()
+            typeInTheSheet(nothing)
+            compose.onNode(discard).assertIsNotEnabled()
+            closeTheSheet()
+            compose.waitForIdle()
+            assertTrue("<$nothing>", gone("Not saved yet."))
+        }
+        // Emptied only to begin anew.
+        openClientLine()
+        typeInTheSheet(typed)
+        typeInTheSheet("")
+        typeInTheSheet("Hi, Sana.")
+        closeTheSheet()
+        press("Not saved yet.")
+        assertInTheSheet("Hi, Sana.")
+
+        press("Discard")
+        pumpUntil("the sheet to close") { sheetIsClosed }
+        pumpUntil("nothing to wait") { gone("Not saved yet.") }
+        openClientLine()
+        assertInTheSheet("Hi, thanks for calling.")
+        assertTrue("nothing was sent", server.requestsTo("PATCH", edit).isEmpty())
+    }
+
+    /** The recording gets a better text while a line is typed in: nothing moves under the hands, only once the sheet is closed. */
+    @Test
+    fun aDraftGoesToTheNewerTextOnceItsSheetIsClosed() {
+        page(edited(typed))
+        openClientLine()
+        typeInTheSheet(typed)
+        improveEnds()
+        compose.mainClock.advanceTimeBy(1_000)
+        assertTrue("the sheet is as it was", gone(notSaved))
+        assertInTheSheet(typed)
+        closeTheSheet()
+        press("Not saved yet.")
+        assertWaitsUnder("Hi, thank you for calling.")
+
+        server.on("PATCH", "/api/transcripts/$better", FakeServer.json(200, improved(third = typed)))
+        press("Try again")
+        awaitText("Line saved")
+        assertEquals(listOf("$better 2 Hi, thank you for calling."), tries())
+    }
+
+    /** The person asks something, or looks for something, while a line is on its way: its sheet waits until they are back. */
+    @Test
+    fun aSheetOpensByItselfOnlyOverTheTranscript() {
+        page(edited(typed))
+        val places = listOf({ press("Ask") } to { press("Transcript") }, { press("Find in transcript") } to { press("Close find") })
+        for ((goes, comesBack) in places) {
+            val gate = server.hold()
+            server.on("PATCH", edit) { FakeServer.json(503, """{"message":"Try again."}""").also { gate.await() } }
+            typeAndSave(typed)
+            closeTheSheet()
+            goes()
+            typeInTheSheet("Farooq")
+            gate.open()
+            assertStaysAwayFrom("Farooq")
+            comesBack()
+            assertOpensWithTheWords()
+        }
+
+        // Opened to ask: the words waited already.
+        typeAndSave(typed)
+        awaitText("The line could not be saved.")
+        open = false
+        compose.waitForIdle()
+        toAsk = true
+        open = true
+        pumpUntil("the question's field") { !sheetIsClosed }
+        typeInTheSheet("Farooq")
+        assertStaysAwayFrom("Farooq")
+        press("Transcript")
+        assertOpensWithTheWords()
+    }
+
+    private fun assertStaysAwayFrom(whatIsTyped: String) {
+        pumpUntil("the line to wait") { vm.unsavedLines.lines.value.any { it.failed } }
+        compose.mainClock.advanceTimeBy(2_000)
+        compose.waitForIdle()
+        assertTrue("nothing over what the person types", nothingOver)
+        assertInTheSheet(whatIsTyped)
+    }
+
+    private fun assertOpensWithTheWords() {
+        pumpUntil("the sheet to open") { !nothingOver }
+        compose.onNode(hasSetTextAction() and hasText(typed) and hasAnyAncestor(isDialog())).assertExists()
+        press("Discard")
+        pumpUntil("the sheet to close") { nothingOver }
+    }
+
     // ---- words that were not saved -------------------------------------------------------------------------------------
 
     @Test
@@ -524,7 +738,7 @@ class EditLineTest : ScreenTest() {
         compose.onNode(hasSetTextAction() and hasText("Hi, thanks for ringing.")).assertExists()
         assertTrue(gone(notSaved))
         assertTrue("Save, as for any line", compose.onAllNodes(hasText("Try again")).fetchSemanticsNodes().isEmpty())
-        assertTrue("nothing to give up", compose.onAllNodes(hasText("Discard")).fetchSemanticsNodes().isEmpty())
+        compose.onNode(discard).assertIsNotEnabled()
     }
 
     /** The line's ⋮ opens the same words: no second set of them for one line. */
@@ -604,15 +818,26 @@ class EditLineTest : ScreenTest() {
         val gate = server.hold()
         server.on("PATCH", edit) { FakeServer.json(503, """{"message":"Try again."}""").also { gate.await() } }
         typeAndSave(typed)
+        closeTheSheet()
+        compose.onAllNodes(hasContentDescription("Line actions") and hasClickAction())[0].performClick()
+        compose.waitForIdle()
+        press("Edit line")
+        typeInTheSheet("Hello Sana.")
+        press("Save")
         open = false
         compose.waitForIdle()
         vm.viewModelScope.cancel()
+        gate.open()
+        pumpUntil("both to wait") { vm.unsavedLines.lines.value.none { it.saving } }
         vm = MainViewModel(app).clearedAfterTest()
+        val unsure = vm.unsavedLines.lines.value.associate { it.text to it.unsure }
+        assertEquals("the second one still waited its turn: it was never sent", mapOf(typed to true, "Hello Sana." to false), unsure)
         open = true
 
         pumpUntil("the sheet to open") { !sheetIsClosed }
         compose.onNode(hasSetTextAction() and hasText(typed)).assertIsEnabled()
-        awaitText("The line could not be saved.")
+        // Nobody was there to hear the answer.
+        awaitText("What you typed may not be saved.")
     }
 
     /** Opened again while the line was still on its way, and what the page read then is the text from before. */
@@ -750,6 +975,56 @@ class EditLineTest : ScreenTest() {
         pumpUntil("the sheet to close") { sheetIsClosed }
         awaitText(typed)
         assertTrue(gone("Hi, thanks for ringing."))
+    }
+
+    /** Neither an answer nor the transcript came: the words may be saved after all, and nothing says that they are not. */
+    @Test
+    fun whenNobodyCanSayWhetherTheWordsAreSavedThePhoneSaysJustThat() {
+        val unsure = "What you typed may not be saved."
+        page(edited(typed))
+        server.on("PATCH", edit, FakeServer.json(504, "{}"))
+        server.on("GET", edit, FakeServer.json(503, "{}"))
+        typeAndSave(typed)
+        awaitText(unsure)
+        assertTrue(gone("The line could not be saved."))
+        closeTheSheet()
+        press(unsure)
+        assertInTheSheet(typed)
+
+        // The server's own no is one, also while the transcript can't be read.
+        server.on("PATCH", edit, FakeServer.json(403, """{"message":"Not yours.","code":"not_allowed"}"""))
+        press("Save")
+        awaitText("The line could not be saved.")
+        pumpUntil("only that") { gone(unsure) }
+
+        val gate = server.hold()
+        server.on("PATCH", edit) { FakeServer.json(504, "{}").also { gate.await() } }
+        press("Save")
+        openAnotherRecording()
+        vm.consumeMessage()
+        gate.open()
+        awaitSaid("Your changes to Bilal Traders may not be saved. Open the recording to check.")
+        assertEquals(NoticeTarget.Recording(ServerFixtures.SESSION_ID), vm.messageTarget.value)
+
+        // They were: the recording shows them, and nothing waits any more.
+        server.on("GET", edit, FakeServer.json(200, edited(typed)))
+        recording = item()
+        awaitText(typed)
+        pumpUntil("nothing to wait") { vm.unsavedLines.lines.value.isEmpty() }
+        assertTrue(sheetIsClosed && gone(unsure))
+    }
+
+    /** The sheet, and the next line, wait for the transcript that is read after a save without an answer: only for so long. */
+    @Test
+    fun aServerThatSaysNothingMoreIsNotWaitedForLong() {
+        page(edited(typed))
+        vm.lineReadMs = 300
+        val silent = server.hold()
+        server.on("PATCH", edit, FakeServer.json(503, """{"message":"Try again."}"""))
+        server.on("GET", edit) { FakeServer.json(200, edited(typed)).also { silent.await(seconds = 60) } }
+        typeAndSave(typed)
+        pumpUntil("the sheet to say what is known", 15_000) { !gone("What you typed may not be saved.") }
+        compose.onNode(hasSetTextAction() and hasText(typed)).assertIsEnabled()
     }
 
     /** Read again with the same words: the view on the page is still theirs, and is not asked for again. */

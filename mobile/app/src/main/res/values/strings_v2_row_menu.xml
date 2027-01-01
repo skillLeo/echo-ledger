@@ -25,6 +25,9 @@
     <string name="v2_line_edit">Edit line</string>
     <string name="v2_line_saved">Line saved</string>
     <string name="v2_line_newer">This line has a newer text now. What you typed wasn\'t saved:</string>
+    <!-- Under a line with words that were typed and never sent, and words of which nobody could say whether they were saved. -->
+    <string name="v2_line_not_saved_yet">Not saved yet.</string>
+    <string name="v2_line_unsure">What you typed may not be saved.</string>
     <string name="v2_line_learn_title">Always write it this way</string>
     <string name="v2_line_learn_ask">Always write %1$s as %2$s for %3$s?</string>
     <string name="v2_line_learn_yes">Yes</string>

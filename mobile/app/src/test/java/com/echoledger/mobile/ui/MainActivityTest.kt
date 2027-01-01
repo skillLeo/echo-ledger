@@ -6,6 +6,9 @@ import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
@@ -17,6 +20,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextReplacement
 import androidx.lifecycle.ViewModelProvider
 import androidx.work.WorkInfo
 import androidx.work.WorkManager
@@ -26,6 +30,7 @@ import com.echoledger.mobile.net.SignOutWorker
 import com.echoledger.mobile.recording.RecordingService
 import com.echoledger.mobile.testsupport.AppTest
 import com.echoledger.mobile.testsupport.FakeServer
+import com.echoledger.mobile.testsupport.QuietMagnifier
 import com.echoledger.mobile.testsupport.ServerFixtures
 import com.echoledger.mobile.testsupport.delaySettingsEmission
 import com.echoledger.mobile.testsupport.pairLocally
@@ -759,6 +764,33 @@ class MainActivityTest : AppTest() {
         controller.newIntent(pendingIntent())
         awaitText("Transcribe")
         assertFalse(present("Waiting for you"))
+    }
+
+    /** Turned, or light and dark changed: Android makes the screen anew, and nothing that was typed goes with the old one. */
+    @Test
+    @Config(shadows = [QuietMagnifier::class])
+    fun `words typed in a line are there again after the phone was turned`() {
+        runBlocking { app.graph.settings.update { it.copy(uiFlags = mapOf("ui_v2.shell" to true, "ui_v2.library" to true)) } }
+        server.on("GET", "/api/activity.*", FakeServer.json(200, """{"data":[],"unread_count":0}"""))
+        val controller = launch(preload = true)
+        fun openRecording() {
+            awaitText("Weekly sync")
+            compose.onNodeWithText("Weekly sync").performClick()
+        }
+        openRecording()
+        awaitText("Hi, thanks for calling.")
+        compose.onAllNodes(hasContentDescription("Line actions") and hasClickAction())[1].performClick()
+        awaitText("Edit line")
+        compose.onNodeWithText("Edit line").performClick()
+        pumpUntil("the sheet") { compose.onAllNodes(hasSetTextAction()).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNode(hasSetTextAction()).performTextReplacement("Hi, thanks for calling Farooq.")
+
+        controller.recreate()
+        openRecording()
+        pumpUntil("the sheet with the words") {
+            compose.waitForIdle()
+            compose.onAllNodes(hasSetTextAction() and hasText("Hi, thanks for calling Farooq.")).fetchSemanticsNodes().isNotEmpty()
+        }
     }
 
     @Test
