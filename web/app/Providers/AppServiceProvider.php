@@ -74,6 +74,7 @@ use App\Services\Storage\StorageMeter;
 use App\Services\Titles\ClaudeTitleWriter;
 use App\Services\Titles\TitleWriter;
 use App\Services\TranscriptionSpeed;
+use App\Services\Usage\AiClient;
 use App\Services\Views\ClaudeTranscriptConverter;
 use App\Services\Views\TranscriptConverter;
 use App\Services\Workspaces\Workspaces;
@@ -190,6 +191,8 @@ class AppServiceProvider extends ServiceProvider
                 $this->app->make(MailSettings::class)->apply($manager);
             }
         });
+        // Whatever is asked of the AI company ends at a limit, so nobody gets a client of its package but from there.
+        AiClient::only($this->app);
         // "Show as" views come from the Claude API; tests swap in a fake.
         $this->app->bind(TranscriptConverter::class, ClaudeTranscriptConverter::class);
         // Client workspaces (v1.4) ask Claude through one interface; tests swap in a fake.

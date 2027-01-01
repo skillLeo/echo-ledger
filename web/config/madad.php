@@ -285,7 +285,8 @@ return [
             'sentence' => ['models' => ['claude-opus-5-5'], 'timeout_ms' => 1500, 'most_asks' => 75, 'most_cents' => 90],
             'short_reply' => ['models' => ['claude-sonnet-5-6'], 'timeout_ms' => 1500, 'most_asks' => 400, 'most_cents' => 50],
             'answer' => ['models' => ['claude-opus-5-5'], 'timeout_ms' => 6000, 'most_asks' => 10, 'most_cents' => 45],
-            'before_call' => ['models' => ['claude-opus-5-5'], 'timeout_ms' => 20000, 'most_asks' => 3, 'most_cents' => 30],
+            // The most Admin allows: a limit really ends a question now, and 20 s would cut names and sentences that came before.
+            'before_call' => ['models' => ['claude-opus-5-5'], 'timeout_ms' => 60000, 'most_asks' => 3, 'most_cents' => 30],
             'missed' => ['models' => ['claude-haiku-5-5'], 'timeout_ms' => 1500, 'most_asks' => 20, 'most_cents' => 5],
             // Its limits hold a loop, not a reading: a call that reaches one goes on the night after. What the whole call may cost
             // holds for good (MA-04d).

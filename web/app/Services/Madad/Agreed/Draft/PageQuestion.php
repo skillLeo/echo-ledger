@@ -11,8 +11,8 @@ use Anthropic\Core\Exceptions\APITimeoutException;
 use App\Services\ClientAi\ClaudeClientAi;
 use App\Services\CredentialVault;
 use App\Services\Madad\AiSteps;
-use App\Services\Madad\CompanyRoom;
 use App\Services\Madad\Reading\NotRead;
+use App\Services\Usage\AiClient;
 use App\Services\Usage\AiResting;
 use App\Services\Usage\PaidCall;
 use App\Services\Usage\UnusableAnswer;
@@ -24,6 +24,9 @@ use Closure;
  */
 class PageQuestion
 {
+    /** How long the answer may take: each question brings its own limit. */
+    private float $seconds = 60.0;
+
     public function __construct(private readonly CredentialVault $vault, private readonly AiSteps $steps) {}
 
     /**
@@ -70,13 +73,14 @@ class PageQuestion
         if ($key === null || $key === '') {
             throw new NotRead('key', later: true, asked: false);
         }
+        $this->seconds = $seconds;
         $message = PaidCall::send(fn () => $this->client($key)->beta->messages->create(
             model: $worst['model'],
             maxTokens: $worst['output_tokens'],
             system: [['type' => 'text', 'text' => $instruction]],
             messages: [['role' => 'user', 'content' => $data]],
             outputConfig: ['effort' => $effort, 'format' => ['type' => 'json_schema', 'schema' => $schema]],
-            requestOptions: ['timeout' => $seconds, 'maxRetries' => 0],
+            requestOptions: ['maxRetries' => 0],
         ), $useCase, 'claude', $worst['model'], ClaudeClientAi::price($worst['model'], $worst['input_tokens']), $worst['input_tokens'], $worst['output_tokens']);
         $usage = ['model' => $worst['model']] + UnusableAnswer::usageOf($message);
         $answer = json_decode(implode('', array_map(static fn ($block): string => ($block->type ?? null) === 'text' ? $block->text : '', $message->content)), true);
@@ -95,6 +99,6 @@ class PageQuestion
 
     protected function client(string $key): Client
     {
-        return new Client(apiKey: $key, requestOptions: ['middleware' => [CompanyRoom::listener()]]);
+        return AiClient::within($this->seconds, $key);
     }
 }

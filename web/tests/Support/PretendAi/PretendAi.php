@@ -8,12 +8,15 @@ use RuntimeException;
 use Symfony\Component\Process\Process;
 
 /**
- * The AI company played by a small server on this computer (router.php), so that every place of the product sends its
+ * The AI company played by a small server on this computer (router.php, and rude.php), so that every place of the product sends its
  * real request through its real client and gets the company's real answer: an empty account, a reached limit, or an
  * answer. The official client goes where ANTHROPIC_BASE_URL says. No request leaves this computer.
  */
 final class PretendAi
 {
+    /** What no web server would do: rude.php plays these. */
+    private const RUDE = ['pieces', 'fades', 'breaks_off', 'elsewhere', 'slow_no'];
+
     private ?Process $server = null;
 
     private string $dir = '';
@@ -28,7 +31,8 @@ final class PretendAi
         touch($this->dir.'/asked');
         for ($try = 0; $try < 5; $try++) {
             $port = random_int(20000, 60000);
-            $server = new Process([PHP_BINARY, '-S', "127.0.0.1:{$port}", __DIR__.'/router.php'], $this->dir, ['PRETEND_AI_DIR' => $this->dir]);
+            $plays = in_array($says, self::RUDE, true) ? [__DIR__.'/rude.php', (string) $port] : ['-S', "127.0.0.1:{$port}", __DIR__.'/router.php'];
+            $server = new Process([PHP_BINARY, ...$plays], $this->dir, ['PRETEND_AI_DIR' => $this->dir]);
             $server->setTimeout(null);
             $server->start();
             for ($wait = 0; $wait < 100 && $server->isRunning(); $wait++) {
@@ -47,7 +51,7 @@ final class PretendAi
         throw new RuntimeException('The pretend AI did not start.');
     }
 
-    /** What it answers from now on: no_credit, billing, own_limit, tier_limit, bad_request or ok. */
+    /** What it answers from now on: no_credit, billing, own_limit, tier_limit, bad_request, broken or ok; or nothing (hangs), or half an answer (stops). Or one of RUDE, when it was started so. */
     public function says(string $word): void
     {
         file_put_contents($this->dir.'/says', $word, LOCK_EX);

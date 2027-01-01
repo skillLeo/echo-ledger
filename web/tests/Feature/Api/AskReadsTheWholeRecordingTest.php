@@ -560,26 +560,19 @@ describe('the minute that an app waits', function () {
     })->with(['a project' => '/api/clients/{id}/ask', 'all recordings' => '/api/ask']);
 
     it('ends a request that hangs, for real', function () {
-        // A server that takes the request and never answers.
+        // A server that takes the request and never answers. The real client is sent there: the limit is its own.
         $server = stream_socket_server('tcp://127.0.0.1:0');
-        $ai = new class(app(CredentialVault::class), (string) stream_socket_get_name($server, false)) extends ClaudeClientAi
-        {
-            public function __construct(CredentialVault $vault, private readonly string $address)
-            {
-                parent::__construct($vault);
-            }
-
-            protected function client(string $key): Client
-            {
-                return new Client(apiKey: $key, baseUrl: "http://{$this->address}");
-            }
-        };
+        putenv('ANTHROPIC_BASE_URL=http://'.stream_socket_get_name($server, false));
         $this->travelBack();
         $began = microtime(true);
 
-        expect(fn () => Deadline::within(1.5, fn () => $ai->ask('Call', [], [], [['title' => 'Call', 'blocks' => ['x']]], 'When?', 'en', ClientAi::ASK_WHOLE)))->toThrow(RuntimeException::class)
-            ->and(microtime(true) - $began)->toBeGreaterThan(1.0)->toBeLessThan(4.0);
-        fclose($server);
+        try {
+            expect(fn () => Deadline::within(1.5, fn () => app(ClaudeClientAi::class)->ask('Call', [], [], [['title' => 'Call', 'blocks' => ['x']]], 'When?', 'en', ClientAi::ASK_WHOLE)))->toThrow(RuntimeException::class)
+                ->and(microtime(true) - $began)->toBeGreaterThan(1.0)->toBeLessThan(4.0);
+        } finally {
+            putenv('ANTHROPIC_BASE_URL');
+            fclose($server);
+        }
     });
 });
 

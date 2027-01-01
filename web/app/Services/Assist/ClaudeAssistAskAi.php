@@ -9,7 +9,7 @@ use Anthropic\Core\Exceptions\AnthropicException;
 use Anthropic\Core\Exceptions\APIConnectionException;
 use App\Services\ClientAi\AnswerCut;
 use App\Services\CredentialVault;
-use App\Services\Madad\CompanyRoom;
+use App\Services\Usage\AiClient;
 use App\Services\Usage\AiRest;
 use App\Services\Usage\AiResting;
 use GuzzleHttp\Exception\ConnectException;
@@ -55,7 +55,7 @@ class ClaudeAssistAskAi implements AssistAskAi
                 system: [['type' => 'text', 'text' => self::instructions($input), 'cacheControl' => ['type' => 'ephemeral']]],
                 messages: [['role' => 'user', 'content' => json_encode($input, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR)]],
                 outputConfig: ['effort' => 'low', 'format' => ['type' => 'json_schema', 'schema' => self::schema()]],
-                requestOptions: ['timeout' => self::TIMEOUT_SECONDS, 'maxRetries' => 0],
+                requestOptions: ['maxRetries' => 0],
             ));
         } catch (AiResting $e) {
             throw $e;
@@ -117,6 +117,6 @@ class ClaudeAssistAskAi implements AssistAskAi
 
     protected function client(string $key): Client
     {
-        return new Client(apiKey: $key, requestOptions: ['middleware' => [CompanyRoom::listener()]]);
+        return AiClient::within(self::TIMEOUT_SECONDS, $key);
     }
 }

@@ -6,7 +6,7 @@ namespace App\Services\Screens;
 
 use Anthropic\Client;
 use App\Services\CredentialVault;
-use App\Services\Madad\CompanyRoom;
+use App\Services\Usage\AiClient;
 use App\Services\Usage\PaidCall;
 use App\Services\Usage\UnusableAnswer;
 use App\Services\Views\TranscriptViews;
@@ -33,6 +33,9 @@ class ClaudeScreenDescriber implements ScreenDescriber
 
     /** The longest answer: the screen's text and one sentence. */
     private const MAX_OUTPUT = 8000;
+
+    /** How long it may take; the job has more (DescribeScreenJob). */
+    private const SECONDS = 120.0;
 
     private const SYSTEM = <<<'TXT'
         You read one picture of a screen that was shared in a business call or meeting (a web page, a document, a
@@ -66,7 +69,7 @@ class ClaudeScreenDescriber implements ScreenDescriber
                 ],
             ]],
             outputConfig: ['effort' => 'low', 'format' => ['type' => 'json_schema', 'schema' => self::schema()]],
-            requestOptions: ['timeout' => 120.0, 'maxRetries' => 0],
+            requestOptions: ['maxRetries' => 0],
         ), ScreenDescriptions::USE_CASE, ScreenDescriptions::PROVIDER, self::MODEL, self::PRICES[self::MODEL], self::IMAGE_TOKENS + PaidCall::tokensOf(self::SYSTEM), self::MAX_OUTPUT);
         // Every answer that came is paid for, the ones that cannot be used included.
         $usage = UnusableAnswer::usageOf($message);
@@ -107,7 +110,7 @@ class ClaudeScreenDescriber implements ScreenDescriber
 
     protected function client(string $key): Client
     {
-        return new Client(apiKey: $key, requestOptions: ['middleware' => [CompanyRoom::listener()]]);
+        return AiClient::within(self::SECONDS, $key);
     }
 
     /** @return array<string, mixed> */

@@ -15,7 +15,7 @@ use App\Services\Assist\Http\Ai\TimedTransport;
 use App\Services\ClientAi\ClaudeClientAi;
 use App\Services\CredentialVault;
 use App\Services\Madad\AiSteps;
-use App\Services\Madad\CompanyRoom;
+use App\Services\Usage\AiClient;
 use App\Services\Usage\AiResting;
 use App\Services\Usage\PaidCall;
 use App\Services\Usage\UnusableAnswer;
@@ -140,8 +140,6 @@ final class ClaudeFactModel implements FactModel
 
     private function client(string $key, Deadline $deadline): Client
     {
-        $transport = new TimedTransport($deadline, $this->http);
-
-        return new Client(apiKey: $key, requestOptions: ['transporter' => $transport, 'streamingTransporter' => $transport, 'maxRetries' => 0, 'middleware' => [CompanyRoom::listener()]]);
+        return AiClient::over(new TimedTransport($deadline, $this->http), $key);
     }
 }
