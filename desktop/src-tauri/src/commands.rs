@@ -402,8 +402,9 @@ async fn adopt_registration(app: &AppHandle, api: &ApiClient, registered: crate:
     stop_live_translate(app);
     // So does the second hearing of a call that runs: its ticket is the last sign-in's.
     crate::madad::sign_in_ends();
+    // The last person's dictation that still runs ends without a text (the list of theirs went in the hand-over).
     if !same_person {
-        crate::dictation::someone_else(app);
+        crate::dictation::cancel(app);
     }
     // Another account may be signing in: the last one's recordings in windows of their own close.
     crate::recording_window::close_all(app);
