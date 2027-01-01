@@ -18,9 +18,13 @@ use Illuminate\Support\Str;
  * in, and nothing puts them on the voices of another one but a person.
  *
  * `capture_sessions.speaker_names` has the names for the version that the recording shows. A voice can stand there without one:
- * null while nobody has said whose it is (its page asks, [question]), '' when nobody could say. The name that the project
- * remembers does not count for it then. A version that is not shown keeps its own names (`meta`), and one that came after
- * another the names that stood there before, as answers.
+ * null, or not at all, while nobody has said whose it is (its page asks when there are names to choose from, [question]), ''
+ * when nobody could say. A version that is not shown keeps its own names (`meta`), and one that came after another the names
+ * that stood there before, as answers.
+ *
+ * `clients.speaker_names`, what a project remembers, are people it knows, by the label each was last given at. "Speaker 1" is
+ * whoever an engine hears first in a recording, and "Client" whoever calls: their names are answers too, and stand nowhere by
+ * themselves ([byItself]).
  */
 final class VoiceNames
 {
@@ -34,6 +38,15 @@ final class VoiceNames
     private const WORDS = 5;
 
     private const LETTERS = 140;
+
+    /** So many names of a project can be looked over. */
+    private const OFFERS = 12;
+
+    /** So many people a project remembers at most. */
+    private const PEOPLE = 60;
+
+    /** What an engine or the recording's tracks are called ("Speaker", "Speaker 2", "Me", "Client"): typed as a name it is none. */
+    private const LABEL = '/^(?:Speaker(?: [A-Za-z0-9]{1,3})?|Me|Client)$/';
 
     /**
      * The recording shows [$now] from here on, no longer [$before]. For the transaction that makes it so, which has both rows.
@@ -50,7 +63,7 @@ final class VoiceNames
         $recording = $session->newQueryWithoutScopes()->whereKey($session->getKey())->lockForUpdate()->firstOrFail();
         $own = $recording->speaker_names ?? [];
         $names = self::namesOf($own, ofTracks: false);
-        // What stood at a voice of the one before, what the project's memory would put at one of this, and what waited there.
+        // What stood at a voice of the one before, and what waited there.
         $read = app(TranscriptEditor::class)->speakerNames($recording);
         $offered = array_values(array_unique([...array_filter(array_map(static fn (string $voice): ?string => $read[$voice] ?? null, [...$old, ...$new])),
             ...($notes[$before->id][self::OFFERED] ?? [])]));
@@ -70,22 +83,96 @@ final class VoiceNames
     }
 
     /**
-     * "Who is who?": the voices that nobody has named since another version took the place of the one with the names, each with
-     * something it says, and those names. Null when there is nothing to ask.
+     * "Who is who?": the voices that nobody has named, each with something it says, and the names to choose from: those that stood
+     * there before another version took the place of theirs, then the people that the project knows. Null when there is nothing to
+     * ask, and so wherever no name is known. The other side of a call is asked about when the project remembers a name for it.
      *
      * @param  Transcript|null  $shown  the recording's transcript
-     * @return array{voices: list<array{label: string, text: string, at_ms: int}>, names: list<string>}|null
+     * @return array{voices: list<array{label: string, text: string, at_ms: int}>, names: list<string>, first?: true}|null first: no other version had names
      */
     public static function question(CaptureSession $session, ?Transcript $shown): ?array
     {
         $own = $session->speaker_names ?? [];
-        $names = array_values($shown->meta[self::OFFERED] ?? []);
-        $open = array_values(array_filter(self::voices($shown), static fn (string $voice): bool => array_key_exists($voice, $own) && $own[$voice] === null));
+        $known = $session->client->speaker_names ?? [];
+        $voices = self::voices($shown);
+        $asked = isset($known[self::other()]) ? self::labels($shown) : $voices;
+        $open = array_values(array_filter($asked, static fn (string $label): bool => $label !== self::me() && ($own[$label] ?? null) === null));
+        $before = array_values($shown->meta[self::OFFERED] ?? []);
+        $people = self::people($known);
+        // The person who recorded it can be a voice in a room, never the other side of their own call.
+        $names = [...$before, ...$people, ...($people !== [] && array_intersect($open, $voices) !== [] ? self::names([$known[self::me()] ?? null]) : [])];
         if ($shown === null || $names === [] || $open === []) {
             return null;
         }
 
-        return ['voices' => array_map(static fn (string $voice): array => ['label' => $voice, ...self::says($shown, $voice)], $open), 'names' => $names];
+        return ['voices' => array_map(static fn (string $voice): array => ['label' => $voice, ...self::says($shown, $voice)], $open), 'names' => array_values(array_unique($names)),
+            ...($before === [] ? ['first' => true] : [])];
+    }
+
+    /**
+     * Of the names that the project remembers the one that stands in a recording by itself: the person's own, at their own
+     * microphone. Who the other side is a call says itself (CallerMatcher), or nobody knows.
+     *
+     * @return array<string, string>
+     */
+    public static function byItself(CaptureSession $session): array
+    {
+        // A teammate or somebody with a link recorded this one: "Me" is them.
+        $isTheirs = in_array($session->origin, [CaptureSession::ORIGIN_SAVED, CaptureSession::ORIGIN_REQUESTED], true);
+
+        return $isTheirs ? [] : array_filter(array_intersect_key($session->client->speaker_names ?? [], [self::me() => true]), filled(...));
+    }
+
+    /**
+     * What the project remembers once somebody kept the names of a recording for it. Each label has the name that was given at it
+     * last; the one before stays too, under itself, because two people can both have been "Speaker 1" in two recordings. Only a
+     * name that stood at the same voice of this recording goes, when it is corrected or taken away.
+     *
+     * @param  array<string, string>  $known  what it remembers until now
+     * @param  array<string, string>  $stood  the names that stood in this recording
+     * @param  array<string, string>  $given  those that stand in it now
+     * @param  list<string>  $blank  the labels whose field is empty now
+     * @return array<string, string>
+     */
+    public static function remembered(array $known, array $stood, array $given, array $blank): array
+    {
+        foreach ($blank as $label) {
+            if (self::isTrack($label) && isset($stood[$label])) {
+                unset($known[$label]);
+            }
+            $known = array_filter($known, static fn (string $name, int|string $at): bool => $name !== ($stood[$label] ?? null) || self::isTrack((string) $at), ARRAY_FILTER_USE_BOTH);
+        }
+        foreach ($given as $label => $name) {
+            $last = $known[$label] ?? $name;
+            $known[$label] = $name;
+            if ($last !== $name && $last !== ($stood[$label] ?? null) && $label !== self::me() && self::names([$last]) !== [] && count($known) < self::PEOPLE) {
+                $known += [$last => $last];
+            }
+        }
+
+        return $known;
+    }
+
+    /**
+     * The people among what a project remembers, without the person themselves: those with a place first, then the others, the newest first.
+     *
+     * @param  array<string, string>  $known
+     * @return list<string>
+     */
+    private static function people(array $known): array
+    {
+        $others = array_filter($known, static fn (string $name, int|string $at): bool => (string) $at === $name, ARRAY_FILTER_USE_BOTH);
+
+        return array_slice(array_values(array_unique(self::names([...array_values(array_diff_key($known, $others, [self::me() => true])), ...array_reverse(array_values($others))]))), 0, self::OFFERS);
+    }
+
+    /**
+     * @param  list<string|null>  $names
+     * @return list<string> those that name somebody
+     */
+    private static function names(array $names): array
+    {
+        return array_values(array_filter($names, static fn (?string $name): bool => filled($name) && preg_match(self::LABEL, (string) $name) !== 1));
     }
 
     /**
@@ -104,10 +191,13 @@ final class VoiceNames
         return self::namesOf($own, ofTracks: true) + ($version->meta[self::KEPT] ?? array_fill_keys(self::voices($version), null));
     }
 
-    /** Whether a name that is taken away from [$label] in [$shown] leaves it without one: the project's did not count there. */
-    public static function staysWithout(string $label, ?Transcript $shown): bool
+    /**
+     * Whether it is kept that [$label] has no name once somebody left it without one: a voice that an engine counted, and the other
+     * side of a call when they were [$asked] about it ([question]).
+     */
+    public static function staysWithout(string $label, CaptureSession $session, bool $asked): bool
     {
-        return ! self::isTrack($label) && isset($shown->meta[self::OFFERED]);
+        return ! self::isTrack($label) || ($asked && $label === self::other() && isset($session->client->speaker_names[$label]));
     }
 
     /**
@@ -121,18 +211,36 @@ final class VoiceNames
         return array_diff_key($meta, [self::KEPT => true, self::OFFERED => true]);
     }
 
-    /** @return list<string> the voices that an engine counted in a version, in the order they first speak */
-    private static function voices(?Transcript $version): array
+    /** @return list<string> who speaks in a version, in the order they first do */
+    private static function labels(?Transcript $version): array
     {
         $labels = array_map(static fn (array $line): string => (string) ($line['speaker'] ?? ''), $version->segments ?? []);
 
-        return array_values(array_filter(array_unique($labels), static fn (string $label): bool => $label !== '' && ! self::isTrack($label)));
+        return array_values(array_filter(array_unique($labels), filled(...)));
+    }
+
+    /** @return list<string> the voices among them that an engine counted */
+    private static function voices(?Transcript $version): array
+    {
+        return array_values(array_filter(self::labels($version), static fn (string $label): bool => ! self::isTrack($label)));
     }
 
     /** Whether [$label] is one of the recording's own two tracks, which are the same in every version. */
     private static function isTrack(string $label): bool
     {
-        return in_array($label, [TranscriptNormalizer::speakerFor(1, 2), TranscriptNormalizer::speakerFor(2, 2)], true);
+        return in_array($label, [self::me(), self::other()], true);
+    }
+
+    /** The person's own microphone. */
+    private static function me(): string
+    {
+        return TranscriptNormalizer::speakerFor(1, 2);
+    }
+
+    /** The other side of a call. */
+    private static function other(): string
+    {
+        return TranscriptNormalizer::speakerFor(2, 2);
     }
 
     /**
