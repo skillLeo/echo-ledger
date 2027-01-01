@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Services\Usage;
 
 use Anthropic\Client;
+use Anthropic\Core\Exceptions\APIStatusException;
 use Anthropic\Core\Exceptions\APITimeoutException;
 use Anthropic\Middleware;
 use App\Services\Madad\CompanyRoom;
@@ -62,21 +63,26 @@ final class AiClient
 
     private static function made(ClientInterface $transport, string $key): Client
     {
-        return new Client(apiKey: $key, requestOptions: ['transporter' => $transport, 'streamingTransporter' => $transport, 'maxRetries' => 0, 'middleware' => [CompanyRoom::listener(), self::late()]]);
+        return new Client(apiKey: $key, requestOptions: ['transporter' => $transport, 'streamingTransporter' => $transport, 'maxRetries' => 0, 'middleware' => [CompanyRoom::listener(), self::ends()]]);
     }
 
-    /** An answer that did not come in time. The package has a name for it and never says it: to it that is a lost connection. */
-    private static function late(): Middleware
+    /** What the package would do otherwise with an answer that is none. */
+    private static function ends(): Middleware
     {
         return new class implements Middleware
         {
             public function handle(RequestInterface $request, Closure $callNext): ResponseInterface
             {
                 try {
-                    return $callNext($request);
+                    $answer = $callNext($request);
                 } catch (NetworkTimeoutException|ResponseTimeoutException $e) {
+                    // It has a name for an answer that did not come in time, and never says it: to it that is a lost connection.
                     throw new APITimeoutException($request, previous: $e);
                 }
+                // It would follow up to twenty times, each time with the whole limit again and with our key. The company sends nobody elsewhere.
+                $isSentOn = intdiv($answer->getStatusCode(), 100) === 3;
+
+                return $isSentOn ? throw APIStatusException::from(request: $request, response: $answer) : $answer;
             }
         };
     }

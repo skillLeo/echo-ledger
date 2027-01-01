@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use Anthropic\Client as Company;
 use Anthropic\Core\Exceptions\APIConnectionException;
+use Anthropic\Core\Exceptions\APIStatusException;
 use Anthropic\Core\Exceptions\APITimeoutException;
 use App\Http\Controllers\Api\Assist\AssistSessionController;
 use App\Jobs\BuildAssistPrepJob;
@@ -281,6 +282,24 @@ it('takes an answer that breaks off for none also when its last words and its en
 
     expect($read)->toThrow(TransferException::class)->and($words)->toContain('It costs');
 });
+
+it('goes nowhere else when the company sends it on: that is a failed answer, and nothing is booked', function (string $question, Closure $isFailed) {
+    $this->ai = (new PretendAi)->start('elsewhere');
+    [$place, $within, , $asks] = questionsToClaude()[$question];
+
+    [$took, $error] = askedOfClaude($this, $place, $within, $asks);
+
+    // It would follow twenty times, each time with the whole limit again, and with our key.
+    expect($took)->toBeLessThan(4.0)->and($this->ai->asked())->toHaveCount(1)->and($isFailed($error))->toBeTrue($error === null ? 'no error' : $error::class.': '.$error->getMessage())
+        ->and(UsageLedgerEntry::query()->withoutGlobalScopes()->count())->toBe(0);
+})->with([
+    'a title' => ['a title', fn (?Throwable $e): bool => $e instanceof APIStatusException && $e->status === 307 && ! PaidCall::lostOnTheWay($e)],
+    'the report of a live call' => ['the report of a live call', fn (?Throwable $e): bool => $e instanceof AssistReportFailed && ! $e->unknownCost && $e->usage === null],
+    'the notes of a call' => ['the notes of a call', fn (?Throwable $e): bool => $e?->getMessage() === ClaudeClientAi::UNAVAILABLE && ! PaidCall::lostOnTheWay($e)],
+    'Get ready' => ['Get ready: the preparation', fn (?Throwable $e): bool => $e instanceof AssistPrepFailed && $e->usage === null],
+    'the facts of a call' => ['the facts of a call', fn (?Throwable $e): bool => $e instanceof NotRead && $e->why === 'refused'],
+    'an answer in a live call' => ['an answer in a live call', fn (?Throwable $e): bool => $e instanceof ModelFailure],
+]);
 
 it('ends a stream also where the host has switched off what cURL needs for it', function (string $says) {
     $this->ai = (new PretendAi)->start($says);
