@@ -51,7 +51,7 @@ final class EraseAccounts extends Command
             }
         }
         $this->info("Erased {$erased} account(s).");
-        // An item in somebody else's bell that could not be changed with its account, or was written after it.
+        // What others still have of accounts that are gone: what could not be changed with them, or came after them.
         $people->leftovers();
         User::query()->where('deletes_at', '>', now())->lazyById(100)->each(function (User $user) use ($proofs): void {
             $proofs->tellOfDeletion($user);
