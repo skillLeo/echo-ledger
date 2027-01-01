@@ -227,23 +227,27 @@ let toasts = 0;
  * The window and its pages hold the account's names everywhere (files on their way, calls that wait, projects, notices), and
  * answers about it are still on their way. So all of it starts anew when the account goes, before anything is drawn without
  * it: at a sign-out, and when somebody signs in over it. What was said last still stands on the sign-in page; once somebody
- * is signed in, only what is about that sign-in stays, and the window of before says nothing any more.
+ * is signed in, only what the sign-in itself said stays, and the window of before says nothing any more.
  */
 export default function MainApp() {
   const [begun, setBegun] = useState<{ n: number; status: AppStatus | null }>({ n: 0, status: null });
-  const [toast, setToast] = useState<(Toast & { from: number }) | null>(null);
+  const [toast, setToast] = useState<Toast | null>(null);
   const heardFrom = useRef(0);
   const say = useCallback((n: number, next: Parameters<SetToast>[0]) => {
     if (typeof next === "function") return setToast((now) => (next(now) ? now : null));
-    if (n >= heardFrom.current || next?.ofSignIn) setToast(next && { ...next, from: n });
+    if (n >= heardFrom.current || next?.ofSignIn) setToast(next);
   }, []);
   const accountChanged = useCallback((n: number, status: AppStatus, anew: boolean) => {
     const from = anew ? n + 1 : n;
     if (anew) setBegun({ n: from, status });
     if (!status.paired) return;
     heardFrom.current = from;
-    setToast((now) => (now && (now.ofSignIn || now.from >= from) ? now : null));
+    setToast((now) => (now?.ofSignIn ? now : null));
   }, []);
+  // A line that was being typed is handed over as its page closes: forgotten once the window of before has closed.
+  useEffect(() => {
+    if (begun.n > 0) forgetUnsavedLines();
+  }, [begun.n]);
   return <MainWindow key={begun.n} n={begun.n} first={begun.status} toast={toast} say={say} onAccount={accountChanged} />;
 }
 
@@ -468,7 +472,7 @@ function MainWindow({ n, first, toast, say, onAccount }: {
   const [linkRequest, setLinkRequest] = useState<{ url: string; seq: number } | null>(null);
   const [requestFocus, setRequestFocus] = useState<{ id: string; seq: number } | null>(null);
   // What is kept outside the pages (the warning closed, the files on their way, what its recordings took, its plan, the sheets
-  // that are open, typed words, pictures) is the account's as well, and goes with it.
+  // that are open, pictures) is the account's as well, and goes with it.
   const lastSignIn = useRef<string | null | undefined>(undefined);
   useLayoutEffect(() => {
     const before = lastSignIn.current;
@@ -482,7 +486,6 @@ function MainWindow({ n, first, toast, say, onAccount }: {
       resetSyncClock();
       forgetEntitlements();
       forgetPersonPictures();
-      forgetUnsavedLines();
       closeUpgradeSheet();
       closeChangePlan();
       closeFreeUp();
@@ -1068,6 +1071,8 @@ function MainWindow({ n, first, toast, say, onAccount }: {
   }, [toast]);
 
   const notify: Notify = showToast;
+  /** What the sign-in page and the first start say is about the sign-in itself. */
+  const sayOfSignIn: Notify = (text, error, target) => showToast(text, error, target, true);
   // A view saved offline that the server then refused (30 already): said once, where the views are.
   useEffect(() => viewsStore.onProblem((text) => showToast(text, true, { kind: "library", view: null })), [showToast]);
   // A transcript's line that couldn't be saved, its recording left before the answer: said wherever the person is by now.
@@ -1201,9 +1206,9 @@ function MainWindow({ n, first, toast, say, onAccount }: {
         {/* The new design's wizard before anybody signed in and when its flag is on; classic's otherwise. */}
         {wizardDesign === null ? null : wizardDesign === "v2" ? (
           <Suspense fallback={null}>
-            <div className="el-root el-embedded onboarding-window"><OnboardingV2 status={status} onStatus={setStatus} onFinished={() => setSetupDone(true)} notify={notify} /></div>
+            <div className="el-root el-embedded onboarding-window"><OnboardingV2 status={status} onStatus={setStatus} onFinished={() => setSetupDone(true)} notify={sayOfSignIn} /></div>
           </Suspense>
-        ) : <OnboardingView status={status} onStatus={setStatus} onFinished={() => setSetupDone(true)} notify={notify} />}
+        ) : <OnboardingView status={status} onStatus={setStatus} onFinished={() => setSetupDone(true)} notify={sayOfSignIn} />}
         <WindowStrip />
         {menuBarView}
         {toastView}
@@ -1214,7 +1219,7 @@ function MainWindow({ n, first, toast, say, onAccount }: {
   if (!status || !status.paired || !restored || flagsWaiting) {
     return (
       <main className="gate">
-        {status && !status.paired ? <SignInView onSignedIn={signedIn} notify={notify} serverUrl={status.serverUrl} /> : <div className="empty">Starting EchoLedger…</div>}
+        {status && !status.paired ? <SignInView onSignedIn={signedIn} notify={sayOfSignIn} serverUrl={status.serverUrl} /> : <div className="empty">Starting EchoLedger…</div>}
         <WindowStrip />
         {menuBarView}
         {toastView}

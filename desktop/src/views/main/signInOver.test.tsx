@@ -1,14 +1,15 @@
 // Somebody signs in over the account that is there, without a sign-out (a link, a code): the core says the new status and sends no new
 // lists, so the window itself has to forget the one before.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, render, renderHook, screen } from "@testing-library/react";
+import { act, fireEvent, render, renderHook, screen } from "@testing-library/react";
 import MainApp from "./MainApp";
 import { openChangePlan } from "../../lib/planChange";
 import { openUpgradeSheet, useEntitlements } from "../../lib/entitlements";
 import { SYNC_NOW_EVENT } from "../../lib/nativeFeel";
 import { openFreeUp } from "../../lib/storage";
 import { callsOf, emitEvent, flushAsync, resetTauriMock, respond, respondWith } from "../../test/tauri";
-import { makeEntitlements, makeItem, makePendingItem, makeSettings, makeStatus, makeUploadItem } from "../../test/fixtures";
+import { makeEntitlements, makeItem, makePendingItem, makeSettings, makeStatus, makeTranscript, makeUploadItem } from "../../test/fixtures";
+import { forgetUnsavedLines } from "../../v2/library/unsavedLines";
 
 vi.mock("@tauri-apps/api/core", async () => (await import("../../test/tauri")).coreModule);
 vi.mock("@tauri-apps/api/event", async () => (await import("../../test/tauri")).eventModule);
@@ -201,6 +202,29 @@ describe("signed out first, then somebody else signs in", () => {
     expect(document.body.textContent).not.toMatch(LAST_ONES);
   });
 
+  it.each([["before the core's status", true], ["after it", false]])("the sign-in page's own word is read in the app (said %s)", async (_, first) => {
+    await open(V2);
+    await signsOut();
+    for (const list of ["upload_list", "pending_list", "library_list", "library_refresh"]) respond(list, []);
+    const next = makeStatus({ signIn: "sign-in-2" });
+    let answer: (v: unknown) => void = () => undefined;
+    respond("auth_start", { account: "existing", methods: ["password"], signUp: true });
+    respondWith("sign_in_password", () => new Promise((resolve) => { answer = resolve; }));
+    fireEvent.change(await screen.findByLabelText(/^Email/), { target: { value: "ayesha@example.test" } });
+    fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+    await act(flushAsync);
+    fireEvent.change(await screen.findByLabelText(/^Password/), { target: { value: "a long password" } });
+    fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
+    await act(flushAsync);
+    if (!first) await becomes(next);
+    respond("app_status", next);
+    await act(async () => answer({ result: "signed_in", status: next }));
+    await act(flushAsync);
+    if (first) await becomes(next);
+    await act(flushAsync);
+    expect(screen.getByText("Signed in. Your library will sync now.")).toBeInTheDocument();
+  });
+
   it("the last words stay on the sign-in page, and are gone once somebody is signed in; what the sign-in itself says stays", async () => {
     await open(V2);
     await act(() => emitEvent("app:error", "Salary of Bilal could not be sent"));
@@ -212,5 +236,55 @@ describe("signed out first, then somebody else signs in", () => {
     await becomes(makeStatus({ signIn: "sign-in-3" }));
     await act(flushAsync);
     screen.getByText("App lock is off after a new sign-in.");
+  });
+});
+
+describe("what is being typed, and what is said on the sign-in page, when the account goes", () => {
+  const typing = async () => {
+    forgetUnsavedLines();
+    wide(1440);
+    const item = makeItem("a", { title: "Salary of Bilal" });
+    respond("app_status", makeStatus());
+    respond("ui_flags", V2);
+    for (const list of ["library_list", "library_refresh"]) respond(list, [item]);
+    respond("get_settings", makeSettings());
+    respond("list_clients", { data: [] });
+    respond("bin_list", { data: [] });
+    respond("mic_users", []);
+    respond("pending_list", []);
+    respond("upload_list", []);
+    respond("session_detail", item);
+    respond("transcript_detail", makeTranscript({ id: "tr-a", segments: [{ channel: 1, speaker: "Me", start_ms: 0, end_ms: 4_000, text: "Hello, this is Sam." }] }));
+    render(<MainApp />);
+    const title = (await screen.findAllByText("Salary of Bilal", undefined, { timeout: 20_000 }))[0]!;
+    fireEvent.click(title.closest("li, tr")!.querySelector<HTMLElement>(".el-rec__hit, [data-row-id]") ?? title);
+    fireEvent.click(await screen.findByRole("button", { name: "Edit text" }));
+    await act(flushAsync);
+    const line = screen.queryAllByRole("button", { name: /^Edit line/ })[0];
+    if (line) fireEvent.click(line);
+    const box = screen.getAllByRole("textbox").find((b) => (b as HTMLTextAreaElement).value === "Hello, this is Sam.")!;
+    act(() => box.focus());
+    fireEvent.change(box, { target: { value: "Pay Bilal 90,000" } });
+    respondWith("transcript_edit", () => Promise.reject("This computer isn't signed in."));
+    for (const list of ["library_list", "library_refresh"]) respond(list, []);
+  };
+  it.each(["over", "after a sign-out"])("a line that is being typed names its recording to nobody else (%s)", async (way) => {
+    await typing();
+    if (way !== "over") await becomes(makeStatus({ paired: false, signIn: null }));
+    await act(flushAsync);
+    await becomes(makeStatus({ signIn: "sign-in-2" }));
+    for (let i = 0; i < 4; i++) await act(flushAsync);
+    expect(document.body.textContent).not.toMatch(LAST_ONES);
+  });
+  it("what was said of the one before while nobody was signed in is gone once somebody is", async () => {
+    await open(V2);
+    await becomes(makeStatus({ paired: false, signIn: null }));
+    await act(flushAsync);
+    await act(() => emitEvent("app:error", "Salary of Bilal could not be sent"));
+    for (const list of ["upload_list", "pending_list", "library_list", "library_refresh"]) respond(list, []);
+    respond("list_clients", { data: [] });
+    await becomes(makeStatus({ signIn: "sign-in-2" }));
+    await act(flushAsync);
+    expect(document.body.textContent).not.toMatch(LAST_ONES);
   });
 });
