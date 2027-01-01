@@ -24,7 +24,7 @@
 .mdww-tiles[tabindex] { overflow-y: auto; }
 .mdww-tiles:focus-visible { outline: var(--el-focus-width) solid var(--el-role-accent-focus); border-radius: var(--el-radius-lg); }
 .mdf[data-strip="stack"] .mdww-deal { gap: var(--el-space-4); padding-block: var(--el-space-8); }
-.mdf[data-strip="stack"] .mdww-tiles { --mds-line: nowrap; --mds-clip: clip; --mds-break: none; grid-template-columns: minmax(var(--el-space-40), 1fr) auto auto; gap: 0 var(--el-space-12); }
+.mdf[data-strip="stack"] .mdww-tiles { --mds-line: nowrap; --mds-clip: clip; --mds-break: none; --mds-pieces: flex; --mds-room: min-content; --mds-state: calc(var(--el-space-64) + var(--el-space-12)); --mds-words: -webkit-box; --mds-words-over: hidden; --mds-words-line: normal; --mds-words-break: anywhere; grid-template-columns: minmax(var(--el-space-40), 1fr) auto auto; gap: 0 var(--el-space-12); }
 .mdf[data-strip="stack"] .mdww-tiles .mds-tile { display: contents; }
 .mdf[data-strip="stack"] .mdww-tiles .mds-tile > * { align-self: center; }
 .mdf[data-strip="stack"] .mdww-tiles .mds-tile-value { justify-self: start; }

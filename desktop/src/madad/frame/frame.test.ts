@@ -94,6 +94,19 @@ describe("the frame's styles", () => {
     }
   });
 
+  it("never cut a number of the deal's short list, in the window and on the web page: it has its room, and the words beside it give way", () => {
+    const web = readFileSync(join(here, "../web/web.css"), "utf8");
+    const lists = [...`${css}\n${web}`.matchAll(/\{([^{}]*--mds-line: nowrap[^{}]*)\}/g)].map(([, what]) => what.trim());
+    expect(lists).toHaveLength(2);
+    expect(lists[1], "the web page's list is the window's").toBe(lists[0]);
+    expect(lists[0]).toMatch(/--mds-pieces: flex; --mds-room: min-content; --mds-state: [^;]+; --mds-words: -webkit-box; --mds-words-over: hidden; --mds-words-line: normal; --mds-words-break: anywhere;/);
+    expect(css).toMatch(/:is\(\.mds-tile-value, \.mds-asks > span:last-child\) \{ display: var\(--mds-pieces, inline\);[^}]*min-inline-size: var\(--mds-room, 0\); \}/);
+    expect(css).toMatch(/\.mds-number \{ flex: none; \}/);
+    expect(css).toMatch(/\.mds-tile > \.mds-tile-state:has\(> \.mds-asks\) \{ min-inline-size: var\(--mds-room, 0\); \}/);
+    // Two values in one line leave no room for who asks.
+    expect(css).toMatch(/\.mds-tile:has\(\.mds-asks\) > :is\(\.mds-tile-value, \.mds-tile-state\) \{ grid-column: 2 \/ -1; \}/);
+  });
+
   it("give a doubt the room of the calm button beside it in a narrow window, where its last words were cut off", () => {
     expect(css).toMatch(/\.mdf\[data-strip="row"\]\[data-stacked\] \.mds-row:has\(\.mds-line\[data-doubt\]\) \+ \.mds-row:not\(\[data-full\]\) \.mds-line > span \{ position: absolute;/);
   });
