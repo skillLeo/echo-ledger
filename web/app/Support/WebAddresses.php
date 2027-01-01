@@ -68,4 +68,10 @@ final class WebAddresses
 
         return $out ?? '';
     }
+
+    /** [$text] with what unlinked() wrote in other letters as it was typed, to look for an address in it. */
+    public static function asTyped(string $text): string
+    {
+        return str_replace(['：//', '․', '＠'], ['://', '.', '@'], $text);
+    }
 }

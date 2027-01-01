@@ -4131,7 +4131,6 @@
     "This account cannot open the console": "یہ اکاؤنٹ کنسول نہیں کھول سکتا",
     "It belongs to no workspace. Ask a workspace owner to add you.": "یہ کسی ورک اسپیس میں نہیں ہے۔ کسی ورک اسپیس کے مالک سے کہیں کہ آپ کو شامل کرے۔",
     "Too many tries. Wait a few minutes, then try again.": "بہت زیادہ کوششیں ہو گئیں۔ چند منٹ رکیں، پھر دوبارہ کوشش کریں۔",
-    "Deleting your :brand account erases, after 7 days, everything only it owns: your recordings with their audio, transcripts and screens, your projects with their files and notes, and your devices. Recordings you sent to teammates stay in their libraries.": "اپنا :brand اکاؤنٹ حذف کرنے سے، 7 دن بعد، وہ سب کچھ مٹ جاتا ہے جو صرف اسی کا ہے: آپ کی ریکارڈنگز اپنی آڈیو، ٹرانسکرپٹس اور اسکرینز سمیت، آپ کے پروجیکٹس اپنی فائلوں اور نوٹس سمیت، اور آپ کی ڈیوائسز۔ جو ریکارڈنگز آپ نے ٹیم کے ساتھیوں کو بھیجیں وہ ان کی لائبریریوں میں رہتی ہیں۔",
     "Sign in to continue": "جاری رکھنے کے لیے سائن اِن کریں",
     "The account :email will be erased on :date.": "اکاؤنٹ :email کو :date کو مٹا دیا جائے گا۔",
     "Changed your mind? Open the console and choose \"Keep my account\".": "ارادہ بدل گیا؟ کنسول کھولیں اور \"میرا اکاؤنٹ رکھیں\" چنیں۔",
@@ -4411,5 +4410,8 @@
     "Ask, reading a long recording": "پوچھیں، لمبی ریکارڈنگ پڑھنا",
     "There may be more about this in the recording than one answer could look at.": "ہو سکتا ہے ریکارڈنگ میں اس بارے میں اور بھی کچھ ہو جو ایک جواب میں نہیں دیکھا جا سکا۔",
     "This may not be complete, because the recording is very long. To check, ask about one of them, or about a part of the call.": "ہو سکتا ہے یہ مکمل نہ ہو، کیونکہ ریکارڈنگ بہت لمبی ہے۔ جانچنے کے لیے ان میں سے کسی ایک کے بارے میں پوچھیں، یا کال کے کسی حصے کے بارے میں۔",
-    "A line stays as it is when the text would get too long.": "اگر متن بہت لمبا ہو جائے تو سطر جیسی ہے ویسی ہی رہتی ہے۔"
+    "A line stays as it is when the text would get too long.": "اگر متن بہت لمبا ہو جائے تو سطر جیسی ہے ویسی ہی رہتی ہے۔",
+    "Deleting your :brand account erases, after 7 days, everything only it owns: your recordings with their audio, transcripts and screens, your projects with their files and notes, and your devices.": "اپنا :brand اکاؤنٹ حذف کرنے سے، 7 دن بعد، وہ سب کچھ مٹ جاتا ہے جو صرف اسی کا ہے: آپ کی ریکارڈنگز اپنی آڈیو، ٹرانسکرپٹس اور اسکرینز سمیت، آپ کے پروجیکٹس اپنی فائلوں اور نوٹس سمیت، اور آپ کی ڈیوائسز۔",
+    "A recording you sent that a teammate saved stays with that teammate.": "آپ کی بھیجی ہوئی جو ریکارڈنگ کسی ساتھی نے محفوظ کر لی وہ اسی ساتھی کے پاس رہتی ہے۔",
+    "A message you wrote on a teammate's request link stays with that teammate.": "جو پیغام آپ نے کسی ساتھی کے درخواست کے لنک پر لکھا وہ اسی ساتھی کے پاس رہتا ہے۔"
 }

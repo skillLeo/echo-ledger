@@ -996,6 +996,9 @@ complain:
   7 days to change their mind (sign in, **Keep my account**). After that the server erases everything only they own.
   An owner of a team with other people hands the team over first. Their own entries in the security log stay 90 days
   with only the event, its time and a random id (no name, email, address or device), then `model:prune` deletes them.
+  Other people's bells lose what was about them: unusual use, a budget alert, a recording they sent. A notice about a
+  payment stays, with the amount, the reference and the transaction ID, for "Somebody (account deleted)". Emails that
+  were sent already stay where they are.
 - **Export my data** makes a ZIP of everything the person owns, the finished runs of **Compare engines** on their
   recordings included. The download link is valid for 24 hours.
 - Both need the hourly commands below.
@@ -1005,6 +1008,9 @@ complain:
 Next to the ones in [web/DEPLOY.md](../web/DEPLOY.md):
 
 - `php artisan echoledger:erase-accounts` hourly: erases accounts whose 7 days are over.
+- `php artisan echoledger:forget-erased`, by hand, once after the update that brought it (web/DEPLOY.md, "Updating") and
+  again if that update reported an error: takes the people of accounts erased before it out of other people's bells. The
+  update does this by itself too; again changes nothing.
 - `php artisan echoledger:prune-exports` hourly: removes export ZIPs after 24 hours.
 - `php artisan model:prune --model="App\Models\AiFeedback"` daily at 04:15: deletes ratings and reports of AI answers
   90 days after they arrived (see "Reported answers").

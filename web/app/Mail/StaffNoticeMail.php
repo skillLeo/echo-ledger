@@ -19,7 +19,8 @@ final class StaffNoticeMail extends AccountMail
 
     public readonly string $body;
 
-    public function __construct(string $title, string $body, public readonly string $url, public readonly string $button)
+    /** @param  int|null  $accountId  the customer it is about: it goes when their account is erased (WhoseJob) */
+    public function __construct(string $title, string $body, public readonly string $url, public readonly string $button, public readonly ?int $accountId = null)
     {
         $this->title = WebAddresses::unlinked(self::oneLine($title));
         $this->body = WebAddresses::unlinked(self::oneLine($body));

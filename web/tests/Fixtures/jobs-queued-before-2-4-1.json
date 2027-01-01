@@ -1,0 +1,98 @@
+[
+    {
+        "queue": "default",
+        "encrypted": true,
+        "payload": {
+            "uuid": "aa09ae45-1f64-42f5-b89c-a78a7684cdd3",
+            "displayName": "App\\Mail\\InvitationMail",
+            "job": "Illuminate\\Queue\\CallQueuedHandler@call",
+            "maxTries": 3,
+            "maxExceptions": null,
+            "failOnTimeout": false,
+            "countCrashesAsExceptions": false,
+            "backoff": null,
+            "timeout": null,
+            "retryUntil": null,
+            "deleteWhenMissingModels": false,
+            "data": {
+                "commandName": "Illuminate\\Mail\\SendQueuedMailable",
+                "command": "O:34:\"Illuminate\\Mail\\SendQueuedMailable\":22:{s:8:\"mailable\";O:23:\"App\\Mail\\InvitationMail\":8:{s:9:\"workspace\";s:13:\"Zainab Studio\";s:7:\"inviter\";s:14:\"Zainab Qureshi\";s:3:\"url\";s:45:\"https://echoledger.test/app/register?invite=x\";s:6:\"signUp\";b:1;s:7:\"expires\";s:12:\"Jan 17, 2027\";s:4:\"join\";b:0;s:6:\"locale\";s:2:\"en\";s:2:\"to\";a:1:{i:0;a:2:{s:4:\"name\";N;s:7:\"address\";s:19:\"new@real-looking.io\";}}}s:5:\"tries\";i:3;s:7:\"timeout\";N;s:13:\"maxExceptions\";N;s:17:\"shouldBeEncrypted\";b:1;s:23:\"deleteWhenMissingModels\";b:0;s:13:\"failOnTimeout\";b:0;s:24:\"countCrashesAsExceptions\";b:0;s:3:\"job\";N;s:10:\"connection\";N;s:5:\"queue\";N;s:12:\"messageGroup\";N;s:12:\"deduplicator\";N;s:13:\"debounceOwner\";s:0:\"\";s:15:\"uniqueLockOwner\";s:0:\"\";s:5:\"delay\";N;s:11:\"afterCommit\";N;s:10:\"middleware\";a:0:{}s:7:\"chained\";a:0:{}s:15:\"chainConnection\";N;s:10:\"chainQueue\";N;s:19:\"chainCatchCallbacks\";N;}",
+                "batchId": null
+            },
+            "createdAt": 1798785095,
+            "delay": null
+        }
+    },
+    {
+        "queue": "default",
+        "encrypted": true,
+        "payload": {
+            "uuid": "d4f38fd1-78d7-4c96-b9fb-096a44e184c3",
+            "displayName": "App\\Mail\\StaffNoticeMail",
+            "job": "Illuminate\\Queue\\CallQueuedHandler@call",
+            "maxTries": 3,
+            "maxExceptions": null,
+            "failOnTimeout": false,
+            "countCrashesAsExceptions": false,
+            "backoff": null,
+            "timeout": null,
+            "retryUntil": null,
+            "deleteWhenMissingModels": false,
+            "data": {
+                "commandName": "Illuminate\\Mail\\SendQueuedMailable",
+                "command": "O:34:\"Illuminate\\Mail\\SendQueuedMailable\":22:{s:8:\"mailable\";O:24:\"App\\Mail\\StaffNoticeMail\":6:{s:5:\"title\";s:22:\"Refund may be due: Pro\";s:4:\"body\";s:119:\"Zainab Qureshi (zainab＠example․test) cancelled their request for Pro after saying they paid. Rs 2,999 · EL-AAAAAA.\";s:3:\"url\";s:29:\"https://echoledger.test/admin\";s:6:\"button\";s:21:\"Open upgrade requests\";s:6:\"locale\";s:2:\"en\";s:2:\"to\";a:1:{i:0;a:2:{s:4:\"name\";N;s:7:\"address\";s:21:\"staff@real-looking.io\";}}}s:5:\"tries\";i:3;s:7:\"timeout\";N;s:13:\"maxExceptions\";N;s:17:\"shouldBeEncrypted\";b:1;s:23:\"deleteWhenMissingModels\";b:0;s:13:\"failOnTimeout\";b:0;s:24:\"countCrashesAsExceptions\";b:0;s:3:\"job\";N;s:10:\"connection\";N;s:5:\"queue\";N;s:12:\"messageGroup\";N;s:12:\"deduplicator\";N;s:13:\"debounceOwner\";s:0:\"\";s:15:\"uniqueLockOwner\";s:0:\"\";s:5:\"delay\";N;s:11:\"afterCommit\";N;s:10:\"middleware\";a:0:{}s:7:\"chained\";a:0:{}s:15:\"chainConnection\";N;s:10:\"chainQueue\";N;s:19:\"chainCatchCallbacks\";N;}",
+                "batchId": null
+            },
+            "createdAt": 1798785095,
+            "delay": null
+        }
+    },
+    {
+        "queue": "default",
+        "encrypted": true,
+        "payload": {
+            "uuid": "d20a9bd8-a930-4973-8670-25d004ebf831",
+            "displayName": "App\\Mail\\EmailCodeMail",
+            "job": "Illuminate\\Queue\\CallQueuedHandler@call",
+            "maxTries": 3,
+            "maxExceptions": null,
+            "failOnTimeout": false,
+            "countCrashesAsExceptions": false,
+            "backoff": null,
+            "timeout": null,
+            "retryUntil": null,
+            "deleteWhenMissingModels": false,
+            "data": {
+                "commandName": "Illuminate\\Mail\\SendQueuedMailable",
+                "command": "O:34:\"Illuminate\\Mail\\SendQueuedMailable\":22:{s:8:\"mailable\";O:22:\"App\\Mail\\EmailCodeMail\":6:{s:4:\"code\";s:6:\"123456\";s:7:\"purpose\";s:12:\"email_change\";s:7:\"minutes\";i:60;s:3:\"url\";s:57:\"https://echoledger.test/app/email-change-verification/1/x\";s:6:\"locale\";s:2:\"en\";s:2:\"to\";a:1:{i:0;a:2:{s:4:\"name\";N;s:7:\"address\";s:26:\"zainab.new@real-looking.io\";}}}s:5:\"tries\";i:3;s:7:\"timeout\";N;s:13:\"maxExceptions\";N;s:17:\"shouldBeEncrypted\";b:1;s:23:\"deleteWhenMissingModels\";b:0;s:13:\"failOnTimeout\";b:0;s:24:\"countCrashesAsExceptions\";b:0;s:3:\"job\";N;s:10:\"connection\";N;s:5:\"queue\";N;s:12:\"messageGroup\";N;s:12:\"deduplicator\";N;s:13:\"debounceOwner\";s:0:\"\";s:15:\"uniqueLockOwner\";s:0:\"\";s:5:\"delay\";N;s:11:\"afterCommit\";N;s:10:\"middleware\";a:0:{}s:7:\"chained\";a:0:{}s:15:\"chainConnection\";N;s:10:\"chainQueue\";N;s:19:\"chainCatchCallbacks\";N;}",
+                "batchId": null
+            },
+            "createdAt": 1798785095,
+            "delay": null
+        }
+    },
+    {
+        "queue": "default",
+        "encrypted": false,
+        "payload": {
+            "uuid": "80d8b937-52e8-4318-98b6-95f9b49377b3",
+            "displayName": "App\\Jobs\\BuildAssistPrepJob",
+            "job": "Illuminate\\Queue\\CallQueuedHandler@call",
+            "maxTries": 2,
+            "maxExceptions": null,
+            "failOnTimeout": false,
+            "countCrashesAsExceptions": false,
+            "backoff": null,
+            "timeout": 180,
+            "retryUntil": null,
+            "deleteWhenMissingModels": false,
+            "data": {
+                "commandName": "App\\Jobs\\BuildAssistPrepJob",
+                "command": "O:27:\"App\\Jobs\\BuildAssistPrepJob\":6:{s:6:\"prepId\";s:26:\"01jgq3v3h8x0000000000000aa\";s:4:\"mode\";s:7:\"correct\";s:10:\"correction\";s:34:\"No, the meeting is with my sister.\";s:5:\"build\";s:26:\"01jgq3v3h8x0000000000000bb\";s:10:\"connection\";s:11:\"assist-prep\";s:5:\"queue\";s:11:\"assist-prep\";}",
+                "batchId": null
+            },
+            "createdAt": 1798785095,
+            "delay": null
+        }
+    }
+]
