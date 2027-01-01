@@ -645,7 +645,8 @@ account). It is the same prep the computer and phone apps use.
   words into a new prep for the next interview or call.
 
 When the AI's part of a report is missing (the summary, the better answers, the email), the report says why. While another
-call is running it comes by itself when that call is over. Otherwise press **Try again**.
+call is running, or while the AI is paused, it comes later by itself. Otherwise, when it can still be written, the report
+has **Try again**.
 
 ## 6c. Call Assistant on the computer: check your setup, and help during the call
 
