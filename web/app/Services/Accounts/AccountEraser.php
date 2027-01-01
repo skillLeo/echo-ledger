@@ -124,6 +124,8 @@ final class AccountEraser
 
         // Payment receipts (v1.7): their rows go with the account by its foreign key; the encrypted files go first.
         $proofs = app(PaymentProofs::class);
+        // The requests go too: what staff did not hear yet of one that may have been paid for, they hear now.
+        $proofs->tellOfDeletion($user);
         $proofs->eraseFilesOf(userId: $user->id);
         // Since 2.0.0-l: the profile picture's stored copies.
         app(Avatars::class)->eraseFilesOf($user);

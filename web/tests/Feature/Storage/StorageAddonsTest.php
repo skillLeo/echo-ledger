@@ -201,6 +201,19 @@ describe('asking for a pack', function () {
             ->and($mail->url)->toBe(ViewCustomer::getUrl(['record' => $this->person], panel: 'admin'))
             ->and($staff->notifications()->get()->where('data.title', 'Refund may be due: +5 GB storage'))->toHaveCount(1);
     });
+
+    it('tells them too when the account is deleted after its receipt, without who it is', function () {
+        $staff = addonStaff('billing');
+        $id = addonRequest($this)->assertCreated()->json('id');
+        $this->api($this->token)->postJson("/api/upgrade-requests/{$id}/paid", ['payment_reference' => 'FT 1234'])->assertOk();
+        $this->api($this->token)->deleteJson('/api/account', ['password' => 'password'])->assertStatus(202);
+
+        $mail = Mail::queued(StaffNoticeMail::class, fn (StaffNoticeMail $m): bool => $m->hasTo($staff->email))->sole();
+        expect($mail->title)->toBe('Refund may be due: +5 GB storage')
+            ->and($mail->body)->toContain("a customer's request for +5 GB storage goes with it")->toContain('Rs 500 · '.addonOf($this)->reference_code.'. Transaction ID FT1234.')
+            ->not->toContain('Nida')->not->toContain('example')
+            ->and($staff->notifications()->get()->where('data.title', 'Refund may be due: +5 GB storage'))->toHaveCount(1);
+    });
 });
 
 describe('deciding', function () {
