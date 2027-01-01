@@ -24,7 +24,7 @@ use tauri::{AppHandle, Manager, WebviewWindow};
 use tokio::sync::oneshot;
 
 use crate::audio::RecordingMode;
-use crate::audio::dsp::Resampler;
+use crate::audio::dsp::in_rate;
 use crate::audio::play::clip::MAX_MS;
 use crate::audio::play::{self, Answers, Clip, End, Why};
 use crate::audio::types::TARGET_RATE;
@@ -245,7 +245,7 @@ fn of_flac(file: &Path, place: Place) -> Result<Clip, String> {
         at += frames;
         room = block.into_buffer();
     }
-    Clip::new(Resampler::new(info.sample_rate, TARGET_RATE).process(&kept))
+    Clip::new(in_rate(&kept, info.sample_rate, TARGET_RATE))
 }
 
 /// How loud each part of a piece is, from 0 to 1, its loudest part 1: the bars of the panel.
