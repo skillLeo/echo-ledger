@@ -16,6 +16,7 @@ use Illuminate\Database\Query\Builder;
 use Illuminate\Database\QueryException;
 use Illuminate\Notifications\DatabaseNotification;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
 use RuntimeException;
@@ -38,6 +39,11 @@ final class ErasedPeople
     /** What comes after the person at the start of an item that stays: a request's, a card payment's, the mail server's. */
     private const AFTER_WHO = ' (?:· |cancelled their |paid |has |was refunded\.|opened a dispute |\(Freemius |changed )';
 
+    /** Jobs that waited with somebody who is erased since: their ids, and until when each is kept. Nothing else of them. */
+    private const WAITED = 'erased-accounts:jobs-that-waited';
+
+    private const WAITED_DAYS = 3;
+
     /** Everything of [$user], whose account goes now. */
     public function forget(User $user): void
     {
@@ -51,8 +57,9 @@ final class ErasedPeople
             }
         }
         $student = array_values(array_filter([(string) $user->student_email, (string) $user->student_pending_email]));
-        self::quietly(fn () => $this->inFailedJobs($addresses, $student), tries: 3);
+        // In this order: a job that fails meanwhile goes from the first table to the second.
         self::quietly(fn () => $this->inWaitingJobs($addresses, $student), tries: 3);
+        self::quietly(fn () => $this->inFailedJobs($addresses, $student), tries: 3);
         // Old devices that were put together with a newer one (2026_11_28_000007), with their names and internet addresses.
         self::quietly(fn () => DB::table('device_merges')->where('device->user_id', $user->id)->delete(), tries: 3);
     }
@@ -73,8 +80,8 @@ final class ErasedPeople
 
     /**
      * What came after an erasure, or could not be found or changed then, every hour (`echoledger:erase-accounts`): items about
-     * accounts that are gone by now, accepted invitations to an address that no account has any more, and the mail about the
-     * deletion when it failed for good that late.
+     * accounts that are gone by now, accepted invitations to an address that no account has any more, jobs that were being
+     * done at an erasure and failed for good since, and the mail about the deletion when it failed that late.
      */
     public function leftovers(): void
     {
@@ -85,6 +92,7 @@ final class ErasedPeople
             }
         });
         self::quietly(fn () => $this->acceptedByNobody());
+        self::quietly(fn () => $this->failedSince());
         self::quietly(fn () => $this->lateGoodbyes());
     }
 
@@ -245,6 +253,31 @@ final class ErasedPeople
     }
 
     /**
+     * Jobs of the person that still wait, while the queue is a table of ours, but for the mail that says when the account is
+     * erased: that one they still get. One that its worker has begun can fail after this, so their ids are kept for a while.
+     *
+     * @param  list<string>  $addresses  addressesOf()
+     * @param  list<string>  $student
+     */
+    private function inWaitingJobs(array $addresses, array $student): void
+    {
+        $queue = (array) config('queue.connections.'.config('queue.default'));
+        if (($queue['driver'] ?? null) !== 'database') {
+            return;
+        }
+        $waiting = DB::connection($queue['connection'] ?? null)->table((string) $queue['table']);
+        foreach ((clone $waiting)->select(['id', 'payload'])->lazyById(100) as $job) {
+            if (! self::isTheirs($job->payload, $addresses, $student)) {
+                continue;
+            }
+            self::quietly(fn () => self::waited((string) (json_decode($job->payload, true)['uuid'] ?? '')));
+            if (self::classOf($job->payload) !== DeletionScheduledMail::class) {
+                (clone $waiting)->where('id', $job->id)->delete();
+            }
+        }
+    }
+
+    /**
      * Jobs of the person that failed for good go. Any other is somebody else's work and stays, to be run again: where only
      * its error names an address of the person, that address alone goes.
      *
@@ -267,25 +300,32 @@ final class ErasedPeople
         }
     }
 
-    /**
-     * Jobs of the person that still wait, while the queue is a table of ours, but for the mail that says when the account is
-     * erased: that one they still get.
-     *
-     * @param  list<string>  $addresses  addressesOf()
-     * @param  list<string>  $student
-     */
-    private function inWaitingJobs(array $addresses, array $student): void
+    /** Jobs that waited with somebody at their erasure, and failed for good only afterwards. */
+    private function failedSince(): void
     {
-        $queue = (array) config('queue.connections.'.config('queue.default'));
-        if (($queue['driver'] ?? null) !== 'database') {
-            return;
-        }
-        $waiting = DB::connection($queue['connection'] ?? null)->table((string) $queue['table']);
-        foreach ((clone $waiting)->select(['id', 'payload'])->lazyById(100) as $job) {
-            if (self::classOf($job->payload) !== DeletionScheduledMail::class && self::isTheirs($job->payload, $addresses, $student)) {
-                (clone $waiting)->where('id', $job->id)->delete();
+        $ids = self::waited();
+        $ids === [] || DB::table(self::failedTable())->whereIn('uuid', $ids)->delete();
+    }
+
+    /**
+     * The ids kept under WAITED, without those whose days are over, and with [$new] from now on.
+     *
+     * @return list<string>
+     */
+    private static function waited(string $new = ''): array
+    {
+        return Cache::lock(self::WAITED.':lock', 10)->block(3, function () use ($new): array {
+            $now = now()->getTimestamp();
+            /** @var array<string, int> $ids */
+            $ids = Cache::get(self::WAITED, []);
+            if ($new !== '') {
+                $ids[$new] = $now + self::WAITED_DAYS * 86400;
             }
-        }
+            $ids = array_filter($ids, fn (int $until): bool => $until > $now);
+            $ids === [] ? Cache::forget(self::WAITED) : Cache::put(self::WAITED, $ids, max($ids) - $now);
+
+            return array_keys($ids);
+        });
     }
 
     /**

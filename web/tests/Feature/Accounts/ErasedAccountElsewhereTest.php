@@ -39,6 +39,7 @@ use Illuminate\Mail\SendQueuedMailable;
 use Illuminate\Notifications\DatabaseNotification;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Artisan;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Exceptions;
 use Illuminate\Support\Facades\Mail;
@@ -679,6 +680,48 @@ describe('a job in the queue\'s tables', function () {
         expect(Artisan::call('echoledger:erase-accounts'))->toBe(0);
 
         expect($mails())->toBe(['StaffNoticeMail' => 2, 'DeletionScheduledMail' => 1])->and(goneRows('jobs'))->toHaveKey($mates);
+    });
+
+    it('that fails between the two looks is not missed', function () {
+        config(['queue.default' => 'database']);
+        $job = goneQueued(($this->notice)(), 'zainab@example.test');
+        $failed = 0;
+        // Its worker gives it up right after the first of the two tables was read.
+        DB::listen(function ($query) use ($job, &$failed): void {
+            if ($failed === 0 && preg_match('/^select .*payload.* from .?(failed_)?jobs/', $query->sql) === 1) {
+                $failed++;
+                goneFailed($job);
+            }
+        });
+
+        goneErased($this->person);
+
+        expect($failed)->toBe(1)->and(goneRows('jobs'))->toBe([])->and(goneRows('failed_jobs'))->toBe([]);
+    });
+
+    it('that was running at the erasure and fails later goes with the next hourly run, by its id alone', function () {
+        config(['queue.default' => 'database']);
+        $uuid = fn (object $job): string => json_decode($job->payload, true)['uuid'];
+        $running = goneQueued(($this->notice)('Zainab Qureshi (zainab@example.test) cancelled their request.'), 'owner@example.test');
+        $goodbye = goneQueued(($this->goodbye)(), 'zainab@example.test');
+        $other = goneQueued(($this->notice)(), 'bilal@example.test');
+        // Of two erasures before this one: the days of the first are over by then.
+        $ends = fn (int $days): int => now()->addDays($days)->getTimestamp();
+        Cache::put('erased-accounts:jobs-that-waited', ['of-the-first' => $ends(7), 'of-the-second' => $ends(8)], now()->addDays(8));
+
+        goneErased($this->person);
+
+        // Ids, and until when: nothing of anybody.
+        $kept = Cache::get('erased-accounts:jobs-that-waited');
+        expect(array_keys($kept))->toEqualCanonicalizing(['of-the-second', $uuid($running), $uuid($goodbye)])
+            ->and(array_unique(array_map(get_debug_type(...), array_values($kept))))->toBe(['int']);
+        goneFailed($running);
+        $stays = goneFailed($other);
+        $this->travel(1)->hours();
+        expect(Artisan::call('echoledger:erase-accounts'))->toBe(0)->and(array_keys(goneRows('failed_jobs')))->toBe([(int) $stays]);
+
+        $this->travel(3)->days();
+        expect(Cache::get('erased-accounts:jobs-that-waited'))->toBeNull();
     });
 
     it('that waits is left alone where the queue is kept somewhere else', function () {
