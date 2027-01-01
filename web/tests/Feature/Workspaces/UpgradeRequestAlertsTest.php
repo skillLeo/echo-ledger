@@ -311,19 +311,36 @@ describe('a deleted account with a payment nobody has looked at', function () {
         expect(Artisan::call('echoledger:erase-accounts'))->toBe(0);
     }
 
-    /** The next [$times] emails to staff cannot be queued; until Mail::fake(). */
-    function upgradeQueueIsAway(int $times = PHP_INT_MAX): void
+    /** The next [$times] emails to staff, or to [$address] alone, cannot be queued; until Mail::fake(). */
+    function upgradeQueueIsAway(int $times = PHP_INT_MAX, ?string $address = null): void
     {
         Mail::swap(new class(Mail::getFacadeRoot()->manager) extends MailFake
         {
             public int $left = 0;
 
+            public ?string $address = null;
+
             public function queue($view, $queue = null)
             {
-                return $view instanceof StaffNoticeMail && $this->left-- > 0 ? throw new RuntimeException('The queue is away.') : parent::queue($view, $queue);
+                return $view instanceof StaffNoticeMail && ($this->address === null || $view->hasTo($this->address)) && $this->left-- > 0
+                    ? throw new RuntimeException('The queue is away.') : parent::queue($view, $queue);
             }
         });
         Mail::getFacadeRoot()->left = $times;
+        Mail::getFacadeRoot()->address = $address;
+    }
+
+    /** Somebody who said that they paid for Pro in the person's workspace, and left it. @return array{0: User, 1: UpgradeRequest} */
+    function upgradePaidAndLeft(object $test): array
+    {
+        $workspace = Workspace::query()->findOrFail($test->person->current_workspace_id);
+        $left = Fx::user(['name' => 'Bilal', 'email' => 'bilal@example.test']);
+        app(Workspaces::class)->addMember($workspace, $left, WorkspaceRole::Admin);
+        app(Workspaces::class)->switchTo($left, $workspace);
+        $request = ($test->paidRequest)($left->refresh());
+        app(Workspaces::class)->removeMember($workspace, $left);
+
+        return [$left, $request];
     }
 
     beforeEach(function () {
@@ -438,9 +455,13 @@ describe('a deleted account with a payment nobody has looked at', function () {
         ($this->paidRequest)();
         app(AccountDeletion::class)->schedule($this->person->fresh());
         $this->travel(2)->days();
+        $others = $this->owner->notifications()->count() - 1;
+        expect(upgradeRefundLines($this))->toHaveCount(1)->and($others)->toBe(2); // the request and its receipt
         app(AccountDeletion::class)->cancel($this->person->fresh());
+        // The request is open as before, so the bell does not say any more that it goes.
+        expect(upgradeRefundBell($this->owner))->toBe([])->and(upgradeRefundBell($this->billing))->toBe([])->and($this->owner->notifications()->count())->toBe($others);
         upgradeErasing($this, 10);
-        expect(upgradeRefundLines($this))->toHaveCount(1)->and($this->person->fresh()->deletes_at)->toBeNull()
+        expect(upgradeRefundNotices('owner@example.test'))->toHaveCount(1)->and(upgradeRefundBell($this->owner))->toBe([])->and($this->person->fresh()->deletes_at)->toBeNull()
             ->and(UpgradeRequest::query()->sole()->isDecided())->toBeFalse();
 
         app(AccountDeletion::class)->schedule($this->person->fresh());
@@ -448,7 +469,7 @@ describe('a deleted account with a payment nobody has looked at', function () {
         upgradeErasing($this);
         upgradeErasing($this, 7);
         expect(upgradeRefundNotices('owner@example.test'))->toHaveCount(2)->and(upgradeRefundNotices('billing@example.test'))->toHaveCount(2)
-            // The bell has the newest of the two, unread.
+            // The bell has the one that stays.
             ->and(upgradeRefundBell($this->owner))->toHaveCount(1)->and(upgradeRefundBell($this->owner)[0]->data['body'])->toContain("Until {$gone} the account")
             ->and(User::query()->find($this->person->id))->toBeNull();
     });
@@ -461,7 +482,7 @@ describe('a deleted account with a payment nobody has looked at', function () {
         }
         app(AccountDeletion::class)->schedule($this->person->fresh());
         upgradeErasing($this);
-        expect(upgradeRefundLines($this))->toHaveCount(1);
+        expect(upgradeRefundNotices('owner@example.test'))->toHaveCount(1)->and(upgradeRefundNotices('billing@example.test'))->toHaveCount(1);
 
         // The deletion that stays is said the next day.
         upgradeErasing($this, 1);
@@ -488,12 +509,7 @@ describe('a deleted account with a payment nobody has looked at', function () {
     });
 
     it('tells them of the payment of somebody who left the workspace that goes with the account', function () {
-        $workspace = Workspace::query()->findOrFail($this->person->current_workspace_id);
-        $left = Fx::user(['name' => 'Bilal', 'email' => 'bilal@example.test']);
-        app(Workspaces::class)->addMember($workspace, $left, WorkspaceRole::Admin);
-        app(Workspaces::class)->switchTo($left, $workspace);
-        $request = ($this->paidRequest)($left->refresh());
-        app(Workspaces::class)->removeMember($workspace, $left);
+        [$left, $request] = upgradePaidAndLeft($this);
 
         // Nothing was said when the deletion was asked for, and no run came since.
         app(AccountEraser::class)->erase($this->person->fresh());
@@ -503,6 +519,118 @@ describe('a deleted account with a payment nobody has looked at', function () {
                 .'Only this notice is left of the request.'])
             // Their own account is there, and their page says how to reach them.
             ->and(upgradeRefundNotices('owner@example.test')[0]->url)->toBe(ViewCustomer::getUrl(['record' => $left], panel: 'admin'));
+    });
+
+    it('tells them of every deletion the request goes with, whoever kept an account before', function (bool $theirsFirst) {
+        // Bilal's request goes with his own account, and with the workspace of Nida, whom he left.
+        [$left, $request] = upgradePaidAndLeft($this);
+        [$first, $second] = $theirsFirst ? [$left, $this->person] : [$this->person, $left];
+        app(AccountDeletion::class)->schedule($first->fresh());
+        $this->travel(2)->days();
+        app(AccountDeletion::class)->cancel($first->fresh());
+        upgradeErasing($this, 20);
+        expect(upgradeRefundNotices('owner@example.test'))->toHaveCount(1);
+
+        app(AccountDeletion::class)->schedule($second->fresh());
+        $gone = now()->addDays(7)->format('M j, Y');
+        foreach ([$this->owner, $this->billing] as $staff) {
+            expect(upgradeRefundNotices($staff->email))->toHaveCount(2)->and(upgradeRefundNotices($staff->email)[1]->body)->toContain("Until {$gone} the account")
+                ->and(upgradeRefundBell($staff))->toHaveCount(1)->and(upgradeRefundBell($staff)[0]->data['body'])->toContain("Until {$gone} the account");
+        }
+        upgradeErasing($this, 7);
+        expect(upgradeRefundNotices('owner@example.test'))->toHaveCount(2)->and(User::query()->find($second->id))->toBeNull()->and(User::query()->find($first->id))->not->toBeNull()
+            ->and(UpgradeRequest::query()->find($request->id))->toBeNull();
+    })->with(['the one whose workspace it is, then the one who asked' => false, 'the one who asked, then the one whose workspace it is' => true]);
+
+    it('says both when two accounts it goes with are deleted at the same time, and keeps the one that stays true', function () {
+        [$left] = upgradePaidAndLeft($this);
+        app(AccountDeletion::class)->schedule($this->person->fresh());
+        $this->travel(2)->days();
+        app(AccountDeletion::class)->schedule($left->fresh());
+        $gone = now()->addDays(7)->format('M j, Y');
+        expect(upgradeRefundLines($this))->toHaveCount(2);
+
+        app(AccountDeletion::class)->cancel($this->person->fresh());
+        expect(upgradeRefundBell($this->owner))->toHaveCount(1)->and(upgradeRefundBell($this->owner)[0]->data['body'])->toContain("Until {$gone} the account");
+    });
+
+    it('says it also a second time in one day when the account goes now and no run comes after', function () {
+        [$left] = upgradePaidAndLeft($this);
+        app(AccountDeletion::class)->schedule($this->person->fresh());
+        $left->forceFill(['deletion_requested_at' => now()->subDays(7), 'deletes_at' => now()])->save();
+        upgradeErasing($this);
+
+        expect(User::query()->find($left->id))->toBeNull()->and(upgradeRefundLines($this))->toHaveCount(2);
+    });
+
+    it('says nothing of an account that was kept while the hourly run was at the ones before it', function () {
+        $second = Fx::user();
+        foreach ([$this->person, $second] as $person) {
+            ($this->paidRequest)($person);
+            $person->forceFill(['deletion_requested_at' => now(), 'deletes_at' => now()->addDays(7)])->save();
+        }
+        $keeps = true;
+        DatabaseNotification::creating(function () use (&$keeps, $second): void {
+            if ($keeps) {
+                $keeps = false;
+                app(AccountDeletion::class)->cancel($second->fresh());
+            }
+        });
+        upgradeErasing($this);
+
+        expect($keeps)->toBeFalse()->and(upgradeRefundLines($this))->toHaveCount(1)->and(upgradeRefundLines($this)[0])->toContain(UpgradeRequest::query()->where('user_id', $this->person->id)->sole()->reference_code);
+    });
+
+    it('tells each member of staff once, also when one of them cannot get the email', function (string $address) {
+        ($this->paidRequest)();
+        Exceptions::fake();
+        upgradeQueueIsAway(address: $address);
+        app(AccountDeletion::class)->schedule($this->person->fresh());
+        foreach (range(1, 5) as $_) {
+            upgradeErasing($this);
+        }
+        foreach ([$this->owner, $this->billing] as $staff) {
+            expect(upgradeRefundNotices($staff->email))->toHaveCount($staff->email === $address ? 0 : 1)->and(upgradeRefundBell($staff))->toHaveCount(1);
+        }
+        Exceptions::assertReportedCount(1);
+    })->with(['owner@example.test', 'billing@example.test']);
+
+    it('tells nobody twice when the log cannot keep that they were told, and tells them when the account goes', function () {
+        ($this->paidRequest)();
+        Exceptions::fake();
+        $away = true;
+        AuditEvent::creating(function (AuditEvent $entry) use (&$away): void {
+            if ($away && $entry->event === 'payment_check_asked') {
+                throw new RuntimeException('The log is away.');
+            }
+        });
+        app(AccountDeletion::class)->schedule($this->person->fresh());
+        foreach (range(1, 5) as $_) {
+            upgradeErasing($this);
+        }
+        expect(upgradeRefundLines($this))->toBe([]);
+        Exceptions::assertReported(fn (RuntimeException $e): bool => $e->getMessage() === 'The log is away.');
+
+        $away = false;
+        upgradeErasing($this);
+        upgradeErasing($this);
+        expect(upgradeRefundLines($this))->toHaveCount(1);
+
+        // Now or never: with the account gone no run comes after this one.
+        $away = true;
+        $last = Fx::user();
+        ($this->paidRequest)($last);
+        $last->forceFill(['deletion_requested_at' => now()->subDays(7), 'deletes_at' => now()])->save();
+        upgradeErasing($this);
+        expect(User::query()->find($last->id))->toBeNull()->and(upgradeRefundLines($this))->toHaveCount(2);
+    });
+
+    it('leaves out a transaction ID that is an address, which would outlive the account', function () {
+        $request = $this->proofs->markPaid(upgradeAsked($this->person), 'nida@example.test', null);
+        app(AccountDeletion::class)->schedule($this->person->fresh());
+
+        expect(upgradeRefundLines($this))->toHaveCount(1)->and(upgradeRefundLines($this)[0])->toContain("Rs 2,999 · {$request->reference_code}. The payment was not confirmed yet.")
+            ->not->toContain('Transaction ID')->not->toContain('@');
     });
 
     it('tells them when the account goes, if nobody could say it before', function () {
@@ -559,9 +687,9 @@ describe('a deleted account with a payment nobody has looked at', function () {
             'addon_bytes' => 5 * StorageAddons::GB, 'addon_period' => 'month', 'amount_due' => 'Rs 500 a month', 'amount_due_pkr' => 500, 'currency' => 'PKR', 'status' => UpgradeRequest::PENDING]);
         $this->proofs->markPaid($storage, 'FT26313ABC9999', null);
         Exceptions::fake();
-        upgradeQueueIsAway(times: 1);
+        upgradeQueueIsAway(times: 2); // to the owner and to the billing person
         app(AccountDeletion::class)->schedule($this->person->fresh());
-        expect(upgradeRefundNotices('owner@example.test'))->toHaveCount(1);
+        expect(upgradeRefundNotices('owner@example.test'))->toHaveCount(1)->and(upgradeRefundNotices('billing@example.test'))->toHaveCount(1);
 
         upgradeErasing($this);
         expect(upgradeRefundLines($this))->toHaveCount(2);
@@ -613,7 +741,7 @@ describe('a deleted account with a payment nobody has looked at', function () {
     });
 
     it('erases the account also when neither the bell nor an email can be written', function () {
-        ($this->paidRequest)();
+        $request = ($this->paidRequest)();
         $this->person->forceFill(['deletion_requested_at' => now()->subDays(7), 'deletes_at' => now()])->save();
         Exceptions::fake();
         upgradeQueueIsAway();
@@ -621,6 +749,7 @@ describe('a deleted account with a payment nobody has looked at', function () {
         upgradeErasing($this);
 
         expect(User::query()->find($this->person->id))->toBeNull()->and(upgradeRefundBell($this->owner))->toBe([]);
-        Exceptions::assertReported(fn (RuntimeException $e): bool => $e->getMessage() === 'The queue is away.');
+        // The error report is what is left of the request: with its reference, and nothing of the person.
+        Exceptions::assertReported(fn (RuntimeException $e): bool => $e->getMessage() === "Nobody could be told that a payment may have to go back: {$request->reference_code}.");
     });
 });

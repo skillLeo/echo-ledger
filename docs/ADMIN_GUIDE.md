@@ -628,8 +628,8 @@ The same staff get **Refund may be due** when an account is being deleted (by it
 request is open, because the request goes with the account 7 days later. The notice has the plan or the storage, the
 amount, the day, the reference and the transaction ID, but no name and no address: you still have it when the account is
 gone, and for a refund we keep only the payment's reference and amount then (the Privacy Policy). Until the day it names
-the request stays in the list with the receipts and the person's address, and they can still keep their account; decide
-on it as usual. It comes once for each deletion; if it could not be sent, the hourly run sends it.
+the request stays in the list with the receipts and the person's address: decide on it as usual. If the account is kept,
+the notice leaves the bell. It comes once for each deletion; if it could not be sent, the hourly run sends it.
 
 Receipts are seen only by the person and staff with the upgrade-requests permission, never by a workspace's owners or
 support staff, and erased 90 days after the request is decided or cancelled (the request itself stays; the list then

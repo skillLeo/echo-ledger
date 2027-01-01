@@ -117,6 +117,7 @@ final class AccountDeletion
             $erasing->release();
         }
         $this->audit->record('account_deletion_cancelled', $user->id, $user);
+        app(PaymentProofs::class)->deletionCalledOff($user);
     }
 
     /** Held while the account is erased (EraseAccounts), so it cannot be kept halfway; an hour at most, should the run die. */
