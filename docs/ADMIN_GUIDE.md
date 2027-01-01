@@ -1010,7 +1010,6 @@ Next to the ones in [web/DEPLOY.md](../web/DEPLOY.md):
 - `php artisan echoledger:erase-accounts` hourly: erases accounts whose 7 days are over.
 - `php artisan echoledger:forget-erased`, by hand, only when the update that brought it reported an error: takes the
   people of accounts erased before it out of other people's bells. The update does this by itself; again changes nothing.
-- `php artisan queue:prune-failed --hours=720` daily: deletes jobs 30 days after they failed.
 - `php artisan echoledger:prune-exports` hourly: removes export ZIPs after 24 hours.
 - `php artisan model:prune --model="App\Models\AiFeedback"` daily at 04:15: deletes ratings and reports of AI answers
   90 days after they arrived (see "Reported answers").

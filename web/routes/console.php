@@ -146,8 +146,6 @@ Schedule::command('echoledger:end-trials')->hourlyAt(10)->withoutOverlapping(30)
 Schedule::command('echoledger:prune-payment-proofs')->daily()->withoutOverlapping(30);
 
 Schedule::command('sanctum:prune-expired --hours=24')->daily();
-// A job that failed is there to be run again for 30 days, as long as a backup is kept; the error can name an address.
-Schedule::command('queue:prune-failed --hours=720')->daily();
 // Expired rows of the database cache and its locks: only reading a key removes it, so one never read again would stay.
 Schedule::command('echoledger:prune-cache')->dailyAt('04:45')->withoutOverlapping(30);
 // And the tokens of devices 90 days without a call (Expired): refused since then, removed here.

@@ -4,23 +4,27 @@ declare(strict_types=1);
 
 namespace App\Services\Accounts;
 
+use App\Mail\DeletionScheduledMail;
+use App\Mail\StudentEmailMail;
 use App\Models\ShareLink;
 use App\Models\User;
 use App\Services\ActivityFeed;
 use App\Support\EmailAddress;
+use App\Support\WebAddresses;
 use Closure;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Database\QueryException;
 use Illuminate\Notifications\DatabaseNotification;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
 use RuntimeException;
 use Throwable;
 
 /**
- * What other people still have of somebody whose account is erased (AccountEraser): items in their bells, a link or an
- * invitation that names the address, a reset, a mail that could not be sent. The Privacy Policy keeps an event, and of a
- * payment its reference and amount; never who it was.
+ * What is left of somebody whose account is erased (AccountEraser) outside of it: items in other people's bells, a link or an
+ * invitation that names the address, a reset, a mail that waits or could not be sent. The Privacy Policy keeps an event, and
+ * of a payment its reference and amount; never who it was.
  *
  * It is found by the row's own link to the account (notifications.actor_id), or by the whole address where a row is made of
  * one; never by a name in its words. Each row is on its own: one that cannot be changed is reported, without what it says,
@@ -39,13 +43,16 @@ final class ErasedPeople
     {
         $this->inBells($user->id);
         // These cannot be found again once the address is gone, so a short fault is waited for.
-        foreach (self::addressesOf($user) as $email) {
+        $addresses = self::addressesOf($user);
+        foreach ($addresses as $email) {
             self::quietly(fn () => $this->inLinks($email), tries: 3);
             foreach (['workspace_invitations', 'password_reset_tokens', 'email_codes'] as $table) {
                 self::quietly(fn () => $this->madeOfAddress($table, $email), tries: 3);
             }
-            self::quietly(fn () => $this->inFailedJobs($email), tries: 3);
         }
+        $student = array_values(array_filter([(string) $user->student_email, (string) $user->student_pending_email]));
+        self::quietly(fn () => $this->inFailedJobs($addresses, $student), tries: 3);
+        self::quietly(fn () => $this->inWaitingJobs($addresses, $student), tries: 3);
         // Old devices that were put together with a newer one (2026_11_28_000007), with their names and internet addresses.
         self::quietly(fn () => DB::table('device_merges')->where('device->user_id', $user->id)->delete(), tries: 3);
     }
@@ -64,7 +71,10 @@ final class ErasedPeople
         return [(string) $user->email, ...($theirs ? [$before] : [])];
     }
 
-    /** Items about accounts that are gone by now: one that could not be changed then, or was written since. Reads the index only. */
+    /**
+     * What came after an erasure, or could not be changed then, every hour (`echoledger:erase-accounts`): items about accounts
+     * that are gone by now, and the mail about the deletion when it failed for good that late.
+     */
     public function leftovers(): void
     {
         self::quietly(function (): void {
@@ -73,6 +83,7 @@ final class ErasedPeople
                 $this->inBells($last = $gone);
             }
         });
+        self::quietly(fn () => $this->lateGoodbyes());
     }
 
     /**
@@ -208,13 +219,105 @@ final class ErasedPeople
         DB::table($table)->whereIn($key, $rows)->delete();
     }
 
-    /** Mails are encrypted in there, but what went wrong can name the address. All of them go after 30 days (routes/console.php). */
-    private function inFailedJobs(string $email): void
+    /**
+     * Jobs of the person that failed for good go. Any other is somebody else's work and stays, to be run again: where only
+     * its error names an address of the person, that address alone goes.
+     *
+     * @param  list<string>  $addresses  addressesOf()
+     * @param  list<string>  $student
+     */
+    private function inFailedJobs(array $addresses, array $student): void
     {
-        $table = (string) config('queue.failed.table', 'failed_jobs');
-        $jobs = DB::table($table)->where('exception', 'like', "%{$email}%")->orWhere('payload', 'like', "%{$email}%")->get(['id', 'exception', 'payload'])
-            ->filter(fn (object $job): bool => AccountEraser::namesAddress($job->exception.' '.$job->payload, $email))->pluck('id');
-        DB::table($table)->whereIn('id', $jobs)->delete();
+        $failed = DB::table(self::failedTable());
+        foreach ((clone $failed)->select(['id', 'payload', 'exception'])->lazyById(100) as $job) {
+            if (self::isTheirs($job->payload, $addresses, $student)) {
+                (clone $failed)->where('id', $job->id)->delete();
+
+                continue;
+            }
+            $error = preg_replace(array_map(EmailAddress::whole(...), $addresses), '…', $job->exception) ?? $job->exception;
+            if ($error !== $job->exception) {
+                (clone $failed)->where('id', $job->id)->update(['exception' => $error]);
+            }
+        }
+    }
+
+    /**
+     * Jobs of the person that still wait, while the queue is a table of ours, but for the mail that says when the account is
+     * erased: that one they still get.
+     *
+     * @param  list<string>  $addresses  addressesOf()
+     * @param  list<string>  $student
+     */
+    private function inWaitingJobs(array $addresses, array $student): void
+    {
+        $queue = (array) config('queue.connections.'.config('queue.default'));
+        if (($queue['driver'] ?? null) !== 'database') {
+            return;
+        }
+        $waiting = DB::connection($queue['connection'] ?? null)->table((string) $queue['table']);
+        foreach ((clone $waiting)->select(['id', 'payload'])->lazyById(100) as $job) {
+            if (self::classOf($job->payload) !== DeletionScheduledMail::class && self::isTheirs($job->payload, $addresses, $student)) {
+                (clone $waiting)->where('id', $job->id)->delete();
+            }
+        }
+    }
+
+    /**
+     * The mail that says when an account is erased, when it failed for good after that: the one mail that is still sent then.
+     * While an account has its address, the person may still keep it, and the mail can be sent again.
+     */
+    private function lateGoodbyes(): void
+    {
+        $failed = DB::table(self::failedTable());
+        foreach ((clone $failed)->where('payload', 'like', '%'.class_basename(DeletionScheduledMail::class).'%')->select(['id', 'payload'])->lazyById(100) as $job) {
+            if (self::classOf($job->payload) !== DeletionScheduledMail::class || preg_match_all('/s:7:"address";s:\d+:"([^"]+)"/', self::carried($job->payload), $to) < 1) {
+                continue;
+            }
+            if (! User::query()->whereIn('email', array_merge(...array_map(EmailAddress::spellings(...), $to[1])))->exists()) {
+                (clone $failed)->where('id', $job->id)->delete();
+            }
+        }
+    }
+
+    /**
+     * Whether a job is the person's: it carries one of [$addresses]. The link for the student offer went to one of [$student],
+     * which they only typed (StudentOffer), so any other job with that one may be somebody else's.
+     *
+     * @param  list<string>  $addresses
+     * @param  list<string>  $student
+     */
+    private static function isTheirs(string $payload, array $addresses, array $student): bool
+    {
+        $carried = self::carried($payload);
+
+        return array_any([...$addresses, ...(self::classOf($payload) === StudentEmailMail::class ? $student : [])],
+            fn (string $email): bool => preg_match(EmailAddress::whole($email), $carried) === 1);
+    }
+
+    /** The mail, or the job, that [$payload] is of. */
+    private static function classOf(string $payload): string
+    {
+        $class = json_decode($payload, true)['displayName'] ?? null;
+
+        return is_string($class) ? $class : '';
+    }
+
+    /**
+     * What a job carries, to look for an address in it: its payload, with the command opened as its worker opens it
+     * (CallQueuedHandler). One that cannot be opened has only what stands there in clear.
+     */
+    private static function carried(string $payload): string
+    {
+        $command = json_decode($payload, true)['data']['command'] ?? null;
+        $opened = is_string($command) && ! str_starts_with($command, 'O:') ? rescue(fn (): string => Crypt::decryptString($command), '', report: false) : '';
+
+        return mb_scrub(WebAddresses::asTyped($payload."\n".$opened), 'UTF-8');
+    }
+
+    private static function failedTable(): string
+    {
+        return (string) config('queue.failed.table', 'failed_jobs');
     }
 
     /** What goes wrong in [$step] is told without the words it was about, which a database error has in it, and stops nothing. */

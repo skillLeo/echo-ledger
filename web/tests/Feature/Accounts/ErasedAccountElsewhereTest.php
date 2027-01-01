@@ -6,6 +6,9 @@ use App\Enums\SessionStatus;
 use App\Enums\WorkspaceRole;
 use App\Filament\Admin\Pages\Settings;
 use App\Filament\Support\SharingActions;
+use App\Mail\DeletionScheduledMail;
+use App\Mail\StaffNoticeMail;
+use App\Mail\StudentEmailMail;
 use App\Models\AuditEvent;
 use App\Models\CaptureSession;
 use App\Models\EmailCode;
@@ -30,6 +33,9 @@ use App\Services\SettingsRepository;
 use App\Services\ShareLinks;
 use App\Services\Sharing\Teammates;
 use Illuminate\Console\Scheduling\Schedule;
+use Illuminate\Encryption\Encrypter;
+use Illuminate\Mail\Mailable;
+use Illuminate\Mail\SendQueuedMailable;
 use Illuminate\Notifications\DatabaseNotification;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Artisan;
@@ -37,6 +43,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Exceptions;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Password;
+use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
 use Tests\Feature\Security\Support\ApiClient;
@@ -131,6 +138,23 @@ function goneSent(User $person, string $to, string $title = 'Call with Omar', ?s
     app(Teammates::class)->send($person, $call, [$to], $note);
 
     return $call;
+}
+
+/** [$mail] to [$to] as the queue itself writes it, encrypted when the mail is: its row in `jobs`. */
+function goneQueued(Mailable $mail, string $to): object
+{
+    Queue::connection('database')->push(new SendQueuedMailable($mail->to($to)));
+
+    return DB::table('jobs')->orderByDesc('id')->first();
+}
+
+/** That job when it has failed for good, with what went wrong. @return string its row in `failed_jobs` */
+function goneFailed(object $job, string $error = 'The mail server is away.'): string
+{
+    DB::table('jobs')->where('id', $job->id)->delete();
+    app('queue.failer')->log('database', 'default', $job->payload, new RuntimeException($error));
+
+    return (string) DB::table('failed_jobs')->max('id');
 }
 
 /** What nobody may be told of: every notice the staff get about [$person] besides a payment's. */
@@ -460,8 +484,6 @@ describe('a row with the address', function () {
         'a password reset' => ['password_reset_tokens', 'email', fn (object $test, User $person) => Password::broker()->createToken($person)],
         'a code' => ['email_codes', 'id', fn (object $test, User $person) => EmailCode::query()->create(['email' => $person->email, 'purpose' => 'sign_in', 'code_hash' => 'x', 'expires_at' => now()->addDays(30)])
             ->forceFill(['created_at' => now()->addDays(7)])->save()],
-        'a mail that could not be sent' => ['failed_jobs', 'id', fn (object $test, User $person) => DB::table('failed_jobs')->insert(['uuid' => (string) Str::uuid(), 'connection' => 'database', 'queue' => 'default',
-            'payload' => '{}', 'exception' => "Expected response code 250 but got 550: <{$person->email}>: no such user", 'failed_at' => now()->addDays(7)])],
         'an old device put together with a newer one' => ['device_merges', 'id', fn (object $test, User $person) => DB::table('device_merges')->insert(['kept_id' => (string) Str::ulid(),
             'device' => json_encode(['id' => 'x', 'user_id' => $person->id, 'name' => "Phone #{$person->id}#", 'last_ip' => '203.0.113.7']), 'moved' => '{}'])],
     ]);
@@ -514,10 +536,167 @@ describe('a row with the address', function () {
 
         expect(EmailCode::query()->pluck('email')->all())->toBe(['zaínab@example.test']);
     });
+});
 
-    it('of a job that failed is there for 30 days at most', function () {
-        $events = collect(app(Schedule::class)->events())->filter(fn ($event): bool => str_contains((string) $event->command, 'queue:prune-failed --hours=720'));
-        expect($events)->toHaveCount(1)->and($events->first()->expression)->toBe('0 0 * * *');
+describe('a job in the queue\'s tables', function () {
+    beforeEach(function () {
+        // Encrypted by the queue as every mail of ours is (AccountMail), or in clear as Laravel's own.
+        $this->notice = fn (string $words = 'Hello'): Mailable => new StaffNoticeMail('A notice', $words, 'https://echoledger.test/admin', 'Open');
+        $this->plain = fn (string $words = 'Hello'): Mailable => (new Mailable)->subject('A notice')->html($words);
+        $this->goodbye = fn (): Mailable => new DeletionScheduledMail('Jan 17, 2027', 'https://echoledger.test/app/login');
+    });
+
+    it('that failed goes when it carries the whole address, and every other one stays to the letter', function (string $mail) {
+        $make = $this->{$mail};
+        goneFailed(goneQueued($make(), 'zainab@example.test'));
+        // A mail to somebody else that names her; staff mails write an address so that no mail app links it.
+        goneFailed(goneQueued($make('Zainab Qureshi (zainab@example.test) cancelled their request.'), 'owner@example.test'));
+        $stay = [
+            goneFailed(goneQueued($make(), 'not-zainab@example.test')),
+            goneFailed(goneQueued($make('Write to zainab@example.test.pk, not-zainab@example.test or zainab@example.tests.'), 'zainab@example.test.pk')),
+            // Her name alone is never enough.
+            goneFailed(goneQueued($make('Zainab Qureshi'), 'bilal@example.test')),
+        ];
+        $rows = goneRows('failed_jobs');
+        expect($rows)->toHaveCount(5)->and(str_contains(reset($rows)['payload'], 'zainab@example.test'))->toBe($mail === 'plain');
+
+        goneErased($this->person);
+
+        expect(goneRows('failed_jobs'))->toBe(array_intersect_key($rows, array_flip($stay)));
+    })->with(['encrypted' => 'notice', 'in clear' => 'plain']);
+
+    it('that failed goes also with the address before the last change, and with the one for the student offer', function () {
+        $this->person->forceFill(['email' => 'zq@example.test', 'email_restore_address' => 'zainab@example.test', 'email_restore_until' => now()->subDay(), 'student_pending_email' => 'zq21@uni.example'])->save();
+        $student = fn (): Mailable => new StudentEmailMail('https://echoledger.test/x', 48, 50, 'Pro');
+        goneFailed(goneQueued(($this->notice)(), 'zainab@example.test'));
+        goneFailed(goneQueued(($this->notice)(), 'zq@example.test'));
+        goneFailed(goneQueued($student(), 'zq21@uni.example'));
+        $stay = [
+            goneFailed(goneQueued($student(), 'other@uni.example')),
+            // That one she only typed: any other mail to it may be somebody else's, with its error.
+            goneFailed(goneQueued(($this->notice)(), 'zq21@uni.example'), 'No such user: zq21@uni.example.'),
+        ];
+
+        goneErased($this->person);
+
+        expect(array_keys(goneRows('failed_jobs')))->toBe(array_map(intval(...), $stay))
+            ->and(goneRows('failed_jobs')[$stay[1]]['exception'])->toContain('No such user: zq21@uni.example.');
+    });
+
+    it('that failed stays when it cannot be opened, and the next one is looked at all the same', function () {
+        $job = goneQueued(($this->notice)(), 'zainab@example.test');
+        $payload = json_decode($job->payload, true);
+        $payload['data']['command'] = (new Encrypter(random_bytes(32), 'AES-256-CBC'))->encrypt(serialize(new SendQueuedMailable(($this->notice)()->to('zainab@example.test'))));
+        $job->payload = json_encode($payload);
+        $one = goneFailed($job);
+        $other = goneFailed((object) ['id' => 0, 'payload' => json_encode(['uuid' => 'x', 'displayName' => 'Odd', 'data' => 'nothing'])]);
+        $rows = goneRows('failed_jobs');
+        goneFailed(goneQueued(($this->notice)(), 'zainab@example.test'));
+
+        goneErased($this->person);
+
+        expect(goneRows('failed_jobs'))->toBe($rows)->and(array_keys($rows))->toBe([(int) $one, (int) $other]);
+    });
+
+    it('that failed is somebody else\'s work when only its error names the address: it stays, and the address alone goes', function () {
+        $others = ' not-zainab@example.test and zainab@example.test.pk were reached.';
+        goneFailed(goneQueued(($this->notice)('For Bilal'), 'bilal@example.test'), 'Could not send recording 77 of Omar to <zainab@example.test>, ZAINAB@example.test or zainab@example.test.'.$others);
+        goneFailed(goneQueued(($this->plain)('For Bilal'), 'bilal@example.test'), 'Nobody has'.$others);
+        $before = array_values(goneRows('failed_jobs'));
+        expect($before[0]['exception'])->toContain('recording 77 of Omar to <zainab@example.test>, ZAINAB@example.test or zainab@example.test. not-zainab');
+
+        goneErased($this->person);
+
+        $after = array_values(goneRows('failed_jobs'));
+        expect($after)->toHaveCount(2)
+            ->and($after[0])->toBe([...$before[0], 'exception' => str_replace('to <zainab@example.test>, ZAINAB@example.test or zainab@example.test. not', 'to <…>, … or …. not', $before[0]['exception'])])
+            ->and($after[1])->toBe($before[1]);
+    });
+
+    it('is read in steps, never all at once', function () {
+        $job = goneQueued(($this->notice)(), 'bilal@example.test');
+        foreach (range(1, 210) as $i) {
+            DB::table('failed_jobs')->insert(['uuid' => "u{$i}", 'connection' => 'database', 'queue' => 'default', 'payload' => $job->payload, 'exception' => 'Away', 'failed_at' => now()]);
+        }
+        $reads = [];
+        DB::listen(function ($query) use (&$reads): void {
+            if (preg_match('/^select .*payload.* from .?failed_jobs/', $query->sql) === 1 && ! str_contains($query->sql, 'like')) {
+                $reads[] = preg_match('/ limit (\d+)$/', $query->sql, $limit) === 1 ? (int) $limit[1] : 0;
+            }
+        });
+
+        goneErased($this->person);
+
+        expect($reads)->toBe([100, 100, 100])->and(DB::table('failed_jobs')->count())->toBe(210);
+    });
+
+    it('that waits goes too, but for the mail that says when the account is erased, and the staff still hear of a payment', function () {
+        config(['queue.default' => 'database']);
+        // The real mails, into the real table.
+        Mail::swap(Mail::getFacadeRoot()->manager);
+        ($this->paid)();
+        $mates = (string) goneQueued(($this->notice)('For Bilal'), 'bilal@example.test')->id;
+        $mails = fn (): array => array_count_values(array_map(fn (array $row): string => class_basename(json_decode($row['payload'], true)['displayName']), goneRows('jobs')));
+        app(AccountDeletion::class)->schedule($this->person->fresh());
+        // Her request and its receipt name her; the notice that her account goes does not.
+        expect($mails())->toBe(['UpgradeRequestAlertMail' => 2, 'StaffNoticeMail' => 2, 'DeletionScheduledMail' => 1]);
+
+        $this->travel(7)->days();
+        $this->travel(1)->minutes();
+        expect(Artisan::call('echoledger:erase-accounts'))->toBe(0);
+
+        expect($mails())->toBe(['StaffNoticeMail' => 2, 'DeletionScheduledMail' => 1])->and(goneRows('jobs'))->toHaveKey($mates);
+    });
+
+    it('that waits is left alone where the queue is kept somewhere else', function () {
+        config(['queue.default' => 'sync']);
+        goneQueued(($this->notice)(), 'zainab@example.test');
+        $rows = goneRows('jobs');
+
+        goneErased($this->person);
+
+        expect(goneRows('jobs'))->toBe($rows)->toHaveCount(1);
+    });
+
+    it('never holds up the erasure', function () {
+        Exceptions::fake();
+        config(['queue.default' => 'database']);
+        goneQueued(($this->notice)(), 'zainab@example.test');
+        goneFailed(goneQueued(($this->notice)(), 'zainab@example.test'));
+        DB::connection()->beforeExecuting(fn (string $query) => preg_match('/^(select|update|delete).* .?(failed_)?jobs/', $query) === 1 ? throw new RuntimeException('Away: zainab@example.test.') : null);
+
+        goneErased($this->person);
+
+        Exceptions::assertReported(fn (RuntimeException $e): bool => str_contains($e->getMessage(), 'erased account') && ! str_contains($e->getMessage(), 'zainab'));
+        Exceptions::assertNotReported(fn (RuntimeException $e): bool => str_contains($e->getMessage(), 'zainab'));
+    });
+
+    it('goes with the hourly run only when it is the mail about a deletion that failed after its person was erased', function (string $run) {
+        // Nobody has this address any more; Bilal may still keep his account, and the mail can be sent again.
+        $gone = goneFailed(goneQueued(($this->goodbye)(), 'zainab@example.test'));
+        $stay = [
+            goneFailed(goneQueued(($this->goodbye)(), 'bilal@example.test')),
+            goneFailed(goneQueued(($this->notice)(), 'zainab@example.test')),
+            goneFailed(goneQueued(($this->notice)(), 'bilal@example.test')),
+        ];
+        // Another mail that only has the same word in its name, and one that cannot be opened.
+        foreach ([['StaffNoticeMail', 'BeforeDeletionScheduledMail', $this->notice], ['"command":"', '"command":"x', $this->goodbye]] as [$was, $is, $mail]) {
+            $job = goneQueued($mail(), 'zainab@example.test');
+            $job->payload = str_replace($was, $is, $job->payload);
+            $stay[] = goneFailed($job);
+        }
+        DB::table('failed_jobs')->update(['failed_at' => now()->subYears(2)]);
+        $rows = goneRows('failed_jobs');
+        User::query()->whereKey($this->person->id)->delete();
+
+        expect(Artisan::call($run))->toBe(0);
+
+        expect(goneRows('failed_jobs'))->toBe(array_intersect_key($rows, array_flip($stay)))->and(array_key_exists($gone, $rows))->toBeTrue();
+    })->with(['every hour' => 'echoledger:erase-accounts', 'by hand' => 'echoledger:forget-erased']);
+
+    it('is never deleted by the clock', function () {
+        $runs = array_map(fn ($event): string => (string) $event->command, app(Schedule::class)->events());
+        expect(preg_grep('/queue:(prune-failed|flush|forget|clear)/', $runs))->toBe([])->and(preg_grep('/echoledger:erase-accounts/', $runs))->toHaveCount(1);
     });
 });
 

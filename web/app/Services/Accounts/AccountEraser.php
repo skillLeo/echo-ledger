@@ -39,6 +39,7 @@ use App\Services\Sharing\RequestLinks;
 use App\Services\Storage\RecordingFiles;
 use App\Services\WebSessions;
 use App\Services\Workspaces\Workspaces;
+use App\Support\EmailAddress;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Collection as SupportCollection;
 use Illuminate\Support\Facades\DB;
@@ -260,9 +261,9 @@ final class AccountEraser
     }
 
     /** Whether [$text] names [$email] as a whole address: "n@example.test" is not in "john@example.test" or "n@example.testing". */
-    public static function namesAddress(string $text, string $email): bool
+    private static function namesAddress(string $text, string $email): bool
     {
-        return preg_match('/(?<![A-Za-z0-9.!#$%&\'*+\/=?^_`{|}~-])'.preg_quote($email, '/').'(?![A-Za-z0-9-]|\.[A-Za-z0-9])/iu', $text) === 1;
+        return preg_match(EmailAddress::whole($email), $text) === 1;
     }
 
     /**
