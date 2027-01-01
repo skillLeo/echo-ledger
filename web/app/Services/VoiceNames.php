@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services;
 
+use App\Enums\SourceApp;
 use App\Enums\TranscriptKind;
 use App\Models\CaptureSession;
 use App\Models\Transcript;
@@ -82,7 +83,7 @@ final class VoiceNames
     /**
      * "Who is who?": the voices that nobody has named, each with something it says, and the names to choose from: those that stood
      * there before another version took the place of theirs, then the people that the project knows. Null when there is nothing to
-     * ask, and so wherever no name is known. The other side of a call is asked about when the project remembers a name for it.
+     * ask, and so wherever no name is known ([isAsked]).
      *
      * @param  Transcript|null  $shown  the recording's transcript
      * @return array{voices: list<array{label: string, text: string, at_ms: int}>, names: list<string>, first?: true}|null first: no other version had names
@@ -91,20 +92,35 @@ final class VoiceNames
     {
         $own = $session->speaker_names ?? [];
         $known = $session->client->speaker_names ?? [];
-        $voices = self::voices($shown);
-        $asked = isset($known[self::other()]) ? self::labels($shown) : $voices;
-        $open = array_values(array_filter($asked, static fn (string $label): bool => $label !== self::me() && ($own[$label] ?? null) === null));
         $before = array_values($shown->meta[self::OFFERED] ?? []);
+        $open = array_values(array_filter(self::labels($shown), static fn (string $label): bool => ($own[$label] ?? null) === null && self::isAsked($label, $session, $before !== [])));
         $people = self::people($known);
         $me = self::names([$known[self::me()] ?? null]);
         // The person who recorded it can be a voice in a room, never the other side of their own call.
-        $names = [...$before, ...array_diff($people, $me), ...($people !== [] && array_intersect($open, $voices) !== [] ? $me : [])];
+        $names = [...$before, ...array_diff($people, $me), ...($people !== [] && array_diff($open, [self::other()]) !== [] ? $me : [])];
         if ($shown === null || $names === [] || $open === []) {
             return null;
         }
 
         return ['voices' => array_map(static fn (string $voice): array => ['label' => $voice, ...self::says($shown, $voice)], $open), 'names' => array_values(array_unique($names)),
             ...($before === [] ? ['first' => true] : [])];
+    }
+
+    /**
+     * Whether somebody can say who [$label] is, and misses a name there: every voice that an engine told apart. The other side of a
+     * call only when the project remembers a name for it. "Speaker" without a number stands where nobody told the voices apart, and
+     * one name would stand at everybody's words: only a voice note is one person, and it is asked about when a name was given there.
+     */
+    private static function isAsked(string $label, CaptureSession $session, bool $hadNames): bool
+    {
+        $known = $session->client->speaker_names ?? [];
+
+        return match ($label) {
+            self::me() => false,
+            self::other() => isset($known[$label]),
+            TranscriptNormalizer::speakerFor(1, 1) => $session->source_app === SourceApp::VoiceNote && ($hadNames || isset($known[$label])),
+            default => true,
+        };
     }
 
     /**

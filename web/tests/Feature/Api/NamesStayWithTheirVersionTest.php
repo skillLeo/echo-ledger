@@ -196,7 +196,9 @@ it('offers every name when the number of voices is another one', function (array
 })->with([
     'three that become two' => [['Speaker 1', 'Speaker 2', 'Speaker 3'], ['Speaker 1' => 'Ahmed', 'Speaker 2' => 'Sara', 'Speaker 3' => 'Omar'], ['Speaker 1', 'Speaker 2'], ['Speaker 1', 'Speaker 2']],
     'one that becomes two' => [['Speaker'], ['Speaker' => 'Ahmed'], ['Speaker 1', 'Speaker 2'], ['Speaker 1', 'Speaker 2']],
-    'two that become one' => [['Speaker 1', 'Speaker 2'], ['Speaker 1' => 'Ahmed', 'Speaker 2' => 'Sara'], ['Speaker'], ['Speaker']],
+    // "Speaker" alone: the engine did not tell them apart, and one name would stand at the words of both.
+    'two that are not told apart any more' => [['Speaker 1', 'Speaker 2'], ['Speaker 1' => 'Ahmed', 'Speaker 2' => 'Sara'], ['Speaker'], []],
+    'two that become one' => [['Speaker 1', 'Speaker 2'], ['Speaker 1' => 'Ahmed', 'Speaker 2' => 'Sara'], ['Speaker 1'], ['Speaker 1']],
     'a version without a word' => [['Speaker 1', 'Speaker 2'], ['Speaker 1' => 'Ahmed', 'Speaker 2' => 'Sara'], [], []],
 ]);
 

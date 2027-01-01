@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use App\Enums\SourceApp;
 use App\Enums\TranscriptKind;
 use App\Enums\TranscriptStatus;
 use App\Models\CaptureSession;
@@ -132,10 +133,30 @@ it('does not ask about the other side of a call when the project only knows who 
 
 it('is not sure of one voice and one known name either: one press', function (string $voice) {
     ($this->knows)([$voice => 'Ahmed']);
-    $note = ($this->recording)([[$voice, 'Buy milk.']]);
+    $note = ($this->recording)([[$voice, 'Buy milk.']], ['source_app' => SourceApp::VoiceNote]);
 
     expect(($this->names)($note))->toBe([])->and(($this->asks)($note))->toBe([[$voice], ['Ahmed']]);
 })->with(['Speaker', 'Speaker 1']);
+
+it('does not ask who speaks where nobody told the voices apart: one name would stand at everybody\'s words', function (SourceApp $app, ?string $origin) {
+    ($this->knows)(['Me' => 'Sam', 'Client' => 'Jane', 'Speaker' => 'Ahmed', 'Speaker 1' => 'Sara']);
+    $both = ($this->recording)([['Speaker', 'The price is 4,000.'], ['Speaker', 'That is too much.']], ['source_app' => $app, 'origin' => $origin]);
+
+    expect(($this->names)($both))->toBe($origin === CaptureSession::ORIGIN_REQUESTED ? [] : ['Me' => 'Sam'])->and(($this->asks)($both))->toBeNull();
+})->with([
+    'a phone call on one track' => [SourceApp::PhoneCall, null],
+    'a file that was imported' => [SourceApp::Other, CaptureSession::ORIGIN_IMPORTED],
+    'a file that came through a link' => [SourceApp::Other, CaptureSession::ORIGIN_REQUESTED],
+]);
+
+it('asks about a voice note only when the project remembers who spoke in one', function () {
+    $note = ($this->recording)([['Speaker', 'Buy milk.']], ['source_app' => SourceApp::VoiceNote]);
+    ($this->knows)(['Me' => 'Sam', 'Client' => 'Jane', 'Speaker 1' => 'Sara']);
+    expect(($this->asks)($note))->toBeNull();
+
+    ($this->knows)(['Me' => 'Sam', 'Client' => 'Jane', 'Speaker' => 'Sam']);
+    expect(($this->asks)($note))->toBe([['Speaker'], ['Jane', 'Sam']]);
+});
 
 describe('a call, which has the person\'s own microphone and the other side', function () {
     beforeEach(fn () => ($this->knows)(['Me' => 'Sam', 'Client' => 'Jane']));
