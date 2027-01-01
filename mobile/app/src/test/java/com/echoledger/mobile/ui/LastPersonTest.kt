@@ -3,6 +3,7 @@ package com.echoledger.mobile.ui
 import android.Manifest
 import android.app.NotificationManager
 import android.net.Uri
+import androidx.lifecycle.viewModelScope
 import androidx.work.Data
 import androidx.work.ListenableWorker
 import androidx.work.WorkInfo
@@ -30,6 +31,7 @@ import com.echoledger.mobile.core.SharedNotes
 import com.echoledger.mobile.data.SegmentDto
 import com.echoledger.mobile.data.StorageInfoDto
 import com.echoledger.mobile.help.DeviceReports
+import com.echoledger.mobile.net.SignOutWorker
 import com.echoledger.mobile.net.StorageWatch
 import com.echoledger.mobile.notify.ActivityWorker
 import com.echoledger.mobile.notify.AfterCallNotice
@@ -46,6 +48,7 @@ import com.echoledger.mobile.testsupport.signInUntilRead
 import com.echoledger.mobile.testsupport.storeRecording
 import com.echoledger.mobile.widget.WidgetStateStore
 import java.io.File
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -55,6 +58,7 @@ import org.junit.Before
 import org.junit.Test
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.GraphicsMode
+import org.robolectric.shadows.ShadowLooper
 
 /**
  * What the phone kept for the person who was here, beside the recordings that wait for them: nothing of it is left after a
@@ -381,6 +385,67 @@ class LastPersonTest : AppTest() {
         val start = File("src/main/java/com/echoledger/mobile/EchoLedgerApp.kt").readText()
             .substringAfter("val warm = Runnable {").substringBefore("main.postDelayed(warm, SETTINGS_WARM_MS)")
         assertTrue(start, "graph.scope.launch(Dispatchers.IO)" in start && "LastPerson.finish(this@EchoLedgerApp)" in start)
+    }
+
+    /** Calls are recorded while nobody is signed in, too: what one of them asks is still there once Android has started the app again. */
+    @Test
+    fun `the app's start takes nothing of a call that came after the sign-out`() {
+        signsOut()
+        Notifications.showSaveDecision(app, app.storeRecording(id = "C9", state = "pending_decision"), clientName = null)
+        runBlocking { LastPerson.finish(app) }
+
+        assertEquals(setOf("notice: Save this recording?"), left())
+    }
+
+    @Test
+    fun `a sign-out that was cut off takes nothing from whoever has signed in since`() {
+        runBlocking {
+            app.graph.settings.clearPairing(tellServer = true)
+            app.signInLocally(server, me, "3|eld_third")
+        }
+        val theirs = left()
+        runBlocking { LastPerson.finish(app) }
+
+        assertTrue("the Library" in theirs)
+        assertEquals(theirs, left())
+    }
+
+    /**
+     * The screen is closed for good right after the first step of the sign-out that [asks] is written down, and the app lives on, as
+     * it does for calls: the second step comes all the same.
+     */
+    private fun closedInTheMiddle(asks: () -> Unit) {
+        runBlocking { WidgetStateStore.refresh(app) }
+        asks()
+        val end = System.nanoTime() + 20_000_000_000
+        while (runBlocking { app.graph.settings.token() } != null) {
+            assertTrue("the first step", System.nanoTime() < end)
+            ShadowLooper.idleMainLooper()
+            // The settings are written beside the main thread, which stands still here: nothing goes on from there yet.
+            Thread.sleep(60)
+        }
+        vm.viewModelScope.cancel()
+        pumpUntil("the second step") { left() == nothing && WidgetStateStore.load(app).lastTitle == null }
+        pumpUntil("the end of it") { !runBlocking { app.graph.settings.leaving() } }
+    }
+
+    @Test
+    fun `a sign-out goes to its end when its screen is closed in the middle of it`() {
+        closedInTheMiddle { vm.unpair() }
+
+        val told = WorkManager.getInstance(app).getWorkInfosForUniqueWork(SignOutWorker.NAME).get()
+        assertEquals("and its server hears of it", 1, told.count { !it.state.isFinished })
+    }
+
+    @Test
+    fun `so does one that the server has asked for`() =
+        closedInTheMiddle(vm.signedOutByServer(runBlocking { app.graph.settings.current() }.signIns))
+
+    @Test
+    fun `so does the one of a sign-in by somebody else`() {
+        val registered = FakeServer.json(201, ServerFixtures.registerResponse(token = "2|eld_second"))
+        server.on("POST", "/api/auth/password|/api/devices/register", registered)
+        closedInTheMiddle { vm.signIn(server.baseUrl, "other@example.test", "pw", null, "Phone") }
     }
 
     @Test

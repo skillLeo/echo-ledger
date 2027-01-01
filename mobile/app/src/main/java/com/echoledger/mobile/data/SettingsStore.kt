@@ -387,6 +387,7 @@ class SettingsStore(
         val TOKEN = stringPreferencesKey("device_token_enc")
         val ENDED = stringPreferencesKey("ended_sign_ins_enc")
         val SETUP_SEEN = booleanPreferencesKey("setup_seen")
+        val LEAVING = booleanPreferencesKey("leaving")
     }
 
     /**
@@ -447,6 +448,8 @@ class SettingsStore(
             // Two sign-ins at the same moment: the one whose key is here by now is over.
             if (it.secret(Keys.TOKEN, TOKEN_CONTEXT) != token) it.keepEnding()
             it[Keys.TOKEN] = Base64.encodeToString(enc, Base64.NO_WRAP)
+            // Whoever is here now keeps what is on the phone: the last sign-out has nothing left to do.
+            it.remove(Keys.LEAVING)
         }, transform)
     }
 
@@ -510,11 +513,20 @@ class SettingsStore(
         }
     }
 
+    /** A sign-out has begun here ([clearPairing]), and its second step has not ended yet ([left]). */
+    suspend fun leaving(): Boolean = context.dataStore.data.first()[Keys.LEAVING] == true
+
+    /** What the phone kept for the person beside the settings is gone too: the sign-out is over. */
+    suspend fun left() {
+        context.dataStore.edit { it.remove(Keys.LEAVING) }
+    }
+
     /**
      * Signs the phone out: the token goes, its device, and what was the account's. With [signIn], the count of sign-ins as a
      * question went to the server ([AppSettings.signIns]), only while that sign-in is the one here: a 401 that comes after a
      * sign-out or another sign-in is not about what is here now. [tellServer]: the server has not ended it itself, so it is
-     * kept to be ended there ([endedSignIns]). Whether the phone was signed out.
+     * kept to be ended there ([endedSignIns]). Whether the phone was signed out. This is the first step: that the second one
+     * is still to come is written down with it ([leaving]).
      */
     suspend fun clearPairing(signIn: Long? = null, tellServer: Boolean = false): Boolean {
         if (signIn != null && current().signIns != signIn) return false
@@ -533,6 +545,7 @@ class SettingsStore(
             if (signIn != null && before.signIns != signIn) return@edit
             if (tellServer) it.keepEnding()
             it.remove(Keys.TOKEN)
+            it[Keys.LEAVING] = true
             // Signed out: the account's language, colour, private-calls switch and bottom bar go with it (the next account
             // brings its own; every window starts Private until then), and a switch or bar choice not sent yet is never
             // sent for another account. So do the words the person searched for. The sign-in count moves on too: a read

@@ -43,6 +43,7 @@ import kotlin.coroutines.resumeWithException
 import kotlinx.coroutines.CompletableJob
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.currentCoroutineContext
@@ -207,6 +208,20 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         com.echoledger.mobile.account.LastPerson.forget(getApplication())
     }
 
+    /**
+     * Both steps of a sign-out: the settings, then all else of the person who was here ([forgetAccount]). The second one comes
+     * also when the screen it was asked on is closed meanwhile. With [signIn], the phone's count of sign-ins taken before a server
+     * was asked and said that it is over, only while that one is still here: false once the person has signed out or somebody
+     * has signed in since, and nothing changes. [tellServer]: it was ended here, and its server hears of it.
+     */
+    private suspend fun signOutHere(signIn: Long? = null, tellServer: Boolean = false): Boolean = withContext(NonCancellable) {
+        if (!graph.settings.clearPairing(signIn, tellServer)) return@withContext false
+        graph.invalidateApi()
+        forgetAccount()
+        if (tellServer) SignOutWorker.start(getApplication())
+        true
+    }
+
     /** Another account from now on (a sign-out, or a sign-in's start): its projects and lists go. Main thread only. */
     private fun newAccount() {
         graph.accountEpoch.incrementAndGet()
@@ -337,12 +352,16 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         // nothing. The last sign-in's token goes in the same write, and none is here again until the phone names this
         // account and what was made under another one is marked as that one's.
         graph.views.use(null)
-        if (same) graph.settings.dropToken { it.copy(signIns = it.signIns + 1) } else graph.settings.clearPairing(tellServer = true)
-        graph.invalidateApi()
-        // No project or list of the last sign-in stays, nor comes back from a read still on its way.
-        if (same) withContext(Dispatchers.Main.immediate) { newAccount() } else forgetAccount()
-        // The sign-in that was here is over, whatever becomes of this one: its server hears of it.
-        SignOutWorker.start(getApplication())
+        // No project or list of the last sign-in stays, nor comes back from a read still on its way. It is over, whatever becomes
+        // of this one: its server hears of it.
+        if (same) {
+            graph.settings.dropToken { it.copy(signIns = it.signIns + 1) }
+            graph.invalidateApi()
+            withContext(Dispatchers.Main.immediate) { newAccount() }
+            SignOutWorker.start(getApplication())
+        } else {
+            signOutHere(tellServer = true)
+        }
         val epoch = graph.accountEpoch.get()
         val dictated = com.echoledger.mobile.dictation.DictationHistory.of(getApplication())
         // Recordings made under another account wait for it instead of uploading into this one; while nobody can say whether
@@ -793,24 +812,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     suspend fun signOutEverywhere(): Boolean {
         val signIn = graph.settings.current().signIns
         workspaceCall("Signing out failed.") { it.signOutEverywhere() } ?: return false
-        signOutIfStill(signIn)
-        return true
-    }
-
-    /**
-     * The server has ended the sign-in [signIn] (the phone's count of them, taken before it was asked): signed out here too,
-     * while it is still the one here. False once the person has signed out or somebody has signed in since: nothing changes.
-     */
-    private suspend fun signOutIfStill(signIn: Long): Boolean {
-        if (!graph.settings.clearPairing(signIn)) return false
-        forgetAccount()
-        graph.invalidateApi()
-        WidgetStateStore.refresh(getApplication())
+        signOutHere(signIn)
         return true
     }
 
     /** What a page that asks the server with the sign-in [signIn] does when the answer is that it is over (401). */
-    fun signedOutByServer(signIn: Long): () -> Unit = { viewModelScope.launch { signOutIfStill(signIn) } }
+    fun signedOutByServer(signIn: Long): () -> Unit = { viewModelScope.launch { signOutHere(signIn) } }
 
     /** Asks for the account's deletion (7 days to change one's mind); the day it will be deleted, or null. */
     suspend fun deleteAccount(password: String?, otp: String?): String? =
@@ -826,13 +833,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** Sign out: here at once and always. The server hears of it in the background, as soon as it can be reached. */
-    fun unpair() = viewModelScope.launch {
-        graph.settings.clearPairing(tellServer = true)
-        forgetAccount()
-        graph.invalidateApi()
-        SignOutWorker.start(getApplication())
-        WidgetStateStore.refresh(getApplication())
-    }
+    fun unpair() = viewModelScope.launch { signOutHere(tellServer = true) }
 
     private val _syncing = MutableStateFlow(false)
 
@@ -984,7 +985,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             _offline.value = false
         } catch (e: NotPairedException) {
             // Revoked on the server: back to the pairing screen. Recordings waiting to upload stay on the phone.
-            if (signOutIfStill(signIn)) _message.value = "This phone was signed out on the server. Sign in again."
+            if (signOutHere(signIn)) _message.value = "This phone was signed out on the server. Sign in again."
         } catch (e: Exception) {
             _offline.value = true
             _message.value = "Offline: showing the last synced library"

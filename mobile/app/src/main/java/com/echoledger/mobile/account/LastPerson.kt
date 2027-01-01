@@ -22,7 +22,7 @@ object LastPerson {
      * their recordings, what was kept of their storage and their minutes, a prep that waited for a call, and words they typed
      * that were not saved. Call Assistant ends with its person, also in the middle of a call ([AssistHub.personLeft]), and its
      * card goes; the recording goes on. Pictures picked for a call stay until they are added: they wait for their person, as
-     * the recordings do. It can run twice.
+     * the recordings do. The home screen shows nothing of them either. Only then is the sign-out over; it can run twice.
      */
     suspend fun forget(app: EchoLedgerApp) {
         val graph = app.graph
@@ -37,13 +37,18 @@ object LastPerson {
             EveryCall.Budget.of(app).forget()
             graph.unsavedLines.forget()
         }
-        withContext(Dispatchers.IO) { CallShotsStore.clearAccount(app) }
+        withContext(Dispatchers.IO) {
+            CallShotsStore.clearAccount(app)
+            WidgetStateStore.refresh(app)
+            graph.settings.left()
+        }
     }
 
-    /** At the app's start: a sign-out that Android cut off between its two steps (it closed the app just then) ends now. */
+    /**
+     * At the app's start: a sign-out that Android cut off between its two steps (it closed the app just then) ends now. After one
+     * that was not, nothing goes: calls are recorded while nobody is signed in, too, and what the phone asks about them stays.
+     */
     suspend fun finish(app: EchoLedgerApp) {
-        if (app.graph.settings.current().paired) return
-        forget(app)
-        WidgetStateStore.refresh(app)
+        if (app.graph.settings.leaving()) forget(app)
     }
 }
