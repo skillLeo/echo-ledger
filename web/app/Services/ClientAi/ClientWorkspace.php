@@ -194,8 +194,13 @@ final class ClientWorkspace
         $this->assertCanSpend($workspaceId);
     }
 
-    /** Refuses a Claude request a workspace cannot have now: no key, or the month's budget used up. */
-    public function assertCanSpend(int $workspaceId): void
+    /**
+     * Refuses a Claude request a workspace cannot have now: no key, or the month's budget used up.
+     *
+     * @param  bool  $isUnderWay  a further step of a question that was let in and partly paid: the month's money no longer
+     *                            stops it, or the person would have paid for no answer. A switch that is off does.
+     */
+    public function assertCanSpend(int $workspaceId, bool $isUnderWay = false): void
     {
         if (! $this->configured()) {
             throw new ApiError(409, 'ai_unavailable', self::NOT_SET_UP);
@@ -203,10 +208,13 @@ final class ClientWorkspace
         // Since 2.0.0-bv: the admin's off switch (AiOff), `403 turned_off`.
         AiOff::refuse(AiOff::PROJECT_AI);
         // Since launch (2.3): nothing new while the month's AI spend is at its stop (AiPause).
-        if (AiPause::on()) {
+        if (! $isUnderWay && AiPause::on()) {
             throw new ApiError(403, 'ai_budget_reached', __(AiPause::AI));
         }
         AiRest::refuse(AiRest::AI);
+        if ($isUnderWay) {
+            return;
+        }
         $budget = $this->budget($workspaceId);
         if ($budget['spent_usd'] >= $budget['budget_usd']) {
             throw new ApiError(403, 'ai_budget_reached', app(PlanLimits::class)->aiCredits($workspaceId) !== null
@@ -240,14 +248,15 @@ final class ClientWorkspace
      * @param  array{input_tokens: int, output_tokens: int, model: string}  $worst
      * @param  Closure(): T  $call
      * @param  (Closure(): void)|null  $may  throws when another limit is reached; asked before it is booked, in the same transaction
+     * @param  bool  $isUnderWay  a further step of a question that was let in (assertCanSpend)
      * @return T
      */
-    public function spend(array $payer, string $purpose, array $worst, Closure $call, ?Closure $may = null): array
+    public function spend(array $payer, string $purpose, array $worst, Closure $call, ?Closure $may = null, bool $isUnderWay = false): array
     {
-        $row = DB::transaction(function () use ($payer, $purpose, $worst, $may): UsageLedgerEntry {
+        $row = DB::transaction(function () use ($payer, $purpose, $worst, $may, $isUnderWay): UsageLedgerEntry {
             // One request of a workspace at a time is checked and booked.
             Workspace::query()->whereKey($payer['workspace'])->lockForUpdate()->first();
-            $this->assertCanSpend($payer['workspace']);
+            $this->assertCanSpend($payer['workspace'], $isUnderWay);
             $may === null ?: $may();
 
             return $this->charge($payer, $purpose, $worst);
@@ -1132,8 +1141,11 @@ final class ClientWorkspace
         $note = CallNote::query()->withoutGlobalScopes()->where('capture_session_id', $session->id)->where('status', 'ready')->first();
         $memory = $note instanceof CallNote ? [$this->noteText($note->setRelation('captureSession', $session))] : [];
         $payer = ['user' => (int) $session->user_id, 'workspace' => (int) $session->workspace_id, 'client' => $session->client_id, 'session' => (string) $session->id];
-        $answer = fn (array $passages, string $scope, ?array $left = null, ?string $asked = null): array => $this->answer($payer, $session->displayTitle(), ClientBrief::emptySections(), $memory,
-            $passages, $question, $language, $scope, $left, $asked);
+        // Once a reading was let in, the answer comes: the month's money may end on the way.
+        $isUnderWay = false;
+        $answer = function (array $passages, string $scope, ?array $left = null, ?string $asked = null) use ($payer, $session, $memory, $question, $language, &$isUnderWay): array {
+            return $this->answer($payer, $session->displayTitle(), ClientBrief::emptySections(), $memory, $passages, $question, $language, $scope, $left, $asked, $isUnderWay);
+        };
 
         $left = $search->notRead($passages);
         if ($left !== null) {
@@ -1148,8 +1160,10 @@ final class ClientWorkspace
                         throw $e;
                     }
                 }
+                $isUnderWay = true;
             } else {
                 [$lines, $read, $isMore] = $this->linesThatMatter($payer, $recording, $question);
+                $isUnderWay = true;
                 if (in_array(true, $read, true)) {
                     // The places with the same words go along: a line that the quick reading missed is no "not said".
                     $sameWords = array_merge([], ...array_column(array_filter($passages, static fn (array $passage): bool => $passage['score'] > 0), 'lines'));
@@ -1170,7 +1184,7 @@ final class ClientWorkspace
 
     /**
      * Reads a long recording for [$question] in parts, one after the other. A part whose reading failed, or that came back
-     * with something found and no line of it, counts as not read, and so do the parts for which no time is left.
+     * with something found and no line of it, counts as not read, and so do the parts for which no time or no money is left.
      *
      * @param  array{user: int, workspace: int, client: ?string, session: ?string}  $payer
      * @return array{0: list<int>, 1: list<bool>, 2: bool} the lines that matter, the most important of each part first; whether each line was read; and whether a part may have more of them than it could name
@@ -1190,6 +1204,10 @@ final class ClientWorkspace
                 $result = $this->spend($payer, 'ask_find', self::worst(self::material($part, $question), ClaudeClientAi::MAX_OUTPUT['ask_find'], model: ClaudeClientAi::CHEAP_MODEL),
                     fn (): array => app(LineFinder::class)->find($question, $part));
             } catch (ApiError $e) {
+                // The month's money ended after a part that is paid: the answer is made from what was read.
+                if ($n > 0 && $e->apiCode() === 'ai_budget_reached') {
+                    break;
+                }
                 throw $e;
             } catch (AiResting) {
                 throw AiRest::refusal(AiRest::AI);
@@ -1266,16 +1284,17 @@ final class ClientWorkspace
      * @param  list<array<string, mixed>>  $passages
      * @param  array<string, mixed>|null  $left  what the AI is not given (NotRead): the answer's `not_read`, only when there is something
      * @param  string|null  $asked  the question as the AI is asked it, when it is not [$question] with what is missing
+     * @param  bool  $isUnderWay  a reading for this answer was let in before (assertCanSpend)
      * @return array{answer: string, citations: list<array<string, mixed>>, not_read?: array<string, mixed>}
      */
-    private function answer(array $payer, string $name, array $brief, array $memory, array $passages, string $question, string $language, string $scope = ClientAi::ASK_PROJECT, ?array $left = null, ?string $asked = null): array
+    private function answer(array $payer, string $name, array $brief, array $memory, array $passages, string $question, string $language, string $scope = ClientAi::ASK_PROJECT, ?array $left = null, ?string $asked = null, bool $isUnderWay = false): array
     {
         $sent = array_map(fn (array $p): array => ['title' => $p['title'], 'blocks' => $p['blocks']], $passages);
         $asked ??= $left === null ? $question : ClaudeClientAi::askedOfParts($question, NotRead::sentence($left, 'en'));
         $model = $scope === ClientAi::ASK_WHOLE ? ClaudeClientAi::CHEAP_MODEL : ClaudeClientAi::MODEL;
         try {
             $result = $this->spend($payer, 'ask', self::worst(self::material($brief, $memory, $sent, $asked), ClaudeClientAi::MAX_OUTPUT['ask'], model: $model),
-                fn () => $this->ai->ask($name, $brief, $memory, $sent, $asked, $language, $scope));
+                fn () => $this->ai->ask($name, $brief, $memory, $sent, $asked, $language, $scope), isUnderWay: $isUnderWay);
         } catch (ApiError $e) {
             throw $e;
         } catch (AiResting) {

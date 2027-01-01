@@ -16,6 +16,7 @@ use App\Services\ClientAi\LineFinder;
 use App\Services\ClientAi\PassageSearch;
 use App\Services\ClientAi\WholeRecording;
 use App\Services\CredentialVault;
+use App\Services\SettingsRepository;
 use App\Services\Usage\AiResting;
 use App\Services\Usage\UnusableAnswer;
 use App\Support\LikelyTokens;
@@ -347,6 +348,36 @@ describe('a recording that is longer than one reading', function () {
         $data = $this->api($this->token)->postJson("/api/sessions/{$call->id}/ask", ['question' => 'ڈالر'])->assertOk()->json('data');
         expect($ai->asked)->toHaveCount(1)->and($ai->asked[0]['question'])->toContain('You were given parts only.')->and($data['not_read']['parts'])->not->toBe([]);
     });
+});
+
+describe('when the month\'s money ends on the way', function () {
+    it('answers from the parts that were read and paid, and names the minutes of the others', function () {
+        $ai = wholeCallAi('ur');
+        $finder = wholeCallFinder(fn (string $part): array => ['found' => true, 'lines' => wholeCallNumbers($part, 'ur')]);
+        $call = wholeCall($this, 'ur', 180);
+        app(SettingsRepository::class)->set('client_ai.monthly_usd', 0.005); // the first part alone costs 0.8 cents
+
+        $data = $this->api($this->token)->postJson("/api/sessions/{$call->id}/ask", ['question' => 'Did we agree on a price?'])->assertOk()->json('data');
+
+        expect($finder->parts)->toHaveCount(1)->and($ai->asked)->toHaveCount(1)->and($ai->asked[0]['question'])->toContain('You were given parts only.')
+            ->and($data['answer'])->toStartWith("They agreed on 4,700 dollars.\n\nMinutes ")->toEndWith(' to 179 were not read.')
+            ->and(UsageLedgerEntry::query()->withoutGlobalScopes()->pluck('use_case')->sort()->values()->all())->toBe(['client_ask', 'client_ask_find']);
+
+        // The next question finds it used up, and nothing is asked or paid.
+        $this->api($this->token)->postJson("/api/sessions/{$call->id}/ask", ['question' => 'And the date?'])->assertForbidden()->assertJsonPath('code', 'ai_budget_reached');
+        expect($finder->parts)->toHaveCount(1)->and($ai->asked)->toHaveCount(1)->and(UsageLedgerEntry::query()->withoutGlobalScopes()->count())->toBe(2);
+    });
+
+    it('answers from the best pieces when the reading that used it up gave nothing', function (int $minutes) {
+        $used = fn (): UnusableAnswer => new UnusableAnswer('The AI declined this request.', ['input_tokens' => 80_000, 'output_tokens' => 1, 'model' => 'claude-haiku-5-5']);
+        $ai = wholeCallAi('en', [ClientAi::ASK_WHOLE => $used()]);
+        wholeCallFinder($used);
+        $call = wholeCall($this, 'en', $minutes);
+        app(SettingsRepository::class)->set('client_ai.monthly_usd', 0.005);
+
+        $data = $this->api($this->token)->postJson("/api/sessions/{$call->id}/ask", ['question' => 'Did we agree on dollars?'])->assertOk()->json('data');
+        expect(end($ai->asked)['scope'])->toBe(ClientAi::ASK_RECORDING)->and($data['answer'])->toStartWith('They agreed on 4,700 dollars.')->toContain('were not read.');
+    })->with(['in one reading' => 60, 'in parts' => 360]);
 });
 
 it('asks the quick model for a whole recording and for its parts, and the other one as before', function () {
