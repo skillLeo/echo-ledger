@@ -62,6 +62,36 @@ async fn an_edit_of_a_line_that_changed_meanwhile_brings_the_transcript_as_it_is
 }
 
 #[tokio::test]
+async fn a_press_on_a_version_that_was_replaced_brings_the_one_of_now_and_says_why_nothing_was_changed() {
+    let now = json!({"id": "01JB8Q4C1D2E3F4G5H6J7K8M9P", "segments": [{"text": "The price is four thousand."}], "suggestions": [{"id": 0}]});
+    let press = async |route: &str, status: u16, body: Value| {
+        let server = MockServer::start(Router::new().fixed("POST", &format!("/api/transcripts/{ID}/{route}"), Reply::json(status, body)));
+        let api = client(&server);
+        match route {
+            "replace" => api.replace_in_transcript(ID, "4,000", "5,000", false, true).await,
+            "restore" => api.restore_transcript(ID).await,
+            _ => api.decide_suggestion(ID, 0, true).await,
+        }
+        .unwrap_err()
+    };
+    for (route, sentence) in [
+        ("suggestions/0", "That suggestion is no longer open."),
+        ("replace", "This recording has a newer version of its text now. Nothing was changed."),
+        ("restore", "This recording has a newer version of its text now. Nothing was changed."),
+    ] {
+        let refused = press(route, 409, json!({"code": "transcript_replaced", "message": "the server's words", "transcript": now})).await;
+        assert_eq!(serde_json::to_value(&refused).unwrap(), json!({"code": "transcript_replaced", "message": sentence, "text": sentence, "transcript": now}));
+
+        // Every other refusal stays what it was: words, and no transcript.
+        let refused = press(route, 409, json!({"code": "transcript_not_ready", "message": "Not ready."})).await;
+        assert_eq!((refused.status(), refused.code()), (Some(409), Some("transcript_not_ready")));
+        assert!(serde_json::to_value(&refused).unwrap().is_string());
+    }
+    let closed = press("suggestions/0", 404, json!({"code": "suggestion_not_found", "message": "That suggestion is no longer open."})).await;
+    assert_eq!(serde_json::to_value(&closed).unwrap(), json!("That suggestion is no longer open."));
+}
+
+#[tokio::test]
 async fn find_and_replace_restore_and_revisions_use_their_routes() {
     let server = MockServer::start(
         Router::new()

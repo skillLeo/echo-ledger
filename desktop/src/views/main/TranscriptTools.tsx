@@ -228,6 +228,7 @@ export function ReplaceBar({ onReplace, onClose }: {
   const findId = useId();
   const replaceId = useId();
   const submit = async () => {
+    setResult(null); // the last press's count says nothing about this one
     const count = await onReplace(find, replace, matchCase, wholeWord);
     if (count !== null) setResult(count === 0 ? "Nothing matched." : count === 1 ? "Replaced 1 time." : `Replaced ${count} times.`);
   };

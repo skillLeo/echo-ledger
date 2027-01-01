@@ -269,14 +269,47 @@ describe('words that changed since the person saw them', function () {
         ($this->edit)(['index' => 0, 'text' => 'Hallo Acme.', 'was' => 'Hello Acme Ltd.'])->assertStatus(409)->assertJsonPath('transcript.segments.0.text', 'Hello Acme.');
     });
 
-    it('asks nobody without the words: an older app saves as before, also into a version that was replaced', function (array $not) {
+    it('goes over newer words without the ones a person saw, as an older app sends it, but never into a version that was replaced', function (array $not) {
         ($this->edit)(['index' => 0, 'text' => 'Hello Acme team.'] + $not)->assertOk();
         ($this->edit)(['index' => 0, 'text' => 'Hallo Acme.'] + $not)->assertOk()->assertJsonPath('segments.0.text', 'Hallo Acme.');
         $better = ($this->improve)();
+        $kept = TranscriptRevision::query()->count();
 
-        ($this->edit)(['index' => 0, 'text' => 'Hello again.'] + $not)->assertOk()->assertJsonPath('id', $this->transcript->id)->assertJsonPath('segments.0.text', 'Hello again.');
-        expect(($this->lines)($better))->toBe(['Hello Acme, this is Sam.']);
+        // "Saved" would be said of a text that nobody sees any more.
+        $refused = ($this->edit)(['index' => 1, 'text' => 'We need it today.'] + $not, ['index' => 0, 'text' => 'Hello again.'] + $not);
+        $refused->assertStatus(409)->assertJsonPath('code', 'transcript_replaced')->assertJsonPath('index', 1)->assertJsonPath('transcript.id', $better->id)
+            ->assertJsonPath('message', "This recording has a newer version of its text now. What you typed wasn't saved.");
+        // Also words that stand in the one before already.
+        ($this->edit)(['index' => 0, 'text' => 'Hallo Acme.'] + $not)->assertStatus(409)->assertJsonPath('code', 'transcript_replaced');
+        expect(($this->lines)())->toBe(['Hallo Acme.', 'We need the invoice by friday.'])->and(($this->lines)($better))->toBe(['Hello Acme, this is Sam.'])->and(TranscriptRevision::query()->count())->toBe($kept);
+
+        // What was wrong before comes first, as with the words.
+        ($this->edit)(['index' => 7, 'text' => 'x'] + $not)->assertUnprocessable()->assertJsonPath('code', 'segment_not_found');
+        // And the version of now takes it.
+        $this->patchJson("/api/transcripts/{$better->id}", ['edits' => [['index' => 0, 'text' => 'Hello again.'] + $not]])->assertOk()->assertJsonPath('segments.0.text', 'Hello again.');
     })->with(['not sent' => [[]], 'null' => [['was' => null]], 'empty' => [['was' => '']], 'only spaces' => [['was' => "  \n"]]]);
+
+    // Its open sheet would send the same line number once more, into the version it shows by then, where another sentence can stand.
+    it('saves the line of an Android phone without those words in the version before, as it always did: up to 2.4.0 it sends none', function (array $not) {
+        [, $phone] = $this->enroll($this->device->user, platform: 'android');
+        $better = ($this->improve)();
+
+        $this->asToken($phone)->patchJson("/api/transcripts/{$this->transcript->id}", ['edits' => [['index' => 0, 'text' => 'Hello again.'] + $not]])
+            ->assertOk()->assertJsonPath('id', $this->transcript->id)->assertJsonPath('segments.0.text', 'Hello again.');
+        expect(($this->lines)($better))->toBe(['Hello Acme, this is Sam.']);
+    })->with(['not sent' => [[]], 'null' => [['was' => null]], 'empty' => [['was' => '']]]);
+
+    it('refuses it to every other device without them, and to an Android phone that sends them', function (string $platform, array $words) {
+        [, $device] = $this->enroll($this->device->user, platform: $platform);
+        $better = ($this->improve)();
+
+        $this->asToken($device)->patchJson("/api/transcripts/{$this->transcript->id}", ['edits' => [['index' => 0, 'text' => 'Hello again.'] + $words]])
+            ->assertStatus(409)->assertJsonPath('code', 'transcript_replaced')->assertJsonPath('transcript.id', $better->id);
+        expect(($this->lines)()[0])->toBe('Hello Acme.');
+    })->with([
+        'Android with them' => ['android', ['was' => 'Hello Acme.']],
+        'Windows' => ['windows', []], 'Mac' => ['macos', []], 'Linux' => ['linux', []], 'an iPhone' => ['ios', []],
+    ]);
 
     it('compares a line that really was empty', function () {
         $segments = $this->transcript->segments;

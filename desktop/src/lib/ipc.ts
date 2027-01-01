@@ -3868,7 +3868,10 @@ export async function followCall(onMessage: (message: CallMessage) => void, from
   await invoke("madad_follow", { from, lines, channel });
 }
 
-/** The transcript as it is now, when a line wasn't saved because another device had changed it, or the recording has another version. */
+/**
+ * The transcript as it is now, when a line wasn't saved because another device had changed it, or when nothing was changed (a line,
+ * a suggested fix, Find and replace, Restore original) because the recording has another version.
+ */
 export function newerTranscript(e: unknown): TranscriptDetail | null {
   const refused = e as { code?: unknown; transcript?: TranscriptDetail | null } | null;
   return refused?.code === "line_changed" || refused?.code === "transcript_replaced" ? refused.transcript ?? null : null;

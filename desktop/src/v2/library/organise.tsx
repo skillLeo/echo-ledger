@@ -455,7 +455,9 @@ export function WhatsAppDialog({ item, text: given, hasAudio: givenAudio, onClos
   say: Say;
 }) {
   const { t } = useT();
-  const [text, setText] = useState<string | null | undefined>(given);
+  const [read, setRead] = useState<string | null | undefined>(undefined);
+  /** From the recording's page the text it shows now, whatever it showed when this opened; from a row what was read for it. */
+  const text = given === undefined ? read : given;
   const [hasAudio, setHasAudio] = useState<boolean | undefined>(givenAudio);
   const [working, setWorking] = useState<"text" | "voice" | "link" | null>(null);
   const [saved, setSaved] = useState<Extract<WhatsAppVoiceOutcome, { kind: "fallback" }> | null>(null);
@@ -466,8 +468,8 @@ export function WhatsAppDialog({ item, text: given, hasAudio: givenAudio, onClos
   useEffect(() => {
     // From a row: the text in the recording's default view once it is written, as the page would show it.
     if (given === undefined) {
-      recordingCopy(item).then((c) => setText(c?.lines.length ? transcriptText(c.lines.map((l, i) => ({ ...l, text: (c.inView(i) ?? l.text) + checkText(c.checks(i)) })), false) : null))
-        .catch(() => setText(null));
+      recordingCopy(item).then((c) => setRead(c?.lines.length ? transcriptText(c.lines.map((l, i) => ({ ...l, text: (c.inView(i) ?? l.text) + checkText(c.checks(i)) })), false) : null))
+        .catch(() => setRead(null));
     }
     if (givenAudio === undefined) api.session(item.id).then((d) => setHasAudio(typeof d.playback_url === "string")).catch(() => setHasAudio(false));
   }, [item, given, givenAudio]);

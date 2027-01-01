@@ -3,7 +3,7 @@
 // original, a line edited in place, and the call notes of a recording filed under a project. Same commands as classic.
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import {
-  api, errorMessage, type AnswerLanguage, type CallNotes, type NoteItem, type Segment, type TranscriptDetail, type TranscriptRevision, type TranscriptView,
+  api, errorMessage, newerTranscript, type AnswerLanguage, type CallNotes, type NoteItem, type Segment, type TranscriptDetail, type TranscriptRevision, type TranscriptView,
 } from "../../lib/ipc";
 import { convertFailedText, convertingText } from "../../lib/progress";
 import { formatWhen, timestamp } from "../../lib/format";
@@ -199,15 +199,19 @@ function DialogLine({ error, children }: { error?: string | null; children?: str
     : <p className="el-dialog__line el-caption el-secondary" role="status">{children}</p>;
 }
 
+/** Nothing was changed in `transcriptId`: the recording has another version of its text by now, which came with the refusal. */
+type OnNewer = (transcriptId: string, now: TranscriptDetail) => void;
+
 /**
  * Find and replace: Match case, Whole words, Replace all. It says how many places change before it runs. Afterwards Undo
  * puts the words back; where that can't be exact (the new words were there before, the old ones are deleted) it asks first.
  */
-export function ReplaceDialog({ transcriptId, segments, onReplaced, onClose, say }: {
+export function ReplaceDialog({ transcriptId, segments, onReplaced, onNewer, onClose, say }: {
   transcriptId: string;
   /** The transcript's own words (what is replaced, whichever script is on screen). */
   segments: readonly Segment[];
   onReplaced: (t: TranscriptDetail) => void;
+  onNewer: OnNewer;
   onClose: () => void;
   say: Say;
 }) {
@@ -233,6 +237,8 @@ export function ReplaceDialog({ transcriptId, segments, onReplaced, onClose, say
       onReplaced(r.transcript);
       say(t("The words are back as they were"));
     } catch (e) {
+      const now = newerTranscript(e);
+      if (now) onNewer(transcriptId, now);
       sayProblem(say, errorMessage(e));
     }
   };
@@ -261,7 +267,10 @@ export function ReplaceDialog({ transcriptId, segments, onReplaced, onClose, say
         onClose();
       }
     } catch (e) {
-      setNote(errorMessage(e));
+      // What was typed stays here, for the version that the page shows then.
+      const now = newerTranscript(e);
+      if (now) onNewer(transcriptId, now);
+      setNote(t(errorMessage(e)));
     } finally {
       setBusy(false);
     }
@@ -341,10 +350,11 @@ function revisionWords(source: TranscriptRevision["source"]): string {
 }
 
 /** The transcript's history; Restore original asks first: every correction goes, and there is no way back to it here. */
-export function HistoryDialog({ transcriptId, edited, onRestored, onClose, say }: {
+export function HistoryDialog({ transcriptId, edited, onRestored, onNewer, onClose, say }: {
   transcriptId: string;
   edited: boolean;
   onRestored: (t: TranscriptDetail) => void;
+  onNewer: OnNewer;
   onClose: () => void;
   say: Say;
 }) {
@@ -364,6 +374,11 @@ export function HistoryDialog({ transcriptId, edited, onRestored, onClose, say }
       say(t("The original text is back"));
       onClose();
     } catch (e) {
+      const now = newerTranscript(e);
+      if (now) {
+        onNewer(transcriptId, now);
+        onClose(); // the changes listed here are another version's
+      }
       sayProblem(say, errorMessage(e));
     }
   };

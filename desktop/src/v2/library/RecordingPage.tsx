@@ -175,9 +175,10 @@ export function RecordingPage({ item, startAt = null, onBack, onMessage, menu, o
   const [mediaSeconds, setMediaSeconds] = useState<number | null>(null);
   const [transcribeOpen, setTranscribeOpen] = useState(false);
   const [follow, setFollow] = useState(true);
-  const [showAs, setShowAs] = useState<ShowAs>("original");
-  // The views as last read, with the edit of the transcript they were read for (`views` below).
-  const [viewsRead, setViewsRead] = useState<{ edit: string | null; state: TranscriptViewsState } | null>(null);
+  // What the person reads the recording in, or its own way; `showAs` below is where the version on the page has it.
+  const [reading, setReading] = useState<ShowAs>("original");
+  // The views as last read, with the words they are of (`words` below).
+  const [viewsRead, setViewsRead] = useState<{ words: string | null; state: TranscriptViewsState } | null>(null);
   const [languageOpen, setLanguageOpen] = useState(false);
   // Improve (RTX-01): the recording's newest job as the server last said, and whether the page saw it wait or run (so
   // its end is said here), what the sheet offers (2.0.0-ac: the plan minutes, Speakers), the sheet and ⋯ › Versions.
@@ -243,22 +244,18 @@ export function RecordingPage({ item, startAt = null, onBack, onMessage, menu, o
   const [version, setVersion] = useState<"final" | "alternate">("final");
   useEffect(() => setVersion("final"), [item.id]);
   const alternateId = item.transcript?.alternate_status === "completed" ? item.transcript?.alternate_transcript_id ?? null : null;
-  /** The line that has the keyboard: no other version of the text comes under the person's hands, it waits until they leave it. */
+  /** The line that has the keyboard: no other version of the text comes under the person's hands, it waits until they leave it
+   * (or Find and replace, whose fields would be empty again). */
   const [typing, setTyping] = useState<number | null>(null);
   const typingNow = useRef(typing);
   typingNow.current = typing;
-  const transcriptId = useHeld((version === "alternate" && alternateId) || (item.transcript?.final_transcript_id ?? item.transcript?.live_transcript_id ?? null), typing !== null, item.id);
+  const transcriptId = useHeld((version === "alternate" && alternateId) || (item.transcript?.final_transcript_id ?? item.transcript?.live_transcript_id ?? null), typing !== null || tool === "replace", item.id);
   // After an edit: "Always write X as Y for Acme?" (one at a time), else the new words to add to the vocabulary.
   const [learn, setLearn] = useState<LearnOffer[]>([]);
   const [vocabTerms, setVocabTerms] = useState<string[]>([]);
   // Until the server has its sound nothing of it can be played; once it has, the page asks for it.
   const soundThere = rowState(item)?.key !== "waiting_to_upload";
   useOpenPage(item.id);
-  useEffect(() => {
-    setLearn([]);
-    setVocabTerms([]);
-    setEditLine(null);
-  }, [transcriptId]);
 
   useEffect(() => {
     let live = true;
@@ -292,7 +289,7 @@ export function RecordingPage({ item, startAt = null, onBack, onMessage, menu, o
   // The transcript; read again when the recording's transcript changes state under the same id (Try again: failed →
   // processing → completed), so the lines show without a floating message.
   const finalStatus = item.transcript?.final_status ?? null;
-  /** Another version that a refused line brought with it (`saveLine`): it is on screen, the Library names it a moment later. */
+  /** Another version that a refusal brought with it (`saveLine`, `showNewer`): it is on screen, the Library names it a moment later. */
   const brought = useRef<string | null>(null);
   useEffect(() => {
     const here = transcriptId !== null && brought.current === transcriptId;
@@ -331,23 +328,37 @@ export function RecordingPage({ item, startAt = null, onBack, onMessage, menu, o
   // every few seconds. A recording that opens with a default view the console chose shows it once it is ready.
   const tDetail = transcript.state === "ready" ? transcript.value : null;
   const viewsInfo = tDetail?.views ?? null;
-  // Once the transcript's words were changed (a line, a fix taken, Find and replace, an older version put back), views read
+  // A version that has no such view, or is only looked at, shows its words as heard; the next one is read as before.
+  const showAs: ShowAs = reading !== "original" && tDetail && (tDetail.kind !== "final" || !viewsInfo?.available.includes(reading)) ? "original" : reading;
+  // Once the words are others (another version, a line, a fix taken, Find and replace, an older version put back), views read
   // before that have the old ones: they are asked for again, and the new words show in their own script until then.
-  const edit = tDetail?.edited_at ?? null;
-  const views = viewsRead?.edit === edit ? viewsRead.state : null;
-  const setViews = (state: TranscriptViewsState) => setViewsRead({ edit, state });
+  const words = tDetail ? `${tDetail.id} ${tDetail.edited_at ?? ""}` : null;
+  const wordsNow = useRef(words);
+  wordsNow.current = words;
+  const views = viewsRead?.words === words ? viewsRead.state : null;
+  /** What was asked for other words than those of now comes too late. */
+  const setViews = (state: TranscriptViewsState) => { if (wordsNow.current === words) setViewsRead({ words, state }); };
   useEffect(() => {
     if (tDetail && showAs !== "original" && !views) void chooseView(showAs, false);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [edit]);
-  useEffect(() => {
-    setShowAs("original");
-    setViewsRead(null);
-    viewPicked.current = false;
-  }, [transcriptId]);
+  }, [words]);
+  /** Whose lines stand on the page: what was opened, chosen or offered in those of another version goes with them. */
+  const linesOf = useRef<string | null>(null);
+  useLayoutEffect(() => {
+    if (!tDetail || linesOf.current === tDetail.id) return;
+    const isAnother = linesOf.current !== null;
+    linesOf.current = tDetail.id;
+    if (!isAnother) return;
+    setLearn([]);
+    setVocabTerms([]);
+    setEditLine(null);
+    setOpenFix(null); // each version counts its own from 0
+    setPicked(null);
+    setPageMenu(null);
+  }, [tDetail?.id]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     const preferred = viewsInfo?.default;
-    if (!tDetail || viewPicked.current || !preferred || preferred === "original" || viewsInfo?.status !== "ready") return;
+    if (!tDetail || viewPicked.current || !preferred || preferred === "original" || preferred === showAs || viewsInfo?.status !== "ready") return;
     void chooseView(preferred, false);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tDetail?.id, viewsInfo?.status]);
@@ -378,7 +389,7 @@ export function RecordingPage({ item, startAt = null, onBack, onMessage, menu, o
     if (!became) return;
     void api.refreshLibrary().catch(() => undefined);
     const preferred = defaultViewOf(viewsInfo);
-    if (!viewPicked.current && !editing && preferred && views?.available.includes(preferred)) setShowAs(preferred);
+    if (!viewPicked.current && !editing && preferred && views?.available.includes(preferred)) setReading(preferred);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [views, viewsStatus]);
   const barView = viewsMaking ? improvingView(views?.progress ?? viewsInfo?.progress, showAs, viewsInfo?.default) : null;
@@ -401,16 +412,17 @@ export function RecordingPage({ item, startAt = null, onBack, onMessage, menu, o
   const chooseView = async (view: ShowAs, picked = true) => {
     const press = ++viewPress.current;
     if (picked) viewPicked.current = true;
-    setShowAs(view);
+    setReading(view);
     const id = tDetail?.id;
     if (view === "original" || !id || views?.status === "ready") return;
     try {
       let state = await api.transcriptViews(id);
-      if (state.status === "none" || state.status === "failed") state = await api.makeTranscriptViews(id);
+      // One that failed is made again only when somebody presses it: the page says so, with Try again.
+      if (state.status === "none" || (state.status === "failed" && picked)) state = await api.makeTranscriptViews(id);
       setViews(state);
     } catch (e) {
       sayProblem(onMessage, errorMessage(e));
-      if (viewPress.current === press) setShowAs("original");
+      if (viewPress.current === press) setReading("original");
     }
   };
   const viewText = (i: number): string | null => (showAs !== "original" && views?.status === "ready" ? views[showAs]?.[i] ?? null : null);
@@ -450,6 +462,18 @@ export function RecordingPage({ item, startAt = null, onBack, onMessage, menu, o
   const stillShown = (transcriptId: string) => mounted.current && shownTranscript.current === transcriptId;
   const showTranscript = (t: TranscriptDetail) => {
     if (stillShown(t.id)) setTranscript({ state: "ready", value: t });
+  };
+  /**
+   * Nothing was changed in version `id`, because the recording has another one by now, which came with the refusal: it takes that
+   * one's place, with its own suggested fixes. Not while a line has the keyboard; it comes from the Library then, as always.
+   */
+  const showNewer = (id: string, now: TranscriptDetail) => {
+    if (stillShown(id) && typingNow.current === null) {
+      brought.current = now.id;
+      setTranscript({ state: "ready", value: now });
+    }
+    // The Library still opens the version before.
+    void api.refreshLibrary().catch(() => undefined);
   };
   // Lines whose typed words the server doesn't have: on their way, or not saved. Those stay open until they are.
   const unsaved = useUnsavedLines(tDetail?.id ?? null);
@@ -541,7 +565,7 @@ export function RecordingPage({ item, startAt = null, onBack, onMessage, menu, o
     }
   };
   // Suggested fixes (since v1.4): open ones are marked in their line; one at a time opens with Accept and Dismiss. They
-  // are decided only in the words as heard, never in a Show as view or while editing.
+  // are decided only in the words as heard, never in a Show as view, while editing or in a version that is only looked at.
   const [openFix, setOpenFix] = useState<number | null>(null);
   const reviewButton = useRef<HTMLButtonElement>(null);
   const focusFix = useRef(false);
@@ -569,7 +593,7 @@ export function RecordingPage({ item, startAt = null, onBack, onMessage, menu, o
   });
   const [fixBusy, setFixBusy] = useState(false);
   const openFixes = useMemo(() => (tDetail?.suggestions ?? []).filter((f) => f.status === "open"), [tDetail]);
-  const fixesShown = useMemo(() => (showAs === "original" && !editing ? openFixes : []), [showAs, editing, openFixes]);
+  const fixesShown = useMemo(() => (showAs === "original" && !editing && canEdit ? openFixes : []), [showAs, editing, canEdit, openFixes]);
   const pendingFix = fixesShown.find((f) => f.id === openFix) ?? null;
   const decideFix = async (fix: TranscriptSuggestion, accept: boolean) => {
     const id = shownTranscript.current;
@@ -590,6 +614,12 @@ export function RecordingPage({ item, startAt = null, onBack, onMessage, menu, o
       }
       onMessage(accept ? t("Changed to “:to”", { to: fix.to }) : t("Suggestion dismissed"));
     } catch (e) {
+      const now = newerTranscript(e);
+      if (now) {
+        // Accept goes with that version: the keyboard is on Review, or on the title, as after the last fix.
+        focusReview.current = stillShown(id) && typingNow.current === null;
+        showNewer(id, now);
+      }
       sayProblem(onMessage, errorMessage(e));
     } finally {
       if (mounted.current) setFixBusy(false);
@@ -967,7 +997,9 @@ export function RecordingPage({ item, startAt = null, onBack, onMessage, menu, o
   // Of the finished final transcript only (as the console and the phone), whichever version is on screen.
   const aiTranscript = aiTranscriptOf(item);
   const aiAs = async (format: AiExportFormat) => {
-    if (aiTranscript) await exportForAi(aiTranscript, format, onMessage);
+    // A version that came with a refusal is the recording's, also while the Library doesn't name it yet.
+    const id = brought.current !== null && brought.current === tDetail?.id ? brought.current : aiTranscript;
+    if (id) await exportForAi(id, format, onMessage);
   };
   const canExport = !!tDetail && tDetail.segments.length > 0;
   const [whatsApp, setWhatsApp] = useState(false);
@@ -1509,7 +1541,7 @@ export function RecordingPage({ item, startAt = null, onBack, onMessage, menu, o
         text={lines.length ? copiedTranscript(lines, viewText, false, unsure, false, undefined, (i) => checkText(checks(i))) : null} hasAudio={detail.state === "ready" && !!detail.value.url} />}
       {tool === "replace" && transcript.state === "ready" && transcript.value && (
         <ReplaceDialog transcriptId={transcript.value.id} segments={transcript.value.segments} onClose={() => setTool(null)} say={onMessage}
-          onReplaced={showTranscript} />
+          onReplaced={showTranscript} onNewer={showNewer} />
       )}
       {pageMenu && <ContextMenu label={pageMenu.label} items={pageMenu.items} at={pageMenu.at} onClose={() => setPageMenu(null)} />}
       {tool === "speakers" && transcript.state === "ready" && transcript.value && (
@@ -1520,7 +1552,7 @@ export function RecordingPage({ item, startAt = null, onBack, onMessage, menu, o
       )}
       {tool === "history" && transcript.state === "ready" && transcript.value && (
         <HistoryDialog transcriptId={transcript.value.id} edited={!!transcript.value.edited_at} onClose={() => setTool(null)} say={onMessage}
-          onRestored={showTranscript} />
+          onRestored={showTranscript} onNewer={showNewer} />
       )}
       {sharing && (
         <ShareDialog target={{ kind: "session", id: item.id, title: item.title ?? null, hasAudio: detail.state === "ready" && !!detail.value.url }}
