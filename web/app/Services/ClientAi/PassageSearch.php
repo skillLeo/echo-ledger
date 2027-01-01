@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Services\ClientAi;
 
 use App\Enums\TranscriptStatus;
+use App\Filament\Support\ConsoleDates;
 use App\Models\CaptureSession;
 use App\Models\Client;
 use App\Models\ClientFile;
@@ -148,7 +149,7 @@ final class PassageSearch
                 continue;
             }
             $segments = $transcript->segments ?? [];
-            $label = $session->displayTitle().' · '.$session->started_at->copy()->setTimezone($zone)->format('M j');
+            $label = $session->displayTitle().' · '.ConsoleDates::day($session->started_at->copy()->setTimezone($zone), 'en');
             for ($start = 0, $window = 0; $start < count($segments); $start += self::STEP, $window++) {
                 $slice = array_slice($segments, $start, self::WINDOW);
                 $out[] = [

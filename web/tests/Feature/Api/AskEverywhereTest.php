@@ -5,6 +5,7 @@ declare(strict_types=1);
 use App\Enums\TranscriptKind;
 use App\Enums\TranscriptStatus;
 use App\Enums\WorkspaceRole;
+use App\Filament\Support\ConsoleDates;
 use App\Models\CallNote;
 use App\Models\CaptureSession;
 use App\Models\Device;
@@ -135,7 +136,7 @@ describe('POST /api/sessions/{id}/ask', function () {
 
         $this->api($this->token)->postJson("/api/sessions/{$call->id}/ask", ['question' => 'When do we launch?', 'language' => 'roman_urdu'])->assertOk()
             ->assertExactJson(['data' => ['answer' => 'Launch is on November 15.', 'citations' => [
-                ['type' => 'call', 'session_id' => $call->id, 'title' => 'Kick-off · '.$call->started_at->copy()->setTimezone(app(SettingsRepository::class)->displayTimezone())->format('M j'),
+                ['type' => 'call', 'session_id' => $call->id, 'title' => 'Kick-off · '.ConsoleDates::day($call->started_at->copy()->setTimezone(app(SettingsRepository::class)->displayTimezone()), 'en'),
                     'at_ms' => 125_000, 'quote' => 'We launch on November 15'],
             ]]]);
 

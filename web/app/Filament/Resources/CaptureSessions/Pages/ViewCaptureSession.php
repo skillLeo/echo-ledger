@@ -18,6 +18,7 @@ use App\Filament\Resources\CaptureSessions\CaptureSessionResource;
 use App\Filament\Resources\CaptureSessions\Tables\CaptureSessionsTable;
 use App\Filament\Resources\Clients\ClientResource;
 use App\Filament\Support\ConfirmItsYou;
+use App\Filament\Support\ConsoleDates;
 use App\Filament\Support\ConsoleV2;
 use App\Filament\Support\Notice as Notification;
 use App\Filament\Support\PlanLock;
@@ -189,7 +190,7 @@ class ViewCaptureSession extends ViewRecord
 
         return new HtmlString(view('filament.recording.subheading', [
             'row' => RecordingRow::for($session),
-            'when' => implode(' · ', array_filter([$at->format('M j'), $at->format(Shell::timeFormat()), CaptureSessionsTable::duration($session->duration_ms), $session->client?->name])),
+            'when' => implode(' · ', array_filter([ConsoleDates::day($at, 'en'), $at->format(Shell::timeFormat()), CaptureSessionsTable::duration($session->duration_ms), $session->client?->name])),
         ])->render());
     }
 

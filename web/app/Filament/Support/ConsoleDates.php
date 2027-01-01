@@ -58,10 +58,16 @@ final class ConsoleDates
         return (string) $formatter->format($at);
     }
 
-    /** "Nov 17" · "17 نومبر" */
+    /** "Nov 17" · "17 نومبر", of another year with that year: "Nov 17, 2026" · "17 نومبر 2026" */
     public static function day(CarbonInterface $at, ?string $locale = null): string
     {
-        return self::format($at, 'M j', 'j F', $locale);
+        return self::isOtherYear($at) ? self::date($at, $locale) : self::format($at, 'M j', 'j F', $locale);
+    }
+
+    /** Whether [$at] is a day of another year than [$now] (today, where [$at] is read): two calls a year apart never read the same. */
+    public static function isOtherYear(CarbonInterface $at, ?CarbonInterface $now = null): bool
+    {
+        return $at->year !== ($now ?? now($at->getTimezone()))->year;
     }
 
     /** "Nov 17, 2026" · "17 نومبر 2026" */
