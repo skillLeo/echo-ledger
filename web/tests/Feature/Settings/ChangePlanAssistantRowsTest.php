@@ -13,6 +13,7 @@ use App\Models\Workspace;
 use App\Services\Assist\AssistPlans;
 use App\Services\InterfaceFlags;
 use Filament\Facades\Filament;
+use Illuminate\Support\Carbon;
 use Livewire\Livewire;
 use Tests\Feature\Security\Support\SecurityFixtures as Fx;
 
@@ -23,6 +24,8 @@ use Tests\Feature\Security\Support\SecurityFixtures as Fx;
  */
 
 beforeEach(function () {
+    // In the middle of a month, so what was used an hour before counts in the same month.
+    $this->travelTo(Carbon::parse('2026-12-15 08:00:00', 'UTC'));
     $this->person = Fx::user();
     $this->flags = app(InterfaceFlags::class);
     $this->flags->set(InterfaceFlags::CA_TIERS, false, 0, [], [$this->person->id]);

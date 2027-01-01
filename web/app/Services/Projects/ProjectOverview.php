@@ -157,7 +157,7 @@ final class ProjectOverview
     /** @return list<array<string, mixed>> the memory's lines of one kind: pinned first, then the newest */
     private function lines(Client $client, string $kind, bool $withDate): array
     {
-        return ClientMemoryItem::query()->ofProjectMaker($client)->where('kind', $kind)
+        return ClientMemoryItem::query()->handedOn($client)->where('kind', $kind)
             ->orderByDesc('pinned')->orderByDesc('happened_on')->orderByDesc('created_at')->limit(self::LINES)->get()
             ->map(function (ClientMemoryItem $line) use ($withDate): array {
                 $api = $line->toApi();

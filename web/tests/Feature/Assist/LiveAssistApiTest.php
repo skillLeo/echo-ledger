@@ -572,6 +572,8 @@ describe('a session whose app went away', function () {
 
 describe('the budget', function () {
     it('refuses a start once the month\'s assist time is used, with the fallback the apps show', function () {
+        // In the middle of a month, so the hours before it count in the same month.
+        $this->travelTo(Carbon::parse('2026-12-15 08:00:00', 'UTC'));
         $free = assistPerson('free');
         AssistSession::query()->create(['workspace_id' => $free->workspace_id, 'user_id' => $free->user_id, 'mode' => 'fast', 'practice' => true,
             'platform' => 'desktop', 'status' => 'ended', 'started_at' => now()->subMinutes(40), 'ended_at' => now()->subMinutes(10), 'seconds_used' => 1800]);

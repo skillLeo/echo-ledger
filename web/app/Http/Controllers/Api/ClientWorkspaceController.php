@@ -47,7 +47,7 @@ final class ClientWorkspaceController extends Controller
             'client' => ['id' => $client->id, 'name' => $client->name, 'ai_notes' => $client->ai_notes, ...ProjectLooks::payload(ProjectLooks::loadActivity($client))],
             'ai' => ['configured' => $this->workspace->configured(), 'client_spent_usd' => $this->workspace->clientSpend($client)] + $this->workspace->budget($client->workspace_id),
             'brief' => $brief?->toApi() ?? ['sections' => ClientBrief::emptySections(), 'edited' => false, 'status' => 'ready', 'error' => null, 'generated_at' => null, 'updated_at' => null],
-            'memory' => ClientMemoryItem::query()->ofProjectMaker($client)->orderByDesc('pinned')->orderByDesc('happened_on')->orderByDesc('created_at')
+            'memory' => ClientMemoryItem::query()->handedOn($client)->orderByDesc('pinned')->orderByDesc('happened_on')->orderByDesc('created_at')
                 ->limit(300)->get()->map(fn (ClientMemoryItem $m): array => $m->toApi())->all(),
             'notes' => $notes->map(fn (CallNote $n): array => self::noteWithSession($n))->all(),
             'files' => ClientFile::query()->where('client_id', $client->id)->latest()->get()->map(fn (ClientFile $f): array => $f->toApi())->all(),

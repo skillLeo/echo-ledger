@@ -3,7 +3,8 @@
 Server: `web/` (Laravel). Clients: `desktop/` (Tauri, all HTTP in Rust) and `mobile/` (Kotlin, OkHttp).
 If implementation and this file disagree, fix one of them in the same change — never leave drift.
 
-**Contract revision: 2.0.0-dd (2026-12-28; accepted when merged)** — bumped whenever a section below changes; briefs name the revision they build on. After the freeze, only its owner changes this file, always with a bump.
+**Contract revision: 2.0.0-dh (2027-01-01; accepted when merged)** — bumped whenever a section below changes; briefs name the revision they build on. After the freeze, only its owner changes this file, always with a bump.
+2.0.0-dh (proposed 2027-01-01, accepted when merged; built on 2.0.0-dd; `de` to `dg` belong to other branches; see "`GET /api/clients/{id}/workspace`"; docs/API_ASSIST.md 1.10.13): a line that comes from a Call Assistant report is what the model proposed, not what was agreed. It is not in the project's `memory`, the overview, Ask, the bundle ("Copy for AI") or the connector's `get_project_brief`; a report adds no such line. The account's export has the stored ones in a project's `memory.json`, with the kind `proposal`. No field, no code and no shape changes: a list can only be shorter. The apps need no change.
 2.0.0-dd (proposed 2026-12-28, accepted when merged; built on 2.0.0-dc; see "`POST /api/stt/token`"): captions in a language that a person chose, Urdu or Arabic, can go to Soniox first and to AssemblyAI second. One switch for each language in Admin, both off: while a switch is off, or for an app that does not send `changes_engine`, no answer changes. A start where Soniox is first has `keeps_sound` in its answer, whoever takes it; Soniox's own grant has `falls_back`. No request changes and no code is new.
 2.0.0-dc (proposed 2026-12-28, accepted when merged; built on 2.0.0-db; see "v2.1: flags, Activity, upload retries, the badge, states and the profile"): `GET /api/account` has `spoken_to_as`, whether the person is a man (`"him"`), a woman (`"her"`) or has not said it (`null`), and `PATCH /api/account` takes it. Arabic and Urdu have other words for each. Only while Madad's `md_window` or `md_people` is on for the person: for everybody else no answer changes, and the field is one the server does not know. Additions only.
 2.0.0-db (proposed 2026-12-28, accepted when merged; built on 2.0.0-da; see "Sign-up and sign-in with an email code"): EchoLedger is for people of 18 and over. `POST /api/auth/sign-up` takes `adult`, the tick "I am 18 or older" beside the Terms. An app that asks sends `true`, and the server keeps the time; any other value is `422 validation_failed`. An older app sends no `adult`: its account is made as before and the time stays empty. An app that sends it to an older server is not refused. No answer changes, no birth date is asked for, and nobody who has an account is asked.
@@ -3686,6 +3687,8 @@ An item that points at no real line is dropped. Decisions, changes and points to
 `memory` lists pinned lines first, then the newest; `notes` the last 10; `files` newest first. A file's
 `request_submission_id` (since 2.0.0-cc) is the request message it came with (its message, a screenshot or a document). `kind` is scope |
 decision | question | change; `source.type` is call (with `at_ms`) | file | user. `404 client_not_found`.
+A line that comes from a Call Assistant report is what the model proposed, not what was agreed: it is not in `memory`, the
+overview, Ask, the bundle or `get_project_brief` (the account's export has it, with the kind `proposal`).
 
 ### `PUT /api/clients/{id}/brief` — `sessions:write` (since v1.4)
 `{"sections": {"goal": "…", "scope": ["…"], …}}`: a person's edit (goal ≤ 300 characters, lists of at most 20 lines of

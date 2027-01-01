@@ -19,6 +19,7 @@ use App\Services\SettingsRepository;
 use App\Services\Storage\FreeUp;
 use App\Services\Workspaces\Workspaces;
 use App\Support\Formats;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Mail;
 use Livewire\Features\SupportTesting\Testable;
@@ -244,6 +245,8 @@ it('lists the running and upcoming add-ons under Extra storage', function () {
 });
 
 it('in Urdu writes an add-on\'s days in Urdu, as every other date in the Urdu console', function () {
+    // While the add-on runs, before the 15 January on which it ends below.
+    $this->travelTo(Carbon::parse('2026-12-20 12:00:00', 'UTC'));
     storageWorld($this, 10 * STO_GB, STO_GB);
     UserAddon::query()->create(['user_id' => $this->person->id, 'bytes' => 5 * STO_GB, 'period' => 'month', 'starts_at' => now()->subDay(), 'ends_at' => '2027-01-15 12:00:00']);
     $extra = (string) preg_replace('~^.*?(data-storage-section="extra".*?</section>).*$~s', '$1', storageHtml($this, '/app/settings/storage', 'ur'));

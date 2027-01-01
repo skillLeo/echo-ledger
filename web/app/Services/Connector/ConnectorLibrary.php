@@ -235,7 +235,7 @@ final class ConnectorLibrary
             return ContentFence::wrap(implode("\n\n", $out))."\n\nMemory and call notes are not in your plan.";
         }
 
-        $memory = ClientMemoryItem::query()->ofProjectMaker($project)->orderByDesc('pinned')->orderByDesc('happened_on')->orderByDesc('created_at')->limit(self::BRIEF_MEMORY)->get();
+        $memory = ClientMemoryItem::query()->handedOn($project)->orderByDesc('pinned')->orderByDesc('happened_on')->orderByDesc('created_at')->limit(self::BRIEF_MEMORY)->get();
         if ($memory->isNotEmpty()) {
             $out[] = "Memory\n".$memory->map(fn (ClientMemoryItem $m): string => '- '.ucfirst($m->kind).($m->happened_on ? ' ('.$m->happened_on->toDateString().')' : '').': '.$m->text)->implode("\n");
         }

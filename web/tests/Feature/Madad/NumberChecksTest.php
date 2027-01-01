@@ -192,7 +192,7 @@ describe('what the AI is asked and what it writes', function (): void {
         expect($deadlines())->toBe(['Nov 15 (verify)'])->and($answer('When is the launch?'))->toBe('Launch is on November 15 (verify).');
     });
 
-    it('stands in the report after a call, in its email and in the project\'s memory as it came', function (bool $on): void {
+    it('stands in the report after a call and in its email as it came, and not in the project\'s memory', function (bool $on): void {
         assistRelaySetUp();
         if ($on) {
             checkNumbers();
@@ -220,7 +220,7 @@ describe('what the AI is asked and what it writes', function (): void {
             ->and($report['action_items'])->toBe(["Send an invoice for 2,700 dollars{$sign}"])
             ->and($report)->not->toHaveKey('email_left_out')
             ->and($answer)->toBe("They pay 60% first{$sign}.")
-            ->and(ClientMemoryItem::query()->withoutGlobalScopes()->sole()->text)->toBe("My action: Send an invoice for 2,700 dollars{$sign}");
+            ->and(ClientMemoryItem::query()->withoutGlobalScopes()->pluck('text')->all())->toBe([]);
         $on ? expect($report['follow_up_email']['left_out'])->toBe(['You pay 60% first.']) : expect($report['follow_up_email'])->toBe($email);
     })->with([false, true]);
 });

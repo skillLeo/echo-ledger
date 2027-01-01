@@ -185,8 +185,8 @@ final class AssistRecords
             self::readLocked($session);
             $session->turns()->delete();
             $session->suggestions()->delete();
-            // The action items its report added to a project's memory go with it; lines a person pinned stay.
-            ClientMemoryItem::query()->withoutGlobalScopes()->where('assist_session_id', $session->id)->where('pinned', false)->delete();
+            // The lines of its report in a project's memory go with it, pinned ones too: no screen shows them (handedOn()).
+            ClientMemoryItem::query()->withoutGlobalScopes()->where('assist_session_id', $session->id)->delete();
             $session->forceFill(['report' => null, 'summary' => null, 'facts' => null, 'report_status' => 'none'])->save();
             $session->delete();
         });

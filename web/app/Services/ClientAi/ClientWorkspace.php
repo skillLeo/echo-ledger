@@ -1070,7 +1070,7 @@ final class ClientWorkspace
         $this->assertCanWriteNotes($client->workspace_id);
         $passages = (new PassageSearch($this->settings))->top($client, $question, self::PASSAGES);
         $brief = ClientBrief::query()->withoutGlobalScopes()->where('client_id', $client->id)->first();
-        $memory = ClientMemoryItem::query()->withoutGlobalScopes()->ofProjectMaker($client)->orderByDesc('pinned')->orderBy('happened_on')
+        $memory = ClientMemoryItem::query()->withoutGlobalScopes()->handedOn($client)->orderByDesc('pinned')->orderBy('happened_on')
             ->limit(200)->get()->map(fn (ClientMemoryItem $m): string => '- '.ucfirst($m->kind).($m->happened_on ? ' ('.$m->happened_on->toDateString().')' : '').': '.$m->text)->all();
 
         return $this->answer(self::payer($client),
@@ -1233,7 +1233,7 @@ final class ClientWorkspace
                 }
             }
         }
-        $memory = ClientMemoryItem::query()->withoutGlobalScopes()->ofProjectMaker($client)->orderBy('kind')->orderBy('happened_on')->get();
+        $memory = ClientMemoryItem::query()->withoutGlobalScopes()->handedOn($client)->orderBy('kind')->orderBy('happened_on')->get();
         if ($memory->isNotEmpty()) {
             $out[] = '';
             $out[] = '## Memory';
