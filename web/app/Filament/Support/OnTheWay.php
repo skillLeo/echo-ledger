@@ -110,14 +110,20 @@ final class OnTheWay
     /**
      * "from WhatsApp Video 2027-01-01 at 09.14.22": the file an imported recording came from, while it has a title of its
      * own by now and this person has not opened it, so whoever looks for the file still finds it. Null for any other.
+     * In three parts (the words before the name, the name, the words after it): only the name gets shorter where there is
+     * no room, and a name in Latin letters doesn't turn an Urdu line round (filament.v2.row-line).
+     *
+     * @return array{0: string, 1: string, 2: string}|null
      */
-    public static function from(CaptureSession $session, bool $unread): ?string
+    public static function from(CaptureSession $session, bool $unread): ?array
     {
         if (! $unread || $session->origin !== CaptureSession::ORIGIN_IMPORTED || blank($session->file_name) || $session->titleSource() !== 'auto' || $session->titleNobodyChose()) {
             return null;
         }
 
-        return __('from :name', ['name' => self::nameOf($session)]);
+        [$before, $after] = [...explode(':name', __('from :name'), 2), ''];
+
+        return [$before, self::nameOf($session), $after];
     }
 
     /**
@@ -237,7 +243,7 @@ final class OnTheWay
         $ready = $session->status !== SessionStatus::Failed && $session->finalTranscript?->status === TranscriptStatus::Completed;
 
         return ['id' => (string) $session->id, 'ready' => $ready, 'name' => $session->displayTitle(), 'film' => self::isFilm($session->file_name),
-            'line' => $ready ? (self::from($session, true) ?? (string) V2RecordingRow::snippet($session)) : ''];
+            'from' => $ready ? self::from($session, true) : null, 'line' => $ready ? (string) V2RecordingRow::snippet($session) : ''];
     }
 
     /**

@@ -156,11 +156,14 @@ it('tells where a file went that is ready: its own title, and the old name until
     $page = Livewire::test(ListCaptureSessions::class);
     $feed = wayFeed($page->html());
     expect($feed['items'])->toBe([])
-        ->and($feed['ended'])->toBe([['id' => (string) $made->id, 'ready' => true, 'name' => 'Delivery dates with Kestrel Foods', 'film' => true, 'line' => 'from WhatsApp Video 2027-01-01 at 09.14.22']]);
-    expect(wayRows($page->html())[(string) $made->id])->toContain('Delivery dates with Kestrel Foods')->toContain('from WhatsApp Video 2027-01-01 at 09.14.22');
-    // A file name in Latin letters never turns an Urdu line round: it reads from right to left, the name in its own order.
+        ->and($feed['ended'])->toBe([['id' => (string) $made->id, 'ready' => true, 'name' => 'Delivery dates with Kestrel Foods', 'film' => true, 'from' => ['from ', 'WhatsApp Video 2027-01-01 at 09.14.22', ''], 'line' => 'The first pallets leave on Monday.']]);
+    expect(wayRows($page->html())[(string) $made->id])->toContain('Delivery dates with Kestrel Foods')
+        ->toContain('title="from WhatsApp Video 2027-01-01 at 09.14.22"><span>from </span><bdi>WhatsApp Video 2027-01-01 at 09.14.22</bdi>');
+    // In Urdu the word comes after the name: in parts of its own, as a name in Latin letters would turn the line round and push it out of a narrow row.
     app()->setLocale('ur');
-    expect(wayFeed(Livewire::test(ListCaptureSessions::class)->html())['ended'][0]['line'])->toBe("\u{200F}\u{2068}WhatsApp Video 2027-01-01 at 09.14.22\u{2069} سے");
+    $urdu = Livewire::test(ListCaptureSessions::class)->html();
+    expect(wayFeed($urdu)['ended'][0]['from'])->toBe(['', 'WhatsApp Video 2027-01-01 at 09.14.22', ' سے']);
+    expect(wayRows($urdu)[(string) $made->id])->toContain('<bdi>WhatsApp Video 2027-01-01 at 09.14.22</bdi><span> سے</span>');
     app()->setLocale('en');
 
     SessionOpen::mark((string) $made->id, $this->owner->id);

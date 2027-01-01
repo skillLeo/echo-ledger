@@ -45,7 +45,7 @@ final class V2RecordingRow
      * @return array{id: string, title: string, icon: string, source: string, line: string, device: string|null, pinned: bool, kept: bool,
      *     time: string, full_time: string, iso: string, app: string, device_kind: string|null, source_words: string, quick_source: string, quick_source_words: string, length: string, status: array{label: string, tone: string, icon: string}|null,
      *     important: bool, unread: bool, snippet: string|null, labels: list<array{name: string, class: string, own: string|null}>, more_labels: list<string>, left: array{text: string, days: int, soon: bool}|null,
-     *     way: array{step: string, percent: int|null, line: string, short: string|null, done: float, left: int|null, ran: int, sound: float|null, plain: bool}|null, again: bool,
+     *     from: array{0: string, 1: string, 2: string}|null, way: array{step: string, percent: int|null, line: string, short: string|null, done: float, left: int|null, ran: int, sound: float|null, plain: bool}|null, again: bool,
      *     converting: array{state: string, view: string, label: string, percent: int|null}|null, state: string, project: string|null, label_keys: list<string>, audio: bool, ai: bool}
      */
     public static function for(CaptureSession $session): array
@@ -78,8 +78,9 @@ final class V2RecordingRow
             'quick_source' => $quick,
             'quick_source_words' => LibraryFilterBar::optionLabel('source', $quick),
             'source' => $source,
-            // Until it is opened an imported file with a title of its own says which file it was.
-            'line' => OnTheWay::from($session, $unread) ?? implode(' · ', array_filter([$source, $device, $with, $labels[0] ?? null])),
+            'line' => implode(' · ', array_filter([$source, $device, $with, $labels[0] ?? null])),
+            // Until it is opened an imported file with a title of its own says which file it was, in place of its line.
+            'from' => OnTheWay::from($session, $unread),
             'device' => $device,
             'pinned' => (bool) $session->pinned,
             // PIN-01: kept forever, so the selection's ⋮ offers Delete with plan (data-kept).

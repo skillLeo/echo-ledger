@@ -157,7 +157,7 @@ html[lang='ur'] .fi-wi-stats-overview-stat-value {
 html[lang='ur'] :is(.v2-rail-label, .v2-sb-label, .v2-pv2-name, .v2-pv2-rec-title, .v2-lib-title, .v2-lib-line, .v2-lib-opt-label,
     .v2-lib-opt-parts, .v2-row-title, .v2-row-meta, .v2-project-card-name, .v2-project-icon-letters, .v2-ap-tile-name,
     .v2-ap-tile-description, .v2-ap-tile-meta, .v2-pp-name, .v2-po-rec-title, .v2-person-name, .v2-person-sub, .v2-um-email,
-    .v2-moment-file, .v2-pill-values, .v2-way-says, .el-row-title, .el-tb-workspace-name, .el-waiting-chip-label, .el-sb-label, .el-col-label,
+    .v2-moment-file, .v2-pill-values, .v2-way-says, .v2-row-from > bdi, .el-row-title, .el-tb-workspace-name, .el-waiting-chip-label, .el-sb-label, .el-col-label,
     .fi-badge-label, .v2-po-ask-input:placeholder-shown),
 html[lang='ur'] .el-row-sub > .el-row-meta,
 html[lang='ur'] .el-chip > span,
@@ -4734,7 +4734,7 @@ html[lang='ur'] .v2-library .v2-row-length {
 
     /* Nothing that is said here ends in "…": a sentence goes on in the next line, and a time that has no room beside its
        word stands under it. */
-    .v2-way-says {
+    .v2-way-row:not(.is-ready) .v2-way-says {
         text-wrap: balance;
         white-space: normal;
     }
@@ -4832,6 +4832,25 @@ html[lang='ur'] .v2-library .v2-row-length {
 .v2-status.is-way {
     min-width: 0;
     font-variant-numeric: tabular-nums;
+}
+
+/* "from <the file's name>": the word stays whole, the name gets shorter at its own end. */
+.v2-row-from {
+    display: flex;
+    min-inline-size: 0;
+}
+
+/* Its space beside the name counts. */
+.v2-row-from > span {
+    flex: none;
+    white-space: pre;
+}
+
+.v2-row-from > bdi {
+    min-inline-size: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
 }
 
 /* Where a recording is, and what went wrong with it, is said whole: where a phone has no room beside the time, the words

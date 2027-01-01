@@ -31,10 +31,10 @@
                                         <span @class(['v2-status', 'is-'.$row['status']['tone']]) data-recent-status="{{ $row['status']['state'] }}">
                                             <x-el.v2.icon :name="$row['status']['icon']" />{{ $row['status']['label'] }}
                                         </span>
-                                        @if ($row['line'] !== '')<span class="v2-row-meta" dir="auto">{{ $row['line'] }}</span>@endif
+                                        @include('filament.v2.row-line')
                                     </span>
-                                @elseif ($row['line'] !== '')
-                                    <span class="v2-row-meta" dir="auto">{{ $row['line'] }}</span>
+                                @else
+                                    @include('filament.v2.row-line')
                                 @endif
                             </span>
                             <span class="v2-row-value">

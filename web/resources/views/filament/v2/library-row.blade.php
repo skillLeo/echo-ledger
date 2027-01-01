@@ -59,7 +59,7 @@
                 <span class="v2-status is-danger" data-convert-failed><x-el.v2.icon name="warning" />{{ $row['converting']['label'] }}</span>
             @endif
             {{-- Its Try again stands where its length would: how long it is follows what happened. --}}
-            <span class="v2-row-meta" dir="auto">{{ $row['line'].($again !== null && $row['length'] !== '' ? ' · '.$row['length'] : '') }}</span>
+            @include('filament.v2.row-line', ['more' => $again !== null && $row['length'] !== '' ? ' · '.$row['length'] : ''])
             @unless ($rowMenu)
                 @foreach ($row['labels'] as $label)
                     @include('filament.v2.library-row-label', ['label' => $label])

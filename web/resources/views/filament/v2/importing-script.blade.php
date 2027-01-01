@@ -228,7 +228,7 @@
             lineOf(row) {
                 const { f, item } = row;
                 const w = this.w;
-                if (item && item.ready) return item.ready.line;
+                if (item && item.ready) return item.ready.from ? '' : item.ready.line;
                 if (item && item.step !== 'upload' && (! f || f.state === 'done')) return item.line;
                 if (f) {
                     const percent = this.percent(f) + '%';
