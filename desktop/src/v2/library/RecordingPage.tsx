@@ -7,7 +7,7 @@
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type MutableRefObject, type ReactNode } from "react";
 import { flushSync } from "react-dom";
 import {
-  api, errorMessage, type AiExportFormat, type ExportFormat, type LearnOffer, type LibraryItem, type TranscriptionLanguage, type TranscriptSuggestion, type MeetingPackFormat, type ScreenMoment, type TranscriptDetail, type TranscriptView,
+  api, errorMessage, newerTranscript, type AiExportFormat, type ExportFormat, type LearnOffer, type LibraryItem, type TranscriptionLanguage, type TranscriptSuggestion, type MeetingPackFormat, type ScreenMoment, type TranscriptDetail, type TranscriptView,
   type TranscriptViewsState, type ViewCheck,
 } from "../../lib/ipc";
 import { AUDIO_IN_TRASH_TEXT } from "../../lib/ipc";
@@ -22,7 +22,7 @@ import { copiedTranscript, DEFAULT_UNSURE, fileSize, formatDuration, formatWhen,
 import { playerHint, activeIndex, activeWord, waveformBars, findMatches, KEY_SECONDS, markParts, newTerms, playerKey, playerLength, skipTarget, speakerLabels, speakerName, suggestionSpan, hasUncertainWords, uncertainWord, type PlayerKey } from "../../lib/player";
 import { peopleNames } from "../../lib/placeNames";
 import { CallNotesV2, ConvertingLine, FindBar, HistoryDialog, LineEditor, notSavedText, ReplaceDialog, SpeakersDialog, WaitingWords } from "./TranscriptToolsV2";
-import { giveUpLine, hasNewerText, keepLine, lineRefused, lineSaved, onLineSaved, sayWordsWait, sendingLine, settleLines, useUnsavedLines, type UnsavedLine } from "./unsavedLines";
+import { giveUpLine, hasNewerText, keepLine, lineOutdated, lineRefused, lineSaved, onLineSaved, sayWordsWait, sendingLine, settleLines, useUnsavedLines, type UnsavedLine } from "./unsavedLines";
 import { isAnswerLost } from "../../lib/connection";
 import { defaultViewOf, improvingView, transcribingLine, viewLang, viewName, viewPercent } from "../../lib/progress";
 import { usePoll } from "../../lib/usePoll";
@@ -494,7 +494,7 @@ export function RecordingPage({ item, startAt = null, onBack, onMessage, menu, o
     }
     const line = sendingLine(id, index, { text, base }, was);
     try {
-      const { learn: offers, ...edited } = await api.editTranscript(id, index, text);
+      const { learn: offers, ...edited } = await api.editTranscript(id, index, text, over ? before : base);
       lineSaved(id, index, line, edited);
       if (!stillShown(id)) return;
       if (!over) closeLine(index);
@@ -504,6 +504,14 @@ export function RecordingPage({ item, startAt = null, onBack, onMessage, menu, o
       setVocabTerms(rules.length ? [] : newTerms(before, text, peopleNames() || undefined));
       onMessage(t("Line saved"));
     } catch (e) {
+      // Another device has changed the line, or the recording has another version: the page shows it, the words wait there.
+      const now = newerTranscript(e);
+      if (now && tDetail && lineOutdated(id, index, line, tDetail.segments[index], now)) {
+        if (!stillShown(id)) return sayTheyWait(null);
+        setTranscript({ state: "ready", value: now });
+        closeLine(index);
+        return;
+      }
       const why = errorMessage(e);
       // Drawn at once: with the reason in sight a message would only say it again, and lie over the next line.
       const waits = flushSync(() => lineRefused(id, index, line, why));
