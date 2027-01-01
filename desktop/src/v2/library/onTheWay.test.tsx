@@ -194,10 +194,14 @@ describe("Cancel with the keyboard", () => {
 
 describe("a file that stopped", () => {
   const WHY = "The server could not verify this upload.";
+  const SAID = "It didn't arrive complete. It is still on this computer.";
   it("stays in its place among the others, with its reason, Try again and Cancel", async () => {
     await show([file("u1", "Interview", { state: "failed", lastError: WHY }), file("u2", "Site visit", { state: "uploading", progress: 10 })]);
     expect(within(files()!).getAllByRole("listitem")).toHaveLength(2);
-    expect(rowOf("Interview")).toHaveTextContent(`Not uploaded · ${WHY}`);
+    const why = within(rowOf("Interview")).getByText(SAID);
+    expect(why, "the red of every failure").toHaveClass("el-way__line--stopped");
+    expect(why.querySelector(".el-icon")).not.toBeNull();
+    expect(document.body).not.toHaveTextContent("verify");
     expect(within(rowOf("Interview")).getAllByRole("button").map((b) => b.textContent)).toEqual(["Cancel", "Try again"]);
     fireEvent.click(within(rowOf("Interview")).getByRole("button", { name: "Try again" }));
     await act(flushAsync);
@@ -218,8 +222,16 @@ describe("a file that stopped", () => {
     await show([file("u1", "Interview", { state: "failed", lastError: WHY }), makeUploadItem("c1", { title: "Board call", state: "failed", lastError: WHY })]);
     expect(files()).toBeNull();
     expect(screen.getByRole("heading", { name: "Not uploaded · 2" })).toBeInTheDocument();
-    expect(within(rowOf("Interview")).getByText(WHY)).toBeInTheDocument();
+    expect(within(rowOf("Interview")).getByText(SAID)).toBeInTheDocument();
+    expect(within(rowOf("Board call")).getByText(SAID)).toHaveClass("el-way__line--stopped");
     expect(rowOf("Interview")).not.toHaveTextContent("Not uploaded");
+    for (const title of ["Interview", "Board call"]) expect(within(rowOf(title)).getAllByRole("button", { name: "Try again" })).toHaveLength(1);
+  });
+
+  it("whose file is gone from this computer offers no Try again, which couldn't help", async () => {
+    await show([file("u1", "Interview", { state: "failed", lastError: "I/O error: The system cannot find the file specified. (os error 2)" })]);
+    expect(within(rowOf("Interview")).getByText("This recording isn't on this computer any more")).toBeInTheDocument();
+    expect(within(rowOf("Interview")).getAllByRole("button").map((b) => b.textContent)).toEqual(["Cancel"]);
   });
 });
 

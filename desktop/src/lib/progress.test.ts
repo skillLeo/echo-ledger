@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { CONNECTION_WORDS } from "./connection";
-import { convertFailedText, convertingText, defaultViewOf, etaText, improvingView, pausedLine, rowViewsLine, shownExportView, stepOf, stepStates, transcribingLine, uploadLine, viewPercent } from "./progress";
+import { convertFailedText, convertingText, defaultViewOf, etaText, improvingView, pausedLine, rowViewsLine, shownExportView, stepOf, stepStates, stoppedLine, transcribingLine, uploadLine, viewPercent } from "./progress";
 import { makeItem } from "../test/fixtures";
 
 describe("clear progress", () => {
@@ -79,6 +79,20 @@ describe("clear progress", () => {
     // Another network helps here, and only the person can take one: the whole sentence.
     expect(line(CONNECTION_WORDS[3])).toBe("The server's security certificate wasn't accepted, so EchoLedger didn't connect. Try again on another network.");
     for (const other of ["The server is busy. Try again in 20 s.", "I/O error: The process cannot access the file (os error 32)", "", null]) expect(line(other)).toBe("Paused. It tries again by itself.");
+  });
+
+  it("one that stopped: what happened in a customer's words, and that it is still on this computer, where that is true", () => {
+    const here = "It is still on this computer.";
+    // The core checks the file's sum: nobody outside knows what that is.
+    for (const why of ["The server could not verify this upload.", "The server doesn't have all of its audio. Press Try again to upload it."]) {
+      expect(stoppedLine(why, "en")).toEqual({ text: `It didn't arrive complete. ${here}`, again: true });
+    }
+    expect(stoppedLine("This recording was deleted. Press Try again to upload it.", "en"))
+      .toEqual({ text: `This recording was deleted on the server, so its upload was stopped. ${here}`, again: true });
+    expect(stoppedLine("This file is too large for the server.", "en")).toEqual({ text: `This file is too large for the server. ${here}`, again: true });
+    expect(stoppedLine(null, "en"), "no reason came").toEqual({ text: here, again: true });
+    // Its file is gone from here: trying again can't help, and nobody is told that it is still here.
+    expect(stoppedLine("I/O error: No such file or directory (os error 2)", "en")).toEqual({ text: "This recording isn't on this computer any more", again: false });
   });
 
   it("a recording made here may go up in up to three files, one after the other: the core's percent is of one of them, so none is said", () => {

@@ -256,7 +256,7 @@ describe("uploads at the top of the v2 Library", () => {
     const confirm = answerConfirm().mockReturnValue(true);
     await show([], [makeUploadItem("u1", { state: "failed", title: "Zoom call", lastError: "The server could not verify this upload." }), makeUploadItem("u2", { state: "failed", title: "Board call" })]);
     expect(screen.getByRole("heading", { name: "Uploads that need you · 2" })).toBeInTheDocument();
-    expect(rowOf("Zoom call")).toHaveTextContent("The server could not verify this upload.");
+    expect(rowOf("Zoom call")).toHaveTextContent("It didn't arrive complete. It is still on this computer.");
     fireEvent.click(within(rowOf("Zoom call")).getByRole("button", { name: "Try again" }));
     await act(flushAsync);
     expect(callsOf("upload_retry")).toEqual([{ id: "u1" }]);
@@ -272,7 +272,7 @@ describe("uploads at the top of the v2 Library", () => {
       makeUploadItem("v1", { state: "verifying", title: "Checked call" }),
       makeUploadItem("h1", { title: "Held call", heldFor: "ayesha@example.test" }),
     ], view);
-    expect(rowOf("Board call")).toHaveTextContent("This recording was deleted. Press Try again to upload it.");
+    expect(rowOf("Board call")).toHaveTextContent("This recording was deleted on the server, so its upload was stopped. It is still on this computer.");
     expect(rowOf("Board call")).toHaveClass("el-way--reason");
     expect(rowOf(view === "needs" ? "Held call" : "Checked call")).not.toHaveClass("el-way--reason");
   });
@@ -513,7 +513,7 @@ describe("Needs you: what it lists and what it counts (PLAN_LIBRARY_FILTERS)", (
     const row = rowOf("Board call");
     // The heading over it says that it isn't uploaded; its row says why.
     expect(screen.getByRole("heading", { name: "Not uploaded · 1" })).toBeInTheDocument();
-    expect(row).toHaveTextContent("The server could not verify this upload.");
+    expect(row).toHaveTextContent("It didn't arrive complete. It is still on this computer.");
     fireEvent.click(within(row).getByRole("button", { name: "Try again" }));
     await act(flushAsync);
     expect(callsOf("upload_retry")).toEqual([{ id: "u1" }]);

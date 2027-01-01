@@ -18,7 +18,8 @@ const NO_ANSWER: readonly string[] = [
   "The connection to the server was lost. Try again.",
 ];
 
-const says = (sentences: readonly string[], text: string) => sentences.some((sentence) => text.trim() === sentence || text.trim() === t(sentence));
+/** Whether a text is one of the core's `sentences`, in English or in the window's language. */
+export const says = (sentences: readonly string[], text: string) => sentences.some((sentence) => text.trim() === sentence || text.trim() === t(sentence));
 
 /** The sentence for a computer without a network, and the one for a network that reads the traffic (as some hotels' do). */
 const [OFFLINE, , , CERTIFICATE] = CONNECTION_WORDS;

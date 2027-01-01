@@ -7,6 +7,7 @@
 import type { ExportView, LibraryItem, TranscriptProgress, TranscriptView, UploadItem, ViewsSummary } from "./ipc";
 import { wordsIn, type Lang } from "../i18n/locale.ts";
 import { connectionFault } from "./connection";
+import { uploadFault } from "./uploadFaults";
 
 export type Step = "upload" | "transcribe" | "improve";
 export type StepState = "done" | "active" | "waiting" | "failed";
@@ -137,6 +138,20 @@ export function pausedLine(why: string | null | undefined, lang?: Lang): string 
     case "network": return t("The server's security certificate wasn't accepted, so EchoLedger didn't connect. Try again on another network.");
     default: return t("Paused. It tries again by itself.");
   }
+}
+
+/**
+ * Why an upload stopped, in a customer's words: what happened, and that it is still on this computer. The core keeps the
+ * sound until the server has all of it; only where its file is gone from here is that not true, and then trying again
+ * can't help (`again`).
+ */
+export function stoppedLine(why: string | null | undefined, lang?: Lang): { text: string; again: boolean } {
+  const { t } = wordsIn(lang);
+  const fault = uploadFault(why);
+  if (fault === "gone") return { text: t("This recording isn't on this computer any more"), again: false };
+  const what = fault === "incomplete" ? t("It didn't arrive complete.")
+    : fault === "deleted" ? t("This recording was deleted on the server, so its upload was stopped.") : why;
+  return { text: [what, t("It is still on this computer.")].filter(Boolean).join(" "), again: true };
 }
 
 /** What the words for an upload need to know of it. */

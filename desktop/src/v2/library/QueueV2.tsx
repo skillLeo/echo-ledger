@@ -12,6 +12,7 @@ import type { NoticeTarget } from "../../lib/notice";
 import { MAIN_LANGUAGES, MORE_LANGUAGES, menuLabel } from "../../lib/languages";
 import { formatDuration, formatWhen, sourceAppLabel, whenParts } from "../../lib/format";
 import { claimTitle, heldLine, pendingTitle, queueSource, waitingLine, waitingSummary } from "../../lib/pending";
+import { stoppedLine } from "../../lib/progress";
 import { landed } from "../../lib/uploadsNow";
 import type { LibraryQueueState } from "../../views/main/LibraryQueue";
 import { Banner, Button, Card, Dialog, Icons, List, ListRow, TextField } from "../components";
@@ -296,9 +297,11 @@ export function QueueV2({ queue: q, reviewRequest, openWaiting = false, parts = 
   };
   const inSight = many && !unfolded ? foldedFiles(files) : files;
   const fileRows = inSight.map(({ item, land }) => (
-    <FileRow key={item.id} item={item} land={land} among={!stopped} many={many && unfolded} compact={compact} busy={busy === item.id} onOpen={opens(item)}
+    <FileRow key={item.id} item={item} land={land} many={many && unfolded} compact={compact} busy={busy === item.id} onOpen={opens(item)}
       onCancel={(keys) => cancel(item, keys)} onRetry={() => void q.retry(item)} />
   ));
+  /** Try again, where it can help. */
+  const again = (item: UploadItem) => stoppedLine(item.lastError).again && <WayAct main disabled={busy === item.id} onClick={() => void q.retry(item)}>{t("Try again")}</WayAct>;
   const unfold = many && (unfolded || inSight.length < files.length) && (
     <WayAct expanded={unfolded} controls={filesId} onClick={() => setUnfolded((v) => !v)}>{unfolded ? t("Show less") : t("Show all")}</WayAct>
   );
@@ -395,9 +398,9 @@ export function QueueV2({ queue: q, reviewRequest, openWaiting = false, parts = 
       {needs && failed.length > 0 && (
         <Section title={t("Uploads that need you")} heading={tc("Uploads that need you · :count", failed.length)}>
           {failed.map((item) => (
-            <WayRow key={item.id} item={item} compact={compact} reason line={upload(item, item.lastError ?? t("Not uploaded"))} acts={<>
+            <WayRow key={item.id} item={item} compact={compact} stopped line={stoppedLine(item.lastError).text} acts={<>
               <WayAct disabled={busy === item.id} onClick={() => void q.discardUpload(item)}>{t("Discard")}</WayAct>
-              <WayAct main disabled={busy === item.id} onClick={() => void q.retry(item)}>{t("Try again")}</WayAct>
+              {again(item)}
             </>} />
           ))}
         </Section>
@@ -440,9 +443,9 @@ export function QueueV2({ queue: q, reviewRequest, openWaiting = false, parts = 
         <Section title={t("Not uploaded")} count={failed.length + (stopped ? files.length : 0)} id={stopped ? filesId : undefined} end={stopped && unfold}>
           {stopped && fileRows}
           {failed.map((item) => (
-            <WayRow key={item.id} item={item} compact={compact} reason line={upload(item, item.lastError ?? t("Not uploaded"))} acts={<>
+            <WayRow key={item.id} item={item} compact={compact} stopped line={stoppedLine(item.lastError).text} acts={<>
               {opens(item) && <WayAct onClick={opens(item)!}>{t("Open")}</WayAct>}
-              <WayAct main disabled={busy === item.id} onClick={() => void q.retry(item)}>{t("Try again")}</WayAct>
+              {again(item)}
             </>} />
           ))}
         </Section>

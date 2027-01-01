@@ -18,7 +18,7 @@ import { LibraryV2 } from "./LibraryV2";
 import { LabelDialog, MoveDialog, RenameDialog, TranscribeDialog, WhatsAppDialog } from "./organise";
 import { ImproveDialog } from "./improve";
 import { failureLine, languageChip, languageLabel, partsText, retryLine, transcribedIn } from "../../lib/languages";
-import { convertingText, etaText, transcribingLine, uploadLine } from "../../lib/progress";
+import { convertingText, etaText, stoppedLine, transcribingLine, uploadLine } from "../../lib/progress";
 import { bulkNotice, deletedNotice, discardAllQuestion, heldLine, skippedLine, skippedMeta, skipShorterThan, uploadTitle, waitingLine, waitingSummary } from "../../lib/pending";
 import { playerHint } from "../../lib/player";
 import { sourceAppLabel } from "../../lib/format";
@@ -437,6 +437,8 @@ describe("the words the page shows, from lib", () => {
     expect(etaText(12)).toBe(`تقریباً ${iso(`${iso(10)} سیکنڈ`)} باقی`);
     expect(convertingText("roman", 60)).toBe(`${iso("رومن اردو")} میں تبدیل ہو رہا ہے… ${iso(60)}%`);
     expect(uploadLine({ state: "uploading", progress: 42 })).toBe(`اپ لوڈ ہو رہی ہے… ${iso(42)}%`);
+    expect(stoppedLine("The server could not verify this upload.").text).toBe("یہ پوری نہیں پہنچی۔ یہ اب بھی اس کمپیوٹر پر ہے۔");
+    expect(stoppedLine("سرور پر اس کی پوری آڈیو نہیں۔ “دوبارہ کوشش کریں” دبائیں۔").text, "as the core says it in Urdu").toBe("یہ پوری نہیں پہنچی۔ یہ اب بھی اس کمپیوٹر پر ہے۔");
     // The core says why in the window's language too, and the reason is known by it.
     expect(uploadLine({ state: "queued", progress: 42, lastError: "آپ آف لائن ہیں۔ انٹرنیٹ کنکشن چیک کریں اور دوبارہ کوشش کریں۔" })).toBe("انٹرنیٹ نہیں ہے۔ دوبارہ کوشش خود بخود ہو گی۔");
     expect(uploadLine({ state: "queued", progress: 42, lastError: "سرور نے جواب دینے میں بہت دیر لگائی۔ ذرا دیر بعد دوبارہ کوشش کریں۔" })).toBe("سرور جواب نہیں دے رہا۔ دوبارہ کوشش خود بخود ہو گی۔");

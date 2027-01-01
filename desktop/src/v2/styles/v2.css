@@ -3705,6 +3705,9 @@ span.el-rec__label { pointer-events: none; }
 .el-way:is(:hover, :focus-within) .el-rec__mark { display: inline-flex; }
 .el-way .el-rec__title { font-weight: var(--el-text-body-weight); }
 .el-way__line { flex: 1; min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-variant-numeric: tabular-nums; }
+/* One that stopped: the red and the sign of every failure in the list (.el-rec-state--danger). */
+.el-way__line--stopped { color: var(--el-role-danger-default); }
+.el-way__line--stopped > .el-icon { vertical-align: text-bottom; margin-inline-end: var(--el-space-4); }
 .el-way--reason { block-size: auto; min-block-size: var(--el-layout-row-comfortable); padding-block: var(--el-space-8); }
 .el-way--reason .el-way__line { white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
 /* One of many that only wait: a line of its name. */

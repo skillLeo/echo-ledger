@@ -7,7 +7,7 @@ import { useId, type ReactNode } from "react";
 import type { UploadItem } from "../../lib/ipc";
 import { kindOfUpload } from "../../lib/films";
 import { uploadTitle } from "../../lib/pending";
-import { etaText, uploadLine } from "../../lib/progress";
+import { etaText, stoppedLine, uploadLine } from "../../lib/progress";
 import { useUploadNow } from "../../lib/uploadsNow";
 import { hasSourceLogo, SourceLogo } from "../../components/SourceLogos";
 import { Icon, Icons, Ring } from "../components";
@@ -37,13 +37,13 @@ export function WayAct({ children, onClick, disabled, main = false, quiet = fals
 }
 
 /**
- * The row: `line` under the name (the reason it stopped may take two lines), with `acts` at its end: what helps, always in
- * sight. At the name's end, where the other rows have their time, stands how long it still takes (`left`, once that is
+ * The row: `line` under the name (the reason it waits for the person may take two lines; one that stopped is in the red of
+ * every failure, `stopped`), with `acts` at its end: what helps, always in sight. At the name's end, where the other rows have their time, stands how long it still takes (`left`, once that is
  * known), or when a recording made here was made; `quiet`, the way out of it, comes to the same place with the pointer or
  * the keyboard. `ring`: how far it is, round its mark (left out: nothing goes on). `onOpen`: the recording's own page,
  * once there is one.
  */
-export function WayRow({ item, line, left = null, acts, quiet, ring, compact = false, reason = false, next = false, onOpen }: {
+export function WayRow({ item, line, left = null, acts, quiet, ring, compact = false, reason = false, stopped = false, next = false, onOpen }: {
   item: UploadItem;
   line: ReactNode;
   left?: string | null;
@@ -52,6 +52,7 @@ export function WayRow({ item, line, left = null, acts, quiet, ring, compact = f
   ring?: { value: number | null; still?: boolean };
   compact?: boolean;
   reason?: boolean;
+  stopped?: boolean;
   /** One of many that only wait, in the opened list: its name alone, its line said and not shown a hundred times. */
   next?: boolean;
   onOpen?: () => void;
@@ -60,7 +61,7 @@ export function WayRow({ item, line, left = null, acts, quiet, ring, compact = f
   const title = uploadTitle(item);
   // A recording made here says when, as its row will; a file's own day nobody knows before the server has read it.
   const end = left ?? (item.imported ? null : rowWhen(item.startedAt));
-  const cls = ["el-rec", "el-way", compact && "el-rec--compact", reason && "el-way--reason", next && "el-way--next"].filter(Boolean).join(" ");
+  const cls = ["el-rec", "el-way", compact && "el-rec--compact", (reason || stopped) && "el-way--reason", next && "el-way--next"].filter(Boolean).join(" ");
   return (
     <li className={cls} data-way-id={item.sessionId ?? item.id}>
       {onOpen && <button type="button" className="el-rec__hit" aria-labelledby={`${id}-title`} aria-describedby={`${id}-line`} onClick={onOpen} />}
@@ -80,7 +81,7 @@ export function WayRow({ item, line, left = null, acts, quiet, ring, compact = f
           )}
         </span>
         <span className="el-rec__line el-rec__line--2 el-caption">
-          <span className="el-way__line" id={`${id}-line`} dir={piecesDir(line)}>{line}</span>
+          <span className={stopped ? "el-way__line el-way__line--stopped" : "el-way__line"} id={`${id}-line`} dir={piecesDir(line)}>{stopped && <Icon icon={Icons.RefreshIcon} />}{line}</span>
           {acts && <span className="el-way__acts" role="group" aria-label={title}>{acts}</span>}
         </span>
       </span>
@@ -92,11 +93,9 @@ export function WayRow({ item, line, left = null, acts, quiet, ring, compact = f
  * An imported file, from the queue until the list of recordings has it (`land`). Its percent comes from the store
  * (lib/uploadsNow.ts), so a percent draws this row again and nothing else.
  */
-export function FileRow({ item, land = false, among = true, many = false, compact, busy, onOpen, onCancel, onRetry }: {
+export function FileRow({ item, land = false, many = false, compact, busy, onOpen, onCancel, onRetry }: {
   item: UploadItem;
   land?: boolean;
-  /** Among files that go on: one that stopped says that it did. Its heading says it where nothing goes on. */
-  among?: boolean;
   /** In the opened list of many. */
   many?: boolean;
   compact?: boolean;
@@ -107,17 +106,16 @@ export function FileRow({ item, land = false, among = true, many = false, compac
 }) {
   const now = useUploadNow(item.id);
   const percent = land ? 100 : now ? now.percent : item.progress;
-  const failed = item.state === "failed";
-  const paused = item.state === "queued" && !!item.lastError;
   const why = item.lastError;
-  const line = land ? t("Uploaded") : !failed ? uploadLine({ ...item, progress: percent }) : !among && why ? why
-    : <>{t("Not uploaded")}{why && <>{" · "}<bdi>{why}</bdi></>}</>;
+  const stopped = item.state === "failed" ? stoppedLine(why) : null;
+  const paused = item.state === "queued" && !!why;
+  const line = land ? t("Uploaded") : stopped?.text ?? uploadLine({ ...item, progress: percent });
   return (
-    <WayRow item={item} compact={compact} onOpen={onOpen} reason={failed} next={many && item.state === "queued" && !why}
+    <WayRow item={item} compact={compact} onOpen={onOpen} stopped={!!stopped} next={many && item.state === "queued" && !why}
       line={paused ? <span title={why ?? undefined}>{line}</span> : line}
       left={land ? null : etaText(now?.left)}
       ring={land || item.state === "uploading" || item.state === "verifying" ? { value: item.state === "verifying" ? 100 : percent } : paused && percent ? { value: percent, still: true } : undefined}
       quiet={land || item.state === "verifying" ? undefined : <WayAct quiet disabled={busy} onClick={onCancel}>{t("Cancel")}</WayAct>}
-      acts={failed && <WayAct main disabled={busy} onClick={onRetry}>{t("Try again")}</WayAct>} />
+      acts={stopped?.again && <WayAct main disabled={busy} onClick={onRetry}>{t("Try again")}</WayAct>} />
   );
 }

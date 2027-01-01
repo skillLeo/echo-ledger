@@ -97,7 +97,7 @@ describe("the recording page's progress", () => {
     respond("upload_list", [stopped]);
     await open(call({ status: "uploading" }, { final_status: null, final_transcript_id: null, preview: null }), null);
     const place = screen.getByRole("heading", { name: "Couldn't upload" }).parentElement as HTMLElement;
-    expect(place).toHaveTextContent("This file is too large for the server.");
+    expect(place).toHaveTextContent("This file is too large for the server. It is still on this computer.");
     expect(document.querySelector("[data-v2=library]")).not.toHaveTextContent(/Uploading|Waiting to upload|appears here/);
     expect(screen.queryByRole("list", { name: "Progress" }), "no step is running").toBeNull();
     expect(screen.queryByRole("button", { name: "Notify me when ready" })).toBeNull();

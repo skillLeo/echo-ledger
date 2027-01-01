@@ -4,7 +4,7 @@
 // a word this way for the project, add new words to the vocabulary). Same commands as classic. In the account's language.
 import { useEffect, useState } from "react";
 import { api, errorMessage, type FilingRule, type LearnOffer, type LibraryItem } from "../../lib/ipc";
-import { stepOf, stepStates, type Step } from "../../lib/progress";
+import { stepOf, stepStates, stoppedLine, type Step } from "../../lib/progress";
 import { openFreeUp } from "../../lib/storage";
 import { useSessionUpload, type UploadNow } from "../../lib/uploadsNow";
 import { itemState } from "../../lib/library";
@@ -117,9 +117,10 @@ export function UploadPlace({ item, say }: { item: Pick<LibraryItem, "id">; say:
     }
   };
   if (now?.state === "failed") {
+    const stopped = stoppedLine(now.lastError);
     return (
-      <EmptyState icon={Icons.ErrorIcon} title={t("Couldn't upload")} body={now.lastError}
-        action={<Button variant="primary" loading={asking} loadingLabel={t("Starting…")} onClick={() => void again(now.id)}>{t("Try again")}</Button>} />
+      <EmptyState icon={Icons.ErrorIcon} title={t("Couldn't upload")} body={stopped.text}
+        action={stopped.again && <Button variant="primary" loading={asking} loadingLabel={t("Starting…")} onClick={() => void again(now.id)}>{t("Try again")}</Button>} />
     );
   }
   if (now?.state === "storage_full") {

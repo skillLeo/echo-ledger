@@ -4537,5 +4537,7 @@
   "This recording was deleted on the server, so its upload was stopped.": "یہ ریکارڈنگ سرور پر حذف ہو گئی، اس لیے اس کا اپ لوڈ روک دیا گیا۔",
   "Paused. It tries again by itself.": "رکی ہوئی ہے۔ دوبارہ کوشش خود بخود ہو گی۔",
   "No internet. It tries again by itself.": "انٹرنیٹ نہیں ہے۔ دوبارہ کوشش خود بخود ہو گی۔",
-  "The server doesn't answer. It tries again by itself.": "سرور جواب نہیں دے رہا۔ دوبارہ کوشش خود بخود ہو گی۔"
+  "The server doesn't answer. It tries again by itself.": "سرور جواب نہیں دے رہا۔ دوبارہ کوشش خود بخود ہو گی۔",
+  "It didn't arrive complete.": "یہ پوری نہیں پہنچی۔",
+  "It is still on this computer.": "یہ اب بھی اس کمپیوٹر پر ہے۔"
 }
