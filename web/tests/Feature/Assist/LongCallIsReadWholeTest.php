@@ -16,6 +16,7 @@ use App\Services\Assist\ClaudeAssistReportAi;
 use App\Services\Assist\FittingLines;
 use App\Services\ClientAi\AnswerCut;
 use App\Services\CredentialVault;
+use App\Support\LikelyTokens;
 use App\Support\NotRead;
 use Filament\Facades\Filament;
 use GuzzleHttp\Psr7\Response;
@@ -150,7 +151,7 @@ describe('a call that is longer than what can be read', function () {
         $report = app(AssistReport::class)->make($session, null);
 
         // What it reads at $2 a million tokens, and a usual answer of 4,000 tokens at $10.
-        $read = AssistReport::likelyTokens($ai->promptText($ai->inputs[0]), $language) + 2500;
+        $read = LikelyTokens::of($ai->promptText($ai->inputs[0]), $language) + 2500;
         expect(($read * 2 + 4000 * 10) / 10_000)->toBeLessThanOrEqual(30.0)->toBeGreaterThan(28.0);
         [$part] = $report['not_read']['parts'];
         $kept = array_values(array_filter($ai->inputs[0]['transcript'], fn (string $line): bool => str_starts_with($line, '[') && ! str_contains($line, 'left out')));
@@ -240,6 +241,67 @@ describe('a call that is longer than what can be read', function () {
     });
 });
 
+describe('the room for the answer of a report', function () {
+    it('grows with a call of more than an hour, as far as the 30 cents go', function () {
+        $ai = longCallReportAi('en');
+        $session = longCallSession(assistPerson('pro'), 'en', 120);
+
+        app(AssistReport::class)->make($session, null);
+
+        $read = LikelyTokens::of($ai->promptText($ai->inputs[0]), 'en') + 2600;
+        expect($ai->inputs[0]['answer_room'])->toBe(12_000)->and(($read * 2 + 12_000 * 10) / 10_000)->toBeLessThan(30.0)
+            ->and($ai->inputs[0])->not->toHaveKey('short_form');
+    });
+
+    it('stays as it was where the reading leaves no more, and then a shorter form is asked for', function () {
+        $ai = longCallReportAi('ur');
+        $session = longCallSession(assistPerson('pro'), 'ur', 120);
+
+        app(AssistReport::class)->make($session, null);
+        expect($ai->inputs[0]['answer_room'])->toBe(6000)->and($ai->inputs[0]['short_form'])->toBeTrue();
+    });
+
+    it('changes nothing for a call of up to an hour', function () {
+        $ai = longCallReportAi('ur');
+        app(AssistReport::class)->make(longCallSession(assistPerson('pro'), 'ur', 60), null);
+
+        expect($ai->inputs[0])->not->toHaveKey('answer_room')->not->toHaveKey('short_form');
+    });
+
+    it('is what the AI may write, and what is set aside for it', function () {
+        $ai = longCallClaude(ClaudeAssistReportAi::class, '{"summary":"ok"}', 'end_turn');
+        $ai->write(['questions' => []]);
+        $ai->write(['questions' => [], 'answer_room' => 9000, 'short_form' => true]);
+
+        [$usual, $long] = $ai->sent;
+        expect($usual['max_tokens'])->toBe(6000)->and($long['max_tokens'])->toBe(9000)
+            ->and($usual['system'][0]['text'])->not->toContain('little room')->and($long['system'][0]['text'])->toStartWith($usual['system'][0]['text'])->toContain('little room')
+            // Ours alone: the AI reads the call, not our sums.
+            ->and($long['messages'])->toBe($usual['messages']);
+
+        $session = longCallSession(assistPerson('pro'), 'en', 120);
+        $held = null;
+        app()->instance(AssistReportAi::class, new class($held) implements AssistReportAi
+        {
+            public function __construct(private mixed &$held) {}
+
+            public function promptText(array $input): string
+            {
+                return (string) json_encode($input, JSON_UNESCAPED_UNICODE);
+            }
+
+            public function write(array $input): array
+            {
+                $this->held = [(float) AssistUsage::query()->where('kind', 'report')->sole()->cost_usd, AssistReport::worstCaseCentsOf('claude-sonnet-5-5', 12_000, $this->promptText($input))];
+
+                return ['data' => ['summary' => 'ok'], 'model' => 'claude-sonnet-5-5', 'tokens' => ['input' => 1, 'cached' => 0, 'written' => 0, 'output' => 1]];
+            }
+        });
+        app(AssistReport::class)->make($session, null);
+        expect($held[0])->toBe($held[1] / 100);
+    });
+});
+
 describe('with little left of the month\'s allowance', function () {
     it('makes the report from the start and the end, and says so, where the whole call does not fit any more', function () {
         $ai = longCallReportAi('ur');
@@ -254,6 +316,18 @@ describe('with little left of the month\'s allowance', function () {
             ->and(mb_strlen(implode("\n", $ai->inputs[0]['transcript'])))->toBeLessThan(60_200)->toBeGreaterThan(59_000)
             ->and($report['not_read']['parts'])->toHaveCount(1)
             ->and(AssistUsage::query()->where('kind', 'report')->count())->toBe(1);
+    });
+
+    it('gives up the longer answer before it gives up a minute of the call', function () {
+        $ai = longCallReportAi('en');
+        $device = assistPerson('pro');
+        $session = longCallSession($device, 'en', 120);
+        app(AssistReport::class)->make($session, null);
+        $whole = AssistReport::worstCaseCentsOf('claude-sonnet-5-5', 12_000, $ai->promptText($ai->inputs[0]));
+        longCallCentsLeft($device, $session, $whole - 1);
+
+        $report = app(AssistReport::class)->make($session, null);
+        expect($ai->inputs[1]['answer_room'])->toBe(6000)->and($ai->inputs[1]['transcript'])->toHaveCount(1500)->and($report)->not->toHaveKey('not_read');
     });
 
     it('asks nothing when not even that fits', function () {

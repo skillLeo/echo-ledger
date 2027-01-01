@@ -16,6 +16,7 @@ use App\Services\Usage\AiRest;
 use App\Services\Usage\AiResting;
 use App\Services\Views\SaidNumbers;
 use App\Stt\LanguageChoice;
+use App\Support\LikelyTokens;
 use App\Support\NotRead;
 use Closure;
 use Illuminate\Database\UniqueConstraintViolationException;
@@ -51,6 +52,11 @@ final class AssistReport
 
     /** About what the instructions, the form of the answer and the words about what is missing take (ClaudeAssistReportAi). */
     private const INSTRUCTION_TOKENS = 2600;
+
+    /** About what an answer takes with its thinking, beside the questions, and for each question: a guess on the safe side. */
+    private const ANSWER_TOKENS = 3500;
+
+    private const QUESTION_TOKENS = 55;
 
     public function __construct(private readonly AssistReportAi $ai, private readonly AssistBudget $budget) {}
 
@@ -289,20 +295,23 @@ final class AssistReport
         }
         $model = (string) config('assist.report.model', 'claude-sonnet-5-5');
         $input = $left = $reservation = null;
-        // The whole call. When the month's allowance has no room for it, the start and the end, as much as a report always
-        // read: it says which minutes are missing, which is better than no report.
-        foreach (['transcript_chars', 'short_transcript_chars'] as $chars) {
+        // The whole call, with room for a longer answer; with little left of the month's allowance without that room; and with
+        // still less the start and the end, as much as a report always read: it says which minutes are missing, which is
+        // better than no report.
+        foreach ([['transcript_chars', true], ['transcript_chars', false], ['short_transcript_chars', false]] as [$chars, $isRoomy]) {
             [$next, $nextLeft] = $this->input($session, $prep, $own, $qa, (int) config('assist.report.'.$chars, 60000));
-            if ($input !== null && count($next['transcript']) >= count($input['transcript'])) {
-                break;
+            $next = [...$next, ...self::room($next, $own, $model, $isRoomy)];
+            if ($next === $input) {
+                continue;
             }
             [$input, $left] = [$next, $nextLeft];
+            $output = (int) ($input['answer_room'] ?? config('assist.report.max_output_tokens', 6000));
             // Its worst case is reserved first from what is left of the allowance (Practice's for Practice), with the
             // person's row locked (AssistBudget), so an Ask at the same moment cannot spend it too.
             $prompt = $this->ai->promptText($input);
-            $worst = ['input' => 0, 'cached' => 0, 'written' => self::worstCaseTokens($prompt), 'output' => (int) config('assist.report.max_output_tokens', 6000)];
+            $worst = ['input' => 0, 'cached' => 0, 'written' => self::worstCaseTokens($prompt), 'output' => $output];
             try {
-                $reservation = $this->budget->reserve($session, 'report', $model, self::worstCaseCents($prompt), 'report-'.$session->id.'-'.($runs + 1));
+                $reservation = $this->budget->reserve($session, 'report', $model, self::worstCaseCentsOf($model, $output, $prompt), 'report-'.$session->id.'-'.($runs + 1));
             } catch (UniqueConstraintViolationException) {
                 // This run is being made already (the same job twice): keep what there is.
                 return self::without('failed', 'unavailable', $runs, $previous);
@@ -501,17 +510,27 @@ final class AssistReport
     }
 
     /**
-     * About how many tokens [$text] has, by letters measured on the model's own counts for made-up calls (at most 9 % off):
-     * Latin letters and spaces 0.31, Arabic ones 0.68 in Arabic and 0.97 in Urdu, and half a token for every other sign
-     * (the clocks and the JSON around the lines). Likely, not the worst case: the allowance is held by worstCaseTokens().
+     * The room for the answer about a call of more than an hour (`answer_room`, in tokens): the model judges every question
+     * in it, and what it writes must come to its end. As much as `assist.report.most_cents` leaves beside the reading, up to
+     * `most_output_tokens`, never less than a report always had. `short_form`: that is little for so many questions, so a
+     * shorter answer is asked for. Nothing for a call of up to an hour.
+     *
+     * @param  array<string, mixed>  $input
+     * @param  bool  $isRoomy  false: no more than a report always had
+     * @return array{answer_room?: int, short_form?: true}
      */
-    public static function likelyTokens(string $text, ?string $spoken = null): float
+    private static function room(array $input, OwnCall $own, string $model, bool $isRoomy): array
     {
-        $of = static fn (string $letters): int => mb_strlen((string) preg_replace('/[^'.$letters.']+/u', '', $text));
-        $latin = $of('A-Za-z ');
-        $arabic = $of('\p{Arabic}');
+        $turns = array_values($own->turns->all());
+        if ($turns === [] || max(array_map(static fn (AssistTurn $t): int => $t->end_ms, $turns)) <= 3_600_000) {
+            return [];
+        }
+        $read = (int) ceil(LikelyTokens::of((string) json_encode($input, JSON_UNESCAPED_UNICODE), self::spoken($turns))) + self::INSTRUCTION_TOKENS;
+        $price = Pricing::price($model, $read);
+        $leaves = $price['output'] > 0 ? ((int) config('assist.report.most_cents', 30) * 10_000 - $read * $price['input']) / $price['output'] : 0;
+        $room = max((int) config('assist.report.max_output_tokens', 6000), $isRoomy ? (int) min((int) config('assist.report.most_output_tokens', 12000), $leaves) : 0);
 
-        return $latin * 0.31 + $arabic * ($spoken === 'ar' ? 0.68 : 0.97) + (mb_strlen($text) - $latin - $arabic) * 0.5;
+        return ['answer_room' => $room, ...(self::ANSWER_TOKENS + count($input['questions']) * self::QUESTION_TOKENS > $room ? ['short_form' => true] : [])];
     }
 
     /**
@@ -528,9 +547,9 @@ final class AssistReport
         $spoken = self::spoken($turns);
         $lines = array_map(fn (AssistTurn $t): string => sprintf('[%s] %s: %s', self::clock($t->start_ms), $t->channel === 'me' ? 'Me' : 'Them', $t->text), $turns);
         $input = $this->around($session, $prep, $own, $qa);
-        $room = (int) config('assist.report.most_input_tokens', 130000) - self::INSTRUCTION_TOKENS - self::likelyTokens((string) json_encode($input, JSON_UNESCAPED_UNICODE), $spoken);
+        $room = (int) config('assist.report.most_input_tokens', 130000) - self::INSTRUCTION_TOKENS - LikelyTokens::of((string) json_encode($input, JSON_UNESCAPED_UNICODE), $spoken);
         $letters = array_map(fn (string $line): int => mb_strlen($line) + 1, $lines);
-        $read = FittingLines::read(array_map(fn (string $line, int $n): array => [$n, self::likelyTokens('"'.$line.'",', $spoken)], $lines, $letters), [$chars, max(0, $room)]);
+        $read = FittingLines::read(array_map(fn (string $line, int $n): array => [$n, LikelyTokens::of('"'.$line.'",', $spoken)], $lines, $letters), [$chars, max(0, $room)]);
         // In a call of many hours the questions with their answers alone can fill that room: of the lines never fewer than a
         // report always read.
         $least = FittingLines::read(array_map(fn (int $n): array => [$n], $letters), [min($chars, (int) config('assist.report.short_transcript_chars', 60000))]);

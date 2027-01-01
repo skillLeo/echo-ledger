@@ -292,10 +292,14 @@ return [
         'max_runs' => 3,
         // The whole call is read, up to this many letters and as long as all that is read stays under this many tokens: 26
         // cents at $2 a million, so a report costs about 30 cents at most with its usual answer. That is a call of about two
-        // hours in Urdu, nearly three in Arabic and more than three in English. A longer one loses its middle, and the
+        // hours in Urdu, two and a half in Arabic and more than three in English. A longer one loses its middle, and the
         // report says which minutes.
         'transcript_chars' => 600000,
         'most_input_tokens' => 130000,
+        // The answer about a call of more than an hour may be longer than max_output_tokens: as far as a whole report stays
+        // within so many cents, up to so many tokens (AssistReport::room).
+        'most_cents' => 30,
+        'most_output_tokens' => 12000,
         // What is read in any case of a longer call, also when the month's allowance has no room left for all of it.
         'short_transcript_chars' => 60000,
         'long_pause_ms' => 3000,

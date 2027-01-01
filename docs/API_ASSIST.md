@@ -1,12 +1,14 @@
 # Live Assist contract — revision 1.10.14 (frozen 2026-11-17 for the sprint; 1.9.0-t 2026-12-19; 1.9.0-u 2026-12-20; 1.9.0-v 2026-12-21; 1.9.0-w 2026-12-22; 1.10.0 2026-12-22; 1.10.1 2026-12-22; 1.10.2 2026-12-22; 1.10.3 2026-12-22; 1.10.4 2026-12-22; 1.10.5 2026-12-22; 1.10.6 2026-12-22; 1.10.7 2026-12-22; 1.10.8 2026-12-22; 1.10.9 2026-12-23; 1.10.10 2026-12-23; 1.10.11 2026-12-23; 1.10.12 2026-12-27; 1.10.13 2027-01-01; 1.10.14 2027-01-01)
 
-1.10.14 (a long call is read whole, and what is left out is said; built on 1.10.13; docs/API.md 2.0.0-di): a report reads
-all lines of a call as long as its reading stays within its price (about two hours in Urdu, nearly three in Arabic, more
-than three in English), and `POST /api/assist/sessions/{id}/ask` up to 600,000 letters. With little left of the month's
-allowance both read the start and the end. What was left out stands in the additional field `not_read`, in the report and
-in the answer, and at the end of `answer` in words. A report whose AI part stopped at its own limit has the additional
-`ai.cut` `true` beside `status` `failed`; an Ask that did answers `502 provider_error` ("The answer was too long to finish.
-Ask a narrower question."). Additions only; the apps need no change.
+1.10.14 (a long call is read whole, and what is left out is said; built on 1.10.13; docs/API.md 2.0.0-di): a report
+reads all lines of a call as long as its reading stays within its price (about two hours in Urdu, two and a half in
+Arabic, more than three in English), and `POST /api/assist/sessions/{id}/ask` up to 600,000 letters. With little left of
+the month's allowance both read the start and the end. The AI's part of a report about more than an hour may be longer
+(up to 12,000 tokens in place of 6,000) as far as its price allows, else it is asked for in a shorter form: then fewer
+`better_answer`. What was left out stands in the additional field `not_read`, in the report and in the answer, and at
+the end of `answer` in words. A report whose AI part stopped at its own limit has the additional `ai.cut` `true` beside
+`status` `failed`; an Ask that did answers `502 provider_error` ("The answer was too long to finish. Ask a narrower
+question."). Additions only; the apps need no change.
 
 1.10.13 (a report's action items stay in the report; built on 1.10.12; docs/API.md 2.0.0-dh): `action_items` are what the
 model proposes to do next, so a report writes nothing into a project's memory, and `memory_added` is `0` in reports made
