@@ -417,16 +417,21 @@ class ViewCaptureSession extends ViewRecord
     }
 
     /**
-     * Accept (the words change in that line, as an edit) or dismiss a suggested fix; returns the player's new state.
+     * Accept (the words change in that line, as an edit) or dismiss a suggested fix of the version [$shown] on the person's
+     * screen; returns the player's new state. Each version counts its own fixes: when the recording has another one by now,
+     * nothing is decided, and that one comes back with the reason.
      *
      * @return array<string, mixed>
      */
-    public function decideFix(int $suggestion, bool $accept): array
+    public function decideFix(int $suggestion, bool $accept, ?string $shown = null): array
     {
         $this->assertCanChange();
         $final = $this->editableTranscript();
         if ($final === null) {
             return ['error' => __('Only a finished transcript can be changed.')];
+        }
+        if ($shown !== null && $shown !== $final->id) {
+            return TranscriptPlayerEntry::payload($this->session()->refresh()) + ['error' => __('That suggestion is no longer open.')];
         }
         try {
             app(ClientWorkspace::class)->decideFix($final, $suggestion, $accept, $this->author());
