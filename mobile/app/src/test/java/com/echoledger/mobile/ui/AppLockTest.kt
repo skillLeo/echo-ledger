@@ -1,13 +1,16 @@
 package com.echoledger.mobile.ui
 
+import android.app.Activity
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.ViewModelProvider
 import com.echoledger.mobile.MainActivity
@@ -20,15 +23,18 @@ import com.echoledger.mobile.testsupport.ServerFixtures
 import com.echoledger.mobile.testsupport.pairLocally
 import com.echoledger.mobile.testsupport.pumpUntil
 import com.echoledger.mobile.testsupport.simulateBiometrics
+import com.echoledger.mobile.testsupport.simulateScreenLock
 import com.echoledger.mobile.testsupport.storeRecording
 import java.time.Duration
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.android.controller.ActivityController
 import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowSystemClock
@@ -221,6 +227,51 @@ class AppLockTest : AppTest() {
             lockScreenShown()
         }
         assertFalse(libraryShown())
+    }
+
+    /**
+     * App lock's switch on the open app is tapped off on a phone that asks for the PIN on a screen of its own (Android 10), over
+     * the app, which locks at once behind it; then the person is back with [result].
+     */
+    private fun switchedOffWithAPinScreen(result: Int): FragmentActivity {
+        val controller = unlockedWithLockOn(LockAfter.IMMEDIATELY)
+        val activity = controller.get()
+        activity.simulateBiometrics(false)
+        activity.simulateScreenLock(true)
+        compose.onNodeWithContentDescription("Settings").performClick()
+        compose.onNodeWithText("App lock").performScrollTo().performClick()
+        compose.onAllNodes(isToggleable())[0].performClick()
+        compose.waitForIdle()
+        val asked = shadowOf(activity).nextStartedActivityForResult
+        assertTrue("nothing changes before the PIN", settings(controller).appLockEnabled)
+        controller.pause().stop()
+        controller.restart().start()
+        shadowOf(activity).receiveResult(asked.intent, result, null)
+        controller.resume()
+        compose.waitForIdle()
+        assertNull("asked once", shadowOf(activity).nextStartedActivityForResult)
+        return activity
+    }
+
+    private fun settings(controller: ActivityController<MainActivity>) =
+        ViewModelProvider(controller.get())[MainViewModel::class.java].settings.value
+
+    @Test
+    fun `switching the lock off asks for the PIN once and leaves the app open`() {
+        switchedOffWithAPinScreen(Activity.RESULT_OK)
+
+        pumpUntil("the lock to be off") {
+            compose.waitForIdle()
+            runBlocking { !app.graph.settings.current().appLockEnabled } && !lockScreenShown()
+        }
+    }
+
+    @Test
+    fun `without the PIN the lock stays on, and the app left for it is covered`() {
+        switchedOffWithAPinScreen(Activity.RESULT_CANCELED)
+
+        assertTrue(runBlocking { app.graph.settings.current().appLockEnabled })
+        assertTrue(lockScreenShown())
     }
 
     @Test

@@ -353,6 +353,17 @@ class MainActivity : FragmentActivity() {
             publish()
             if (machine.state == LockState.Locked && !unlockInFlight) requestUnlock()
         }
+        // A screen's own question (App lock on or off) is an unlock as well: where the phone asks on a screen of its own, the
+        // app behind it locks at once, and must not ask a second time on the way back.
+        val screensPrompter = remember {
+            UnlockPrompter { done ->
+                unlockInFlight = true
+                prompter.prompt { ok ->
+                    onUnlockResult(ok)
+                    done(ok)
+                }
+            }
+        }
         // App lock's Lock now: the cover at once, without a prompt (the person just asked to lock).
         LaunchedEffect(Unit) {
             com.echoledger.mobile.ui.LockNow.asks.collect {
@@ -712,7 +723,10 @@ class MainActivity : FragmentActivity() {
                 }
             })
         }
-        CompositionLocalProvider(LocalUnlockPrompter provides prompter, com.echoledger.mobile.ui.design.LocalNotices provides notices) {
+        CompositionLocalProvider(
+            LocalUnlockPrompter provides screensPrompter,
+            com.echoledger.mobile.ui.design.LocalNotices provides notices
+        ) {
             upgradeLock?.let { lock -> com.echoledger.mobile.ui.UpgradeSheet(vm, settings.plan, lock) { upgradeLock = null } }
             // Only over the app itself: never over the app lock, the splash, onboarding or pairing (the request waits).
             reviewShots?.takeIf { unlocked && settings.onboardingDone && settings.paired }?.let { id ->

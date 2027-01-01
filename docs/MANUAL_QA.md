@@ -420,7 +420,7 @@ Run these when the change touches the area, or before a release.
 | S-A2 | Revoke another device (tap Revoke, then Revoke now). | It is gone from the list and the console. |
 | T-A4 | Settings → Transcription: Urdu; add a vocabulary term. | New recordings are sent with Urdu; the term appears for the selected client in the console. |
 | §17 V-A1 | Phone: Settings > General > Appearance: System, Light, Dark; then Wallpaper colours on (Android 12+). | Every screen follows the choice at once; status and navigation bar icons stay readable; with wallpaper colours the accent and surfaces take the wallpaper's tones (also on the widget). |
-| V-A3 | Android 10 with only a PIN (no fingerprint). | App lock can be switched on and unlocks with the PIN. |
+| V-A3 | Android 10 with only a PIN (no fingerprint). | App lock can be switched on and off, each time with the PIN, which is asked once, and unlocks with it. |
 | V-A4 | No screen lock on the phone. | The switch is disabled with "Set a screen lock on this phone to use App lock." and "Open security settings" works. |
 | V-A10 | (Old check) Rotate the phone on the library, a recording and the setup page. | Fixed by A6.M9 and A6.M11; covered by steps 102 to 104. |
 
