@@ -1884,6 +1884,116 @@ describe("transcript tools in the library (B6-B12)", () => {
       expect(shown()).toHaveTextContent("Remember to call back.");
     });
 
+    /** Accept of the fix in the first line, refused: the better version is on the page. */
+    const accept = async () => {
+      refuses("transcript_suggestion", CLOSED, () => better);
+      fireEvent.click(detail().querySelector(".suggest-mark")!);
+      fireEvent.click(within(detail()).getByRole("button", { name: "Accept" }));
+      await flushAsync();
+      await flushAsync();
+      expect(shown()).toHaveTextContent("14,000");
+    };
+
+    it("the line of the player's moment is marked in the one of now, also while it is paused; none when nothing was played", async () => {
+      const at = (start: number, text: string) => ({ channel: 1, speaker: "Me", start_ms: start, end_ms: start + 1_500, text });
+      await openOld();
+      TRANSCRIPTS["tr-a"] = { ...TRANSCRIPTS["tr-a"], segments: [...line("The price is 4,000, Ahmd."), at(5_000, "Second."), at(10_000, "Third.")] };
+      const other = { ...better, segments: [...line("The price is 14,000 in all, Aly."), at(2_000, "A breath."), at(4_000, "Its second."), at(11_000, "Its third.")] };
+      const marked = () => detail().querySelector(".segment.active")?.textContent ?? null;
+      for (const played of [false, true]) {
+        await selectItem("Voice note from Sam");
+        await selectItem("Zoom with Acme");
+        if (played) {
+          media().currentTime = 6;
+          fireEvent.timeUpdate(media());
+          expect(marked()).toContain("Second.");
+        }
+        respondWith("transcript_suggestion", () => Promise.reject({ code: "transcript_replaced", message: CLOSED, transcript: other }));
+        fireEvent.click(detail().querySelector(".suggest-mark")!);
+        fireEvent.click(within(detail()).getByRole("button", { name: "Accept" }));
+        await flushAsync();
+        expect(shown()).toHaveTextContent("14,000");
+        if (played) expect(marked()).toContain("Its second.");
+        else expect(marked()).toBeNull();
+      }
+    });
+
+    it("what was offered or opened for the words of the one before goes with them", async () => {
+      await openOld();
+      respondWith("transcript_edit", () => ({ ...TRANSCRIPTS["tr-a"], learn: [{ from: "Ahmd", to: "Ahmed", client_id: "c1", client_name: "Acme" }] }));
+      fireEvent.click(within(detail()).getByRole("button", { name: "Edit text" }));
+      const field = within(detail()).getAllByRole("textbox")[0];
+      fireEvent.change(field, { target: { value: "The price is 4,000, Ahmed." } });
+      fireEvent.blur(field);
+      await flushAsync();
+      fireEvent.click(within(detail()).getByRole("button", { name: "Done editing" }));
+      expect(within(detail()).getByRole("group", { name: "Always write it this way" })).toBeInTheDocument();
+      fireEvent.click(within(detail()).getByRole("button", { name: "Speakers" }));
+      await flushAsync();
+      expect(within(detail()).getByRole("form", { name: "Rename speakers" })).toBeInTheDocument();
+      await accept();
+      expect(within(detail()).queryByRole("group", { name: "Always write it this way" })).toBeNull();
+      // Its names are for the speakers of the other one.
+      expect(within(detail()).queryByRole("form", { name: "Rename speakers" })).toBeNull();
+    });
+
+    const roman = { status: "ready", available: ["roman"], default: "original", progress: {} } as const;
+    const state = (words: string | null, status = "ready") => ({ status, available: ["roman"], roman: words === null ? null : [words], english: null, model: null, made_at: null, error: null });
+    /** Replace all of 4,000 in the version on the page, done: the same version has other words. */
+    const replaceInIt = async () => {
+      respond("transcript_replace", { replaced: 1, transcript: { ...TRANSCRIPTS["tr-a"], edited_at: "2027-01-01T09:00:00Z", segments: line("The price is 5,000, Ahmd.") } });
+      fireEvent.click(within(detail()).getByRole("button", { name: "Find and replace" }));
+      fireEvent.change(within(detail()).getByLabelText("Find"), { target: { value: "4,000" } });
+      fireEvent.change(within(detail()).getByLabelText("Replace with"), { target: { value: "5,000" } });
+      fireEvent.click(within(detail()).getByRole("button", { name: "Replace all" }));
+      await flushAsync();
+    };
+
+    it("a view that was asked for the words before a change comes late: it is not theirs; one that failed is not made again by itself", async () => {
+      TRANSCRIPTS["tr-a"] = makeTranscript({ id: "tr-a", segments: line("The price is 4,000, Ahmd."), views: { ...roman, available: ["roman"] } });
+      await renderLibrary();
+      let late: () => void = () => undefined;
+      respondWith("transcript_views", () => new Promise((yes) => { late = () => yes(state("Qeemat 4,000 hai.")); }));
+      await selectItem("Zoom with Acme");
+      fireEvent.click(within(detail()).getByRole("button", { name: "Roman Urdu" }));
+      await flushAsync();
+      const old = late;
+      respond("transcript_views", state(null, "failed"));
+      await replaceInIt();
+      old();
+      await flushAsync();
+      expect(shown()).toHaveTextContent("The price is 5,000, Ahmd.");
+      expect(within(detail()).getByText(/Couldn't convert to Roman Urdu/)).toBeInTheDocument();
+      expect(callsOf("transcript_views_make")).toEqual([]);
+    });
+
+    it("read in Roman Urdu: never the old words, not after the version has changed and not after Replace all in the same one", async () => {
+      TRANSCRIPTS["tr-a"] = makeTranscript({ id: "tr-a", segments: line("The price is 4,000, Ahmd."), views: { ...roman, available: ["roman"] } });
+      TRANSCRIPTS["tr-b"] = { ...better, views: { ...roman, available: ["roman"] } };
+      await renderLibrary();
+      respondWith("transcript_views", (a) => state(a.id === "tr-b" ? "Qeemat 14,000 hai." : "Qeemat 4,000 hai."));
+      await selectItem("Zoom with Acme");
+      fireEvent.click(within(detail()).getByRole("button", { name: "Roman Urdu" }));
+      await flushAsync();
+      expect(shown()).toHaveTextContent("Qeemat 4,000 hai.");
+      // The same version, with other words: its view is read again, and its own words stand there until then.
+      let written: () => void = () => undefined;
+      respondWith("transcript_views", () => new Promise((yes) => { written = () => yes(state("Qeemat 5,000 hai.")); }));
+      await replaceInIt();
+      expect(shown()).toHaveTextContent("The price is 5,000, Ahmd.");
+      written();
+      await flushAsync();
+      expect(shown()).toHaveTextContent("Qeemat 5,000 hai.");
+      // And another version: refused, its own words.
+      respondWith("transcript_views", (a) => state(a.id === "tr-b" ? "Qeemat 14,000 hai." : "Qeemat 5,000 hai."));
+      refuses("transcript_replace", NEWER, () => ({ replaced: 0, transcript: TRANSCRIPTS["tr-b"] }));
+      fireEvent.change(within(detail()).getByLabelText("Find"), { target: { value: "5,000" } });
+      fireEvent.click(within(detail()).getByRole("button", { name: "Replace all" }));
+      await flushAsync();
+      await flushAsync();
+      expect(shown()).toHaveTextContent("The price is 14,000 in all, Aly.");
+    });
+
     it("the version before, when somebody looks at it, offers no fix: nothing can be changed there", async () => {
       TRANSCRIPTS["tr-old"] = makeTranscript({ id: "tr-old", kind: "previous", segments: line("The price is 4,000, Ahmd."), suggestions: fix("Ahmd", "Ahmad") });
       await renderLibrary(ITEMS.map((i) => (i.id === "a" ? { ...i, transcript: { ...i.transcript!, alternate_transcript_id: "tr-old", alternate_status: "completed" } } : i)));
