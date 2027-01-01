@@ -2813,18 +2813,29 @@ pub async fn lock_forgotten(app: AppHandle) -> AppResult<AppStatus> {
     if state.token.lock().unwrap_or_else(|p| p.into_inner()).is_some() {
         unpair(app.clone()).await?;
     }
-    forget_app_lock(&state)?;
+    {
+        // One sign-in or sign-out at a time, as in `unpair`.
+        let _one_at_a_time = state.sign_in_lock.lock().await;
+        forget_app_lock(&state)?;
+    }
     let _ = app.emit("settings:changed", state.settings());
     emit_lock(&app);
     Ok(status(&app))
 }
 
-/// Called once nobody is signed in any more. The key store's lock goes only after its sign-in, which may still be there when
-/// it could not be read at the start: never a sign-in without its lock. One that refuses now keeps nobody from the sign-in
-/// page; the lock is there again at the next start, and this way out with it.
+/// Called once the sign-in it locked has ended. The key store's lock goes only after that sign-in, which may still be there
+/// when it could not be read at the start: never a sign-in without its lock. One that refuses now keeps nobody from the
+/// sign-in page; the lock is there again at the next start, and this way out with it.
 fn forget_app_lock(state: &AppState) -> AppResult<()> {
-    let still_there = state.token_store.load().ok().flatten().and_then(|key| crate::sign_outs::with_key(state, key));
-    if let Err(e) = state.token_store.sign_out(still_there).and_then(|()| state.token_store.set_app_lock(None)) {
+    let gone = if state.token.lock().unwrap_or_else(|p| p.into_inner()).is_some() {
+        Ok(()) // Somebody has signed in since.
+    } else {
+        let still_there = state.token_store.load().ok().flatten();
+        // The token of a sign-in cut short may be another server's than the settings name: no server hears of that one.
+        let named = still_there.filter(|_| *state.lock_cut_short() != crate::owner::CutShort::Forget);
+        state.token_store.sign_out(named.and_then(|key| crate::sign_outs::with_key(state, key)))
+    };
+    if let Err(e) = gone.and_then(|()| state.token_store.set_app_lock(None)) {
         eprintln!("[echoledger] the app lock stays in the key store: {e}");
     }
     state.sign_outs_wake.notify_one();

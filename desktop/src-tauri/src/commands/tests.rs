@@ -1326,6 +1326,25 @@ fn a_forgotten_pin_never_leaves_a_sign_in_without_its_lock() {
     assert_eq!((state.token_store.load(), state.token_store.app_lock()), (Ok(None), Ok(None)));
     let told = crate::sign_outs::waiting(state.token_store.as_ref(), None, 0);
     assert_eq!(told.iter().map(|e| (e.server.as_str(), e.key.as_str())).collect::<Vec<_>>(), [("https://ledger.example.test", "7|eld_A")], "its server hears of it");
+    // Not when that key may be another server's (a sign-in a crash cut short): it goes, and no server gets it.
+    let dir = tempfile::tempdir().unwrap();
+    let state = with_a_lock(dir.path());
+    state.token_store.save("8|eld_B").unwrap();
+    state.note_sign_in("https://ledger.example.test", &[], "01JB", "Work laptop").unwrap();
+    *state.cut_short.lock().unwrap() = crate::owner::CutShort::Forget;
+    forget_app_lock(&state).unwrap();
+    assert_eq!((state.token_store.load(), state.token_store.app_lock()), (Ok(None), Ok(None)));
+    assert!(crate::sign_outs::waiting(state.token_store.as_ref(), None, 0).is_empty());
+    // Somebody who signed in meanwhile stays signed in, without the lock of before.
+    let dir = tempfile::tempdir().unwrap();
+    let state = with_a_lock(dir.path());
+    state.token_store.save("9|eld_C").unwrap();
+    *state.token.lock().unwrap() = Some("9|eld_C".into());
+    forget_app_lock(&state).unwrap();
+    assert_eq!((state.token_store.load(), state.token_store.app_lock()), (Ok(Some("9|eld_C".into())), Ok(None)));
+    let forgotten = include_str!("../commands.rs").split("pub async fn lock_forgotten(").nth(1).unwrap();
+    let order = ["unpair(app.clone()).await?;", "state.sign_in_lock.lock().await;", "forget_app_lock(&state)?;"].map(|step| forgotten.find(step).expect(step));
+    assert!(order.is_sorted(), "{order:?}");
     // It lets go of the sign-in no more: the lock stays with it.
     struct Keeps(crate::net::keychain::MemoryStore);
     impl TokenStore for Keeps {
@@ -1405,7 +1424,26 @@ fn a_person_without_a_lock_is_not_kept_out_by_one_read_that_failed() {
         }
         // The window asks how it stands, and the key store answers by now.
         let status = lock_status_of(&state);
-        assert_eq!((status.locked, status.has_pin), (shut, lock.is_some()), "{lock:?} {taken_away}");
+        assert_eq!((status.locked, status.has_pin, status.enabled), (shut, lock.is_some(), lock == Some(true)), "{lock:?} {taken_away}");
+    }
+    // The lock of a version before, still in its file: it counts as at any first start, but not beside a sign-in that is gone.
+    for (on, taken_away) in [(true, false), (false, false), (true, true)] {
+        let dir = tempfile::tempdir().unwrap();
+        let mut state = crate::AppState::load(dir.path().to_path_buf(), None);
+        state.token_store = Box::new(OnceBusy(MemoryStore::default(), true.into()));
+        state.token_store.save("7|eld_A").unwrap();
+        state.update_settings(|s| s.app_lock = on).unwrap();
+        crate::lock::LockFile { pin_hash: Some(crate::lock::hash_pin("1357")) }.save(&paths::app_lock(dir.path())).unwrap();
+        state.load_token();
+        state.settle_app_lock();
+        if taken_away {
+            state.token_store.forget().unwrap();
+        }
+        let status = lock_status_of(&state);
+        assert_eq!((status.locked, status.has_pin, status.enabled), (on, !taken_away, on && !taken_away), "{on} {taken_away}");
+        assert_eq!(check_pin(&state, "1357").is_ok(), !taken_away, "{on} {taken_away}");
+        assert_eq!(state.token_store.app_lock().unwrap().map(|lock| lock.on), (!taken_away).then_some(on));
+        assert_eq!(paths::app_lock(dir.path()).exists(), taken_away);
     }
 }
 
