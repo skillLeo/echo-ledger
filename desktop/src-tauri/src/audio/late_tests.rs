@@ -1214,14 +1214,15 @@ struct Counted {
 
 impl Counted {
     /// Packets of `frames` frames, the same on every side that is wanted, each about 30 ms late, as on a busy computer: what it still
-    /// holds comes when it is closed. What it gave is in `given`, from its first frame up to the one after its last, as soon as it is closed.
+    /// holds comes when it is closed. What it gave is in `given`: from the first frame of each opening up to the one after the last yet.
     fn opens(streams: Streams, tx: Sender<AudioChunk>, frames: u64, given: &Arc<Mutex<Vec<(u64, u64)>>>) -> Result<Box<dyn CaptureBackend>, CaptureError> {
         let (stop, given) = (Arc::new(AtomicBool::new(false)), given.clone());
         let stopping = stop.clone();
         let sides: Vec<Channel> = [(streams.mic, Channel::Mic), (streams.system, Channel::System)].into_iter().filter_map(|(is_on, side)| is_on.then_some(side)).collect();
         let thread = std::thread::spawn(move || {
-            let first = frame_now();
-            let (mut next, mut goes_on) = (first, true);
+            let mut next = frame_now();
+            let mut goes_on = true;
+            given.lock().unwrap().push((next, next));
             while goes_on {
                 // Once more after the end, as Windows and the Mac do: what was captured until then belongs to the recording.
                 goes_on = !stopping.load(Ordering::SeqCst);
@@ -1231,10 +1232,10 @@ impl Counted {
                         let _ = tx.send(AudioChunk { channel: *side, samples: (next..next + frames).map(sound).collect(), ts_ns: Some(next * 62_500), discontinuity: false });
                     }
                     next += frames;
+                    given.lock().unwrap().last_mut().unwrap().1 = next;
                 }
                 std::thread::sleep(Duration::from_millis(1));
             }
-            given.lock().unwrap().push((first, next));
         });
         Ok(Box::new(Counted { stop, thread: Some(thread) }))
     }
@@ -1274,14 +1275,16 @@ fn the_first_and_the_last_frame_of_the_device_are_in_the_recording() {
     for (mode, frames, pauses) in [(RecordingMode::Call, PIECE, 0), (RecordingMode::MicNote, PIECE, 0), (RecordingMode::Call, 171, 2), (RecordingMode::MicNote, 171, 2), (RecordingMode::Call, 1_365, 1)] {
         let (dir, capture, given) = (tempfile::tempdir().unwrap(), CaptureController::default(), Arc::new(Mutex::new(Vec::new())));
         let what = format!("{mode:?}, packets of {frames}, {pauses} pauses");
+        // A computer that is busy is waited for: a stretch has at least 150 ms of sound.
+        let goes_on = |opening: usize| soon("the device gives its sound", || given.lock().unwrap().get(opening).is_some_and(|(first, end)| end - first >= 2_400));
         capture.start_on(dir.path(), mode, "test", None, |streams, tx| Counted::opens(streams, tx, frames, &given)).unwrap();
-        for _ in 0..pauses {
-            wait_ms(170);
+        for opening in 0..pauses {
+            goes_on(opening);
             capture.pause().unwrap();
             wait_ms(60);
             capture.resume_on(|streams, tx| Counted::opens(streams, tx, frames, &given)).unwrap();
         }
-        wait_ms(230);
+        goes_on(pauses);
         let done = capture.stop().unwrap().unwrap();
         let given = given.lock().unwrap().clone();
         assert_eq!(given.len(), pauses + 1, "{what}");
@@ -1300,16 +1303,18 @@ fn the_first_and_the_last_frame_of_the_device_are_in_the_recording() {
     }
 }
 
-/// A Mac gives its own rate and ours makes 16 kHz of it: what the conversion holds back at the end is less than one frame.
+/// A Mac gives its own rate and ours makes 16 kHz of it: what the conversion holds back at the end is one frame at most, of the
+/// slower of the two rates.
 #[test]
-fn the_conversion_to_16_khz_keeps_nothing_back_but_a_part_of_one_frame() {
+fn the_conversion_to_16_khz_keeps_back_one_frame_at_most() {
     for rate in [8_000_u32, 22_050, 24_000, 44_100, 48_000, 88_200, 96_000] {
         for frames in [1_usize, 441, 512, 4_096] {
             let mut resampler = dsp::Resampler::new(rate, 16_000);
             let packets = (rate as usize / 2).div_ceil(frames);
             let out: usize = (0..packets).map(|_| resampler.process(&vec![0.25; frames]).len()).sum();
             let given = (packets * frames) as f64 * 16_000.0 / f64::from(rate);
-            assert!((given - out as f64).abs() <= (16_000.0 / f64::from(rate)).max(1.0) + 1.0, "{rate} Hz in packets of {frames}: {out} of {given:.1} frames");
+            let held = given - out as f64;
+            assert!(held <= 16_000.0 / f64::from(rate.min(16_000)) && held > -1.0, "{rate} Hz in packets of {frames}: {out} of {given:.1} frames");
         }
     }
 }
