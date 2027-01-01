@@ -163,6 +163,19 @@ describe('a call that is longer than what can be read', function () {
             ->and($report['summary'])->toBe('No price was agreed.');
     })->with(['three hours in Urdu' => ['ur', 180], 'five hours in English' => ['en', 300], 'five hours in Arabic' => ['ar', 300]]);
 
+    it('never reads less than a report always read, however long the call is', function () {
+        // Six hours in Urdu: the questions with their answers alone fill what a report may read.
+        $ai = longCallReportAi('ur');
+        $session = longCallSession(assistPerson('personal'), 'ur', 360);
+
+        $report = app(AssistReport::class)->make($session, null);
+
+        $letters = mb_strlen(implode("\n", $ai->inputs[0]['transcript']));
+        expect($letters)->toBeGreaterThan(59_000)->toBeLessThan(60_200)
+            ->and(intdiv($report['not_read']['parts'][0]['from_ms'], 60_000))->toBeGreaterThan(30)
+            ->and(intdiv($report['not_read']['parts'][0]['to_ms'], 60_000))->toBeLessThan(330);
+    });
+
     it('shows the minutes on the report\'s page, in English and in Urdu, and in the download', function () {
         longCallReportAi('en');
         $device = assistPerson('pro');

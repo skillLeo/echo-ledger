@@ -296,7 +296,7 @@ return [
         // report says which minutes.
         'transcript_chars' => 600000,
         'most_input_tokens' => 130000,
-        // What is read when the month's allowance has no room left for the whole call.
+        // What is read in any case of a longer call, also when the month's allowance has no room left for all of it.
         'short_transcript_chars' => 60000,
         'long_pause_ms' => 3000,
         // Counted as whole words or phrases, ignoring case.

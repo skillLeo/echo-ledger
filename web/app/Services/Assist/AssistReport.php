@@ -516,7 +516,8 @@ final class AssistReport
 
     /**
      * What the model reads, and what of the call is not in it (NotRead; null: nothing). The transcript is whole up to
-     * [$chars] letters and as long as all that is read costs what a report may (config `assist.report.most_input_tokens`).
+     * [$chars] letters and as long as all that is read costs what a report may (config `assist.report.most_input_tokens`),
+     * and never less than `short_transcript_chars` of it.
      *
      * @param  list<array<string, mixed>>  $qa
      * @return array{0: array<string, mixed>, 1: array<string, mixed>|null}
@@ -528,7 +529,14 @@ final class AssistReport
         $lines = array_map(fn (AssistTurn $t): string => sprintf('[%s] %s: %s', self::clock($t->start_ms), $t->channel === 'me' ? 'Me' : 'Them', $t->text), $turns);
         $input = $this->around($session, $prep, $own, $qa);
         $room = (int) config('assist.report.most_input_tokens', 130000) - self::INSTRUCTION_TOKENS - self::likelyTokens((string) json_encode($input, JSON_UNESCAPED_UNICODE), $spoken);
-        $read = CallLines::read(array_map(fn (string $line): array => [mb_strlen($line) + 1, self::likelyTokens('"'.$line.'",', $spoken)], $lines), [$chars, max(0, $room)]);
+        $letters = array_map(fn (string $line): int => mb_strlen($line) + 1, $lines);
+        $read = CallLines::read(array_map(fn (string $line, int $n): array => [$n, self::likelyTokens('"'.$line.'",', $spoken)], $lines, $letters), [$chars, max(0, $room)]);
+        // In a call of many hours the questions with their answers alone can fill that room: of the lines never fewer than a
+        // report always read.
+        $least = CallLines::read(array_map(fn (int $n): array => [$n], $letters), [min($chars, (int) config('assist.report.short_transcript_chars', 60000))]);
+        if (count(array_filter($read)) < count(array_filter($least))) {
+            $read = $least;
+        }
         $left = NotRead::ofLines(array_map(fn (AssistTurn $t): array => [$t->start_ms, $t->end_ms], $turns), $read);
         if ($left === null) {
             return [[...$input, 'transcript' => $lines], null];
