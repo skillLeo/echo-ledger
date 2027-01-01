@@ -577,6 +577,22 @@ describe("a shared recording, open read-only", () => {
     expect(screen.getByTestId("audio-error")).toBeInTheDocument();
   });
 
+  it("player: a recording sent without its sound has no player, and says so; its words and bookmarks are there", async () => {
+    const line = "Only the transcript of this recording was sent to you, not its audio.";
+    respond("session_detail", { playback_url: null, speaker_names: {}, markers: [{ id: "m1", at_ms: 65_000, tag: "Invoice", note: null }] });
+    await openReader();
+    expect(screen.getByText(line)).toBeInTheDocument();
+    expect(screen.queryByRole("slider", { name: "Position" })).toBeNull();
+    expect(screen.queryByRole("button", { name: /^Play$/ })).toBeNull();
+    expect(screen.getByRole("list", { name: "Transcript" })).toBeInTheDocument();
+    expect(within(screen.getByRole("list", { name: "Bookmarks" })).getByRole("button", { name: "1:05 Invoice" })).toBeDisabled();
+    cleanup();
+    respond("session_detail", { playback_url: "https://audio.test/a.m4a", speaker_names: {} });
+    await openReader();
+    expect(screen.queryByText(line)).toBeNull();
+    expect(screen.getByRole("slider", { name: "Position" })).toBeInTheDocument();
+  });
+
   it("player: an audio link that ran out is asked for again once, then it says so", async () => {
     await openReader();
     respond("session_detail", { playback_url: "https://audio.test/fresh.m4a" });

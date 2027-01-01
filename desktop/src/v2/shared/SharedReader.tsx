@@ -298,6 +298,10 @@ export function SharedReader({ item, busy, notify, onBack, onSave, onRemove }: {
     );
   }
 
+  /** Sent without its sound (a film somebody imported, say): said in the player's place, which would be a dead one. */
+  const textOnly = !url && detail.state === "ready" && !detail.value.preparing && !playbackExpiredNow
+    ? t("Only the transcript of this recording was sent to you, not its audio.") : null;
+
   return (
     <div className="el-page" data-v2="shared-reader" ref={page}>
       <Button variant="quiet" size="sm" icon={Icons.ChevronStartIcon} directional className="el-page__back" onClick={onBack}>{t("Shared")}</Button>
@@ -346,15 +350,19 @@ export function SharedReader({ item, busy, notify, onBack, onSave, onRemove }: {
             )}
             {!url && detail.state === "ready" && detail.value.preparing && !playbackExpiredNow && <Loading label={t("Preparing audio…")}><Skeleton shape="line" /></Loading>}
             {playbackExpiredNow && <Banner tone="warning" icon={Icons.WarningIcon}>{playbackExpired()}</Banner>}
-            <Player playing={playing} position={Math.round(position)} duration={durationS} onToggle={toggle} onSeek={seek}
-              onSkip={(s) => seek(position + s)}
-              end={<Select label={t("Playback speed")} hideLabel value={speed} onChange={setSpeed} className="el-page__speed"
-                options={SPEEDS.map((v) => ({ value: v, label: `${v}×`, dir: "ltr" as const }))} />} />
-            <div className="el-recording__toggles">
-              <Toggle label={t("Skip silence")} checked={skipSilence} onChange={setSkipSilence} />
-              <Toggle label={t("Follow")} checked={follow} onChange={setFollow} />
-              <span className="el-caption el-secondary el-recording__keys">{playerHint()}</span>
-            </div>
+            {textOnly ? <p className="el-secondary" role="status" dir={lineDir(textOnly)}>{textOnly}</p> : (
+              <>
+                <Player playing={playing} position={Math.round(position)} duration={durationS} onToggle={toggle} onSeek={seek}
+                  onSkip={(s) => seek(position + s)}
+                  end={<Select label={t("Playback speed")} hideLabel value={speed} onChange={setSpeed} className="el-page__speed"
+                    options={SPEEDS.map((v) => ({ value: v, label: `${v}×`, dir: "ltr" as const }))} />} />
+                <div className="el-recording__toggles">
+                  <Toggle label={t("Skip silence")} checked={skipSilence} onChange={setSkipSilence} />
+                  <Toggle label={t("Follow")} checked={follow} onChange={setFollow} />
+                  <span className="el-caption el-secondary el-recording__keys">{playerHint()}</span>
+                </div>
+              </>
+            )}
             {bookmarks.length > 0 && (
               <ul className="el-bookmarks" aria-label={t("Bookmarks")}>
                 {bookmarks.map((b) => (
