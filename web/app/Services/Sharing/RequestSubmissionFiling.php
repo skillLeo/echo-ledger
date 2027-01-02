@@ -109,6 +109,8 @@ final class RequestSubmissionFiling
                     'user_id' => $link->user_id,
                     'device_id' => null,
                     'client_id' => $project?->id,
+                    // Where its link sends it, unless the maker has moved it.
+                    'link_waits' => $into === null && $project?->id === $link->client_id,
                     'origin' => CaptureSession::ORIGIN_REQUESTED,
                     'client_ref' => (string) Str::uuid(),
                     'source_device' => SourceDevice::Web,

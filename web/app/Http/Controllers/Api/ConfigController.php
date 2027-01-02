@@ -53,6 +53,8 @@ final class ConfigController extends Controller
             'retention_days' => $client->retention_days,
             // Since 2.0.0-am (STO-A): "Keep this project's recordings forever": retention never moves them.
             'keep_forever' => $client->keep_forever === true,
+            // Since 2.0.0-dt: its maker's yes, so a share link opens what came into it by itself too.
+            'link_yes' => $client->link_yes_at !== null,
             // Since v1.1.2: the client's default language (null = the console default / automatic).
             'language' => LanguageChoice::normalize($client->language),
             // Since v1.4: call notes and memory after each call for this client.

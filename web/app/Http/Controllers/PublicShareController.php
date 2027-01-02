@@ -15,6 +15,7 @@ use App\Models\Transcript;
 use App\Models\User;
 use App\Services\Projects\ProjectTree;
 use App\Services\ShareLinks;
+use App\Services\Sharing\LinkYes;
 use App\Services\Sharing\ShareDownloads;
 use App\Services\Sharing\SoundOnly;
 use App\Services\TranscriptExporter;
@@ -57,6 +58,7 @@ final class PublicShareController extends Controller
         private readonly TranscriptExporter $exporter,
         private readonly ShareDownloads $downloads,
         private readonly ProjectTree $projects,
+        private readonly LinkYes $yes,
     ) {}
 
     // ---- One recording: /s/{token} ---------------------------------------------------------------------------------
@@ -320,7 +322,8 @@ final class PublicShareController extends Controller
     }
 
     /**
-     * The recordings a project link shows: the project's and its subfolders', still in the Library and kept.
+     * The recordings a project link shows: those of the project and its subfolders that it may open (LinkYes), still in the
+     * Library and kept. Every page, sound and download of the link asks here.
      *
      * @return Builder<CaptureSession>
      */
@@ -329,10 +332,7 @@ final class PublicShareController extends Controller
         /** @var Client $project */
         $project = $link->client;
 
-        // Since v1.5 the project's maker's recordings: nobody else's is filed in it.
-        return CaptureSession::acrossPeople()->where('user_id', $project->user_id)
-            ->whereIn('client_id', $this->projects->withDescendants($project))
-            ->where('status', '!=', SessionStatus::Recording->value);
+        return $this->yes->opened($project)->where('status', '!=', SessionStatus::Recording->value);
     }
 
     private function sessionInProject(ShareLink $link, string $id): ?CaptureSession

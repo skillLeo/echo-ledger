@@ -385,7 +385,7 @@ final class ProjectTree
             $sessions = CaptureSession::query()->withoutGlobalScopes()->where('client_id', $project->id);
             $moved = (clone $sessions)->whereNull('deleted_at')->count();
             // Bumping updated_at makes every device pick the move up on its next sync.
-            $sessions->update(['client_id' => null, 'filed_by' => null, 'updated_at' => $now]);
+            $sessions->update(['client_id' => null, 'filed_by' => null, 'link_waits' => false, 'updated_at' => $now]);
             // Locked: a file being stored is saved with its path before this reads it, or finds its row gone (storeFile).
             $files = ClientFile::query()->withoutGlobalScope(WorkspaceScope::class)->where('client_id', $project->id)->orderBy('id')->lockForUpdate()->pluck('path', 'id');
             $paths = $files->filter()->map(fn ($p): string => (string) $p)->values()->all();

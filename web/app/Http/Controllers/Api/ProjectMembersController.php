@@ -9,6 +9,7 @@ use App\Http\Controllers\Controller;
 use App\Models\Client;
 use App\Models\Device;
 use App\Services\Accounts\Avatars;
+use App\Services\Sharing\LinkYes;
 use App\Services\Sharing\ProjectMembers;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -20,7 +21,7 @@ use Illuminate\Http\Request;
  */
 final class ProjectMembersController extends Controller
 {
-    public function __construct(private readonly ProjectMembers $members) {}
+    public function __construct(private readonly ProjectMembers $members, private readonly LinkYes $yes) {}
 
     public function __invoke(Request $request, string $id): JsonResponse
     {
@@ -35,6 +36,9 @@ final class ProjectMembersController extends Controller
         return response()->json([
             'people' => array_map(fn (array $p): array => ['name' => $p['name'], 'email' => $p['email'], ...Avatars::of($p['user']), 'ways' => $p['ways']],
                 $members['people']),
+            // Since 2.0.0-dt: the maker's yes, and how many recordings wait for it in the project and its folders (LinkYes).
+            'link_yes' => $project->link_yes_at !== null,
+            'link_waits' => $this->yes->waiting($project),
             'links' => array_map(fn (array $l): array => [...$l['link']->toApi(), 'project' => $l['project']], $members['links']),
         ]);
     }

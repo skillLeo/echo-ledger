@@ -191,7 +191,7 @@ final class ConsoleUploads
         $unfinished = $matches->first();
         if ($unfinished instanceof Recording) {
             // The batch's client and language apply to the resumed file too.
-            $unfinished->captureSession->update(['client_id' => $client?->id, 'language' => LanguageChoice::normalize($file['language'] ?? null)]);
+            $unfinished->captureSession->pickProject($client?->id)->update(['language' => LanguageChoice::normalize($file['language'] ?? null)]);
 
             return ['recording' => $unfinished, 'resumed' => true];
         }
@@ -212,6 +212,7 @@ final class ConsoleUploads
             'user_id' => $user->id,
             'device_id' => null,
             'client_id' => $client?->id,
+            'link_waits' => false, // picked for the upload; a rule below says otherwise
             'client_ref' => (string) Str::uuid(),
             'origin' => CaptureSession::ORIGIN_IMPORTED,
             'source_device' => SourceDevice::Web,

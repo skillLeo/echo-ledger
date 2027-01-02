@@ -34,6 +34,7 @@ use Illuminate\Support\Carbon;
  * @property array<string, string|null>|null $speaker_names the people it knows, by the speaker label each was last given at, others under their own name; read with VoiceNames, a label can stand there without one
  * @property bool $ai_notes call notes and memory after each call (v1.4); off = no Claude request for this client
  * @property bool $screens the desktop keeps screen moments of its meetings (v1.5); default on
+ * @property Carbon|null $link_yes_at its maker said yes: a share link may open what came into it by itself too (2.0.0-dt, App\Services\Sharing\LinkYes)
  * @property Carbon|null $archived_at archived, with every subproject in it (2.0.0-ai, UX-09); hidden from the default list
  * @property string|null $icon a name from ProjectLooks::ICONS; null = the initials (2.0.0-cd)
  * @property string|null $color_token a name from ProjectLooks::COLOR_TOKENS; null = the one picked from the name (2.0.0-cd)
@@ -132,6 +133,6 @@ class Client extends Model
     /** @return array<string, string> */
     protected function casts(): array
     {
-        return ['speaker_names' => 'array', 'spoken_to_as' => 'array', 'replacements' => 'array', 'pinned' => 'boolean', 'retention_days' => 'integer', 'keep_forever' => 'boolean', 'ai_notes' => 'boolean', 'screens' => 'boolean', 'archived_at' => 'datetime', 'facts_saved_ms' => 'integer'];
+        return ['speaker_names' => 'array', 'spoken_to_as' => 'array', 'replacements' => 'array', 'pinned' => 'boolean', 'retention_days' => 'integer', 'keep_forever' => 'boolean', 'ai_notes' => 'boolean', 'screens' => 'boolean', 'archived_at' => 'datetime', 'link_yes_at' => 'datetime', 'facts_saved_ms' => 'integer'];
     }
 }
