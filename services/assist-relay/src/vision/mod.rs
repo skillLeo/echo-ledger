@@ -34,7 +34,7 @@ use crate::background::TaskOutcome;
 use crate::config::Limits;
 use crate::context::{CallContext, Context, Role, Segment, SegmentKind, TranscriptTurn};
 use crate::domain::{Plan, ProviderKind};
-use crate::provider::{CompletionRequest, ImageInput, ProviderError, Providers, Purpose, StreamEvent, Usage};
+use crate::provider::{CompletionRequest, ImageInput, ProviderError, Providers, Purpose, StreamEvent, Usage, worded};
 use crate::text::estimate_tokens;
 
 /// The screen-help rules the model reads first (cached).
@@ -1153,7 +1153,7 @@ pub fn spoken(text: &str) -> String {
         if sentence.is_empty() {
             return;
         }
-        if !sentence.ends_with(['.', '?', '!', ':', ',']) {
+        if !sentence.ends_with(['.', '?', '!', ':', ',', '…']) {
             sentence.push('.');
         }
         parts.push(sentence);
@@ -1602,6 +1602,8 @@ impl SayStream {
 pub struct VisionRun {
     pub result: Result<TaskOutcome, ProviderError>,
     pub abandoned: Vec<(String, ProviderKind, Usage)>,
+    /// Attempts that ended without a word (`background::TaskRun`).
+    pub empty: Vec<(String, ProviderKind, Usage)>,
     pub first_token: Option<Duration>,
     pub truncated: bool,
 }
@@ -1638,9 +1640,11 @@ pub async fn run(
     let timeout = Duration::from_secs(screen.answer_timeout_secs);
     let mut last: Option<ProviderError> = None;
     let mut abandoned = Vec::new();
+    let mut empty = Vec::new();
     let input_estimate = context.tokens().saturating_add(image_tokens);
     for (attempt, model) in models.iter().enumerate() {
         let Some(spec) = config.model(model) else { continue };
+        let max_output_tokens = max_output_tokens.saturating_add(config.room(spec));
         let request = CompletionRequest {
             model: model.clone(),
             context: context.clone(),
@@ -1652,9 +1656,10 @@ pub async fn run(
         };
         let started = tokio::time::Instant::now();
         let mut first_token = None;
-        let mut stream = providers.get(spec.provider).stream(request);
+        let mut stream = worded(providers.get(spec.provider).stream(request));
         let mut text = String::new();
         let mut usage = None;
+        let mut truncated = false;
         let collected = tokio::time::timeout(timeout, async {
             let mut wait = spec.first_token_timeout() + screen.first_token_extra();
             loop {
@@ -1670,6 +1675,7 @@ pub async fn run(
                     }
                     Ok(Some(Ok(StreamEvent::Usage(counts)))) => usage = Some(counts),
                     Ok(Some(Ok(StreamEvent::Thinking))) => wait = timeout,
+                    Ok(Some(Ok(StreamEvent::Cut))) => truncated = true,
                     // Screen help never asks for the server-side fallback: one model per attempt, priced as such.
                     Ok(Some(Ok(StreamEvent::Attempts(_) | StreamEvent::Refusal(_) | StreamEvent::Handoff(_)))) => {}
                 }
@@ -1681,15 +1687,18 @@ pub async fn run(
         match collected {
             Ok(()) => {
                 let estimated = usage.is_none() || !abandoned.is_empty();
-                // The provider counted as many output tokens as it was allowed: the answer was cut there.
-                let truncated = usage.is_some_and(|u| u.output_tokens >= max_output_tokens);
+                // The provider said so, or counted as many output tokens as it was allowed: the answer was cut there.
+                let truncated = truncated || usage.is_some_and(|u| u.output_tokens >= max_output_tokens);
                 let usage = usage.unwrap_or_else(estimate);
                 let outcome = TaskOutcome { model: model.clone(), provider: spec.provider, text, usage, fallback_used: attempt > 0, estimated };
-                return VisionRun { result: Ok(outcome), abandoned, first_token, truncated };
+                return VisionRun { result: Ok(outcome), abandoned, empty, first_token, truncated };
             }
             Err(error) => {
                 on_event(RunEvent::Failed(attempt, model, error));
-                if !matches!(error, ProviderError::NotConfigured(_) | ProviderError::RateLimited | ProviderError::Invalid | ProviderError::ImageRejected | ProviderError::Resting(_)) {
+                if error == ProviderError::Empty {
+                    let most = Usage { input_tokens: input_estimate, output_tokens: max_output_tokens, ..Usage::default() };
+                    empty.push((model.clone(), spec.provider, usage.unwrap_or(most)));
+                } else if !error.unprocessed() {
                     // The input side the provider counted, with the words so far; an estimate when it counted nothing.
                     let spent = match usage {
                         Some(counted) => Usage { output_tokens: counted.output_tokens.max(estimate_tokens(&text)), ..counted },
@@ -1706,7 +1715,7 @@ pub async fn run(
             }
         }
     }
-    VisionRun { result: Err(last.unwrap_or(ProviderError::Unavailable)), abandoned, first_token: None, truncated: false }
+    VisionRun { result: Err(last.unwrap_or(ProviderError::Unavailable)), abandoned, empty, first_token: None, truncated: false }
 }
 
 #[cfg(test)]

@@ -253,7 +253,7 @@ async fn go_deeper_on_light_stays_on_the_fast_model_with_more_room() {
     let seen = s.until("suggestion_end").await;
     let start = of_type(&seen, "suggestion_start")[0].clone();
     assert_eq!((start["kind"].as_str(), start["model"].as_str()), (Some("deeper"), Some("claude-haiku-5-5")));
-    assert_eq!(h.mock(ProviderKind::Anthropic).outputs().last(), Some(&900));
+    assert_eq!(h.mock(ProviderKind::Anthropic).outputs().last(), Some(&1900), "900, and the room for a fast model that thinks");
 }
 
 #[tokio::test(start_paused = true)]
@@ -280,7 +280,7 @@ async fn the_answer_language_reaches_the_prompt_and_gives_a_roman_urdu_answer_ro
     s.send(json!({"type": "context_update", "settings": {"answer_language": "roman_urdu"}})).await;
     s.send(final_turn("o-1", "other", "Laravel scheduler ke baare mein kya jaante hain?")).await;
     s.until("suggestion_end").await;
-    assert_eq!(h.mock(ProviderKind::Anthropic).outputs().last(), Some(&180), "120, and 60 for Roman Urdu");
+    assert_eq!(h.mock(ProviderKind::Anthropic).outputs().last(), Some(&1180), "1120, and 60 for Roman Urdu");
     // A value this relay doesn't know is left out; the language stays.
     s.send(json!({"type": "context_update", "settings": {"answer_language": "klingon"}})).await;
     assert!(s.drain(std::time::Duration::from_millis(50)).await.iter().all(|m| m["type"] != "error"));
@@ -294,19 +294,19 @@ async fn an_answer_in_urdu_or_arabic_script_gets_room_for_its_letters_and_so_do_
     s.send(json!({"type": "context_update", "settings": {"answer_language": "urdu"}})).await;
     s.send(final_turn("o-1", "other", "آپ کا نوٹس پیریڈ کتنا ہے؟")).await;
     s.until("suggestion_end").await;
-    assert_eq!(h.mock(ProviderKind::Anthropic).outputs().last(), Some(&270), "120, and 150 for Urdu script (about a token a letter)");
+    assert_eq!(h.mock(ProviderKind::Anthropic).outputs().last(), Some(&1270), "1120, and 150 for Urdu script (about a token a letter)");
     tokio::time::sleep(std::time::Duration::from_millis(1600)).await;
     s.send(json!({"type": "shorter"})).await;
     s.until("suggestion_end").await;
-    assert_eq!(h.mock(ProviderKind::Anthropic).outputs().last(), Some(&270), "Shorter in Urdu: 120 and 150");
+    assert_eq!(h.mock(ProviderKind::Anthropic).outputs().last(), Some(&1270), "Shorter in Urdu: 1120 and 150");
     tokio::time::sleep(std::time::Duration::from_millis(1600)).await;
     s.send(json!({"type": "detailed"})).await;
     s.until("suggestion_end").await;
-    assert_eq!(h.mock(ProviderKind::Anthropic).outputs().last(), Some(&500), "More detail in Urdu: 350 and 150");
+    assert_eq!(h.mock(ProviderKind::Anthropic).outputs().last(), Some(&1500), "More detail in Urdu: 1350 and 150");
     s.send(json!({"type": "context_update", "settings": {"answer_language": "arabic"}})).await;
     s.send(final_turn("o-2", "other", "متى يمكنك البدء؟")).await;
     s.until("suggestion_end").await;
-    assert_eq!(h.mock(ProviderKind::Anthropic).outputs().last(), Some(&270), "Arabic script too");
+    assert_eq!(h.mock(ProviderKind::Anthropic).outputs().last(), Some(&1270), "Arabic script too");
 }
 
 #[tokio::test(start_paused = true)]
