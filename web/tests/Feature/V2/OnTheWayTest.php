@@ -504,8 +504,8 @@ it('sends files by the uploader of every design, and replaces none of its steps 
     expect($steps)->toContain('open')->toContain('resume')->toContain('send')->toContain('finish')->toContain('retry')->toContain('cancel');
     // Each of these does the uploader's own step and notes what it learned; before open it looks whether the file is the
     // one it goes on with (on-the-way-core.cjs restOf), and sends nothing of any other.
-    expect(array_values(array_intersect($own, $steps)))->toBe(['init', 'add', 'open', 'run', 'accept', 'failure']);
-    foreach (['init', 'add', 'open', 'run', 'accept', 'failure'] as $step) {
+    expect(array_values(array_intersect($own, $steps)))->toBe(['init', 'add', 'open', 'run', 'call', 'accept', 'failure']);
+    foreach (['init', 'add', 'open', 'run', 'call', 'accept', 'failure'] as $step) {
         expect($group)->toContain("base.{$step}.call(this");
     }
 });

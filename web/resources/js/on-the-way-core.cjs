@@ -244,13 +244,27 @@
     }
 
     /**
-     * Whether the server threw a file away that this page had sent in full ([sentAt], 0: not yet): over 20 MB it answers at
-     * once and puts the file together later, and what is damaged or no sound goes then. [item] is its newest word of the
-     * upload. One from before the file was sent (an earlier try had failed) counts for nothing; it writes whole seconds.
+     * Whether the server threw a file away that this page had sent in full ([sentAt] 0: not yet): over 20 MB it answers at
+     * once and puts the file together later, and what is damaged or no sound goes then. [sentAt] is when the page asked it to,
+     * not when it heard the answer. [item] is the server's newest word of the upload. One from before the file was sent (an earlier try had failed) counts for nothing; it writes whole seconds.
      */
     function thrownAway(item, sentAt) {
         return !! item && item.step === 'upload' && !! item.stopped && sentAt > 0 && item.at - item.quiet * 1000 >= sentAt - 1000;
     }
 
-    return { thrownAway, inOrder, halves, restOf, median, nextPace, secondsLeft, perMinute, secondsToReady, isLong, nextSaid, nextStep, knownOf, lineFor, FEW, folded, isFilm, QUIET_S, unfinished };
+    /**
+     * Looks again every [ms] with [ask], as long as something [waits]: start() after each answer, and by itself when one is
+     * missed, so a server that was silent for a while does not end it. stop() when nothing waits or the page is left.
+     */
+    function lookAgain(ask, waits, ms, set = (run, after) => setTimeout(run, after), clear = (timer) => clearTimeout(timer)) {
+        let timer = null;
+        const stop = () => { if (timer !== null) clear(timer); timer = null; };
+        const start = () => {
+            stop();
+            timer = set(() => { timer = null; if (waits()) { start(); ask(); } }, ms);
+        };
+        return { start, stop };
+    }
+
+    return { lookAgain, thrownAway, inOrder, halves, restOf, median, nextPace, secondsLeft, perMinute, secondsToReady, isLong, nextSaid, nextStep, knownOf, lineFor, FEW, folded, isFilm, QUIET_S, unfinished };
 });

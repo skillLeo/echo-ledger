@@ -67,6 +67,8 @@
             taken: [],
             /** The recordings whose sound this page sent in full and the server threw away afterwards. */
             lost: [],
+            /** The Upload page's look at a big file that is put together (read). */
+            looking: core.lookAgain(() => { Promise.resolve(group.$wire.$refresh()).catch(() => {}); }, () => group.files.some((f) => f.state === 'done'), 5000),
             /** How often files were chosen while an upload that stopped stood here (core.inOrder). */
             turns: 0,
             /** When Upload was pressed last. */
@@ -91,7 +93,7 @@
             },
             destroy() {
                 clearInterval(this.timer);
-                clearTimeout(this.lookTimer);
+                this.looking.stop();
                 (this.off || []).forEach((off) => typeof off === 'function' && off());
             },
 
@@ -128,8 +130,7 @@
                     const all = feed.unfinished.map((i) => ({ ...i, at: now }));
                     this.handOver(all);
                     // Nothing asks by itself on that page: while a big file is put together it looks again, as that can still fail.
-                    clearTimeout(this.lookTimer);
-                    if (this.files.some((f) => f.state === 'done' && all.some((i) => i.id === f.session && i.there))) this.lookTimer = setTimeout(() => group.$wire.$refresh(), 5000);
+                    if (this.files.some((f) => f.state === 'done' && all.some((i) => i.id === f.session && i.there))) this.looking.start(); else this.looking.stop();
                     this.items = all.filter((i) => this.unfinished(i) === 'stopped' || this.files.some((f) => f.session === i.id));
                     return;
                 }
@@ -490,10 +491,13 @@
             },
             async run(f) {
                 await base.run.call(this, f);
-                // What the server says of it from now on counts (handOver).
-                if (f.state === 'done') f.sentAt = Date.now();
                 // Another file, or meant for somewhere else now: it is ready to upload, as every file that was just chosen.
                 if (f.waits) Object.assign(f, { waits: false, state: 'waiting', message: '' });
+            },
+            /** What the server says of a file from the moment it is asked to put it together counts (handOver): it may throw it away before its answer is heard. */
+            call(f, method, url, ...more) {
+                if (method === 'POST' && url.endsWith('/complete')) f.sentAt = Date.now();
+                return base.call.call(this, f, method, url, ...more);
             },
             accept(f, state) {
                 base.accept.call(this, f, state);
