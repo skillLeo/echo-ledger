@@ -179,3 +179,35 @@ it('takes the yes back in the dialog when the switch is turned off', function ()
     linkYesShare($this, ['link_yes' => false]);
     expect($this->project->fresh()->link_yes_at)->toBeNull();
 });
+
+it('says in the move dialog who can open the project there, when a share link of the new place or one above it is open', function () {
+    $acme = Fx::client($this->owner, 'Acme');
+    $inside = Client::query()->create(['user_id' => $this->owner->id, 'name' => 'Inside', 'color' => '#8B5CF6', 'parent_id' => $acme->id]);
+    $says = function (?Client $into, array $see, array $not = []): void {
+        $page = ($this->page)()->mountAction('moveProject')->setActionData(['parent_id' => $into?->id]);
+        $see === [] ?: $page->assertMountedActionModalSee($see);
+        $page->assertMountedActionModalDontSee($not);
+    };
+    $sentence = 'can then open the recordings of this project too.';
+    $says($acme, [], [$sentence]);
+
+    $link = ($this->link)($acme);
+    $says($acme, ["People with the share link of “Acme” {$sentence}"]);
+    $says($inside, ["People with the share link of “Acme” {$sentence}"]);
+    ($this->link)($inside);
+    $says($inside, ["People with the share link of “Inside”, “Acme” {$sentence}"]);
+    // Nothing new: the top level, and the folder it is in already, whose link opens it now.
+    ($this->link)($this->folder);
+    $says(null, [], [$sentence]);
+    $says($this->folder, [], [$sentence]);
+
+    $link->forceFill(['revoked_at' => now()])->save();
+    $says($acme, [], [$sentence]);
+});
+
+it('names no project of somebody else in the move dialog', function () {
+    $other = Fx::user(['name' => 'Omar Ali', 'email' => 'omar@example.test']);
+    $theirs = Fx::client($other, 'Hidden name');
+    ($this->link)($theirs);
+    ($this->page)()->mountAction('moveProject')->setActionData(['parent_id' => $theirs->id])->assertMountedActionModalDontSee('Hidden name');
+});

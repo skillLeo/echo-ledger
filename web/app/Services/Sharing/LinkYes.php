@@ -58,8 +58,29 @@ final readonly class LinkYes
     /** Whether a link of [$project] itself is open: the yes is about these. One of a project above asks that one. */
     public function hasLink(Client $project): bool
     {
-        return ShareLink::query()->where('client_id', $project->id)->whereNull('revoked_at')
-            ->where(fn (Builder $q) => $q->whereNull('expires_at')->orWhere('expires_at', '>', now()))->exists();
+        return self::openLinks()->where('client_id', $project->id)->exists();
+    }
+
+    /**
+     * The names of the projects whose open links would open [$project] once it is in [$into], the nearest first. Not those
+     * that open it where it is now.
+     *
+     * @return list<string>
+     */
+    public function opensIn(Client $project, ?string $into): array
+    {
+        $parents = $this->projects->parents($project->workspace_id, $project->user_id);
+        $above = function (?string $id) use ($parents): array {
+            for ($ids = []; $id !== null && ! in_array($id, $ids, true); $id = $parents[$id] ?? null) {
+                $ids[] = $id;
+            }
+
+            return $ids;
+        };
+        $new = array_values(array_diff($above($into), $above($project->parent_id)));
+        $names = Client::acrossPeople()->where('user_id', $project->user_id)->whereKey($new)->whereIn('id', self::openLinks()->whereNotNull('client_id')->select('client_id'))->pluck('name', 'id');
+
+        return array_values(array_filter(array_map(fn (string $id): ?string => $names[$id] ?? null, $new)));
     }
 
     /** The maker of [$project] says yes, or takes it back. */
@@ -76,5 +97,11 @@ final readonly class LinkYes
     {
         // Since v1.5 the project's maker's recordings: nobody else's is filed in it.
         return CaptureSession::acrossPeople()->where('user_id', $project->user_id)->whereIn('client_id', $this->projects->withDescendants($project));
+    }
+
+    /** @return Builder<ShareLink> */
+    private static function openLinks(): Builder
+    {
+        return ShareLink::query()->whereNull('revoked_at')->where(fn (Builder $q) => $q->whereNull('expires_at')->orWhere('expires_at', '>', now()));
     }
 }

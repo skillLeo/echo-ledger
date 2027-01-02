@@ -239,7 +239,10 @@ final class SharingActions
             ->modalWidth('lg')
             ->fillForm(fn (Client $record): array => ['parent_id' => $record->parent_id])
             ->schema([
-                Select::make('parent_id')->label(__('Move into'))->placeholder(__('Top level (no folder)'))->searchable()
+                Select::make('parent_id')->label(__('Move into'))->placeholder(__('Top level (no folder)'))->searchable()->live()
+                    // A link of the new place, or of one above it, opens what is in this project too.
+                    ->helperText(fn (Client $record, Get $get): ?string => ($names = app(LinkYes::class)->opensIn($record, filled($get('parent_id')) ? (string) $get('parent_id') : null)) === [] ? null
+                        : __('People with the share link of “:name” can then open the recordings of this project too.', ['name' => implode('”, “', $names)]))
                     ->options(fn (Client $record): array => self::folderOptions($record)),
             ])
             ->modalSubmitActionLabel(__('Move'))
