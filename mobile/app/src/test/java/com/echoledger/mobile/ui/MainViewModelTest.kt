@@ -24,6 +24,7 @@ import com.echoledger.mobile.testsupport.signInUntilRead
 import com.echoledger.mobile.testsupport.storeRecording
 import com.echoledger.mobile.testsupport.whileItKeeps
 import com.echoledger.mobile.widget.WidgetStateStore
+import java.io.File
 import java.time.Duration
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.async
@@ -661,6 +662,98 @@ class MainViewModelTest : AppTest() {
     }
 
     // ---- delete, unpair, settings -----------------------------------------------------------------------------------------------
+
+    /**
+     * For a film somebody sent the server gives no address. Save audio and Text and voice then ask for its details and for
+     * nothing else, no file is made, and the reason said is the true one.
+     */
+    @Test
+    fun `a sound without an address is neither saved nor sent on, and the reason is said`() {
+        pairLocally()
+        val path = "/api/sessions/${ServerFixtures.SESSION_ID}"
+        val toShare = File(app.cacheDir, "to-share")
+        fun said(detail: MockResponse): String? {
+            server.on("GET", path, detail)
+            server.requests.clear()
+            val ways = listOf<suspend () -> Any?>(
+                { vm.saveAudio(ServerFixtures.SESSION_ID, "Weekly call").takeIf { it } },
+                { vm.downloadAudio(ServerFixtures.SESSION_ID, "EchoLedger recording", toShare) }
+            )
+            val words = ways.map { way ->
+                vm.consumeMessage()
+                assertNull(settle { way() })
+                vm.message.value
+            }
+            assertEquals("only its details are asked for", listOf(path), server.requests.map { it.url.encodedPath }.distinct())
+            val files = listOf(toShare, File(app.cacheDir, "exports")).flatMap { dir -> dir.walk().filter { it.isFile } }
+            assertEquals("no file on the phone", emptyList<File>(), files)
+            assertEquals("nothing in Downloads", 0, shadowOf(app.contentResolver).insertStatements.size)
+            return words.distinct().single()
+        }
+        val film = ServerFixtures.sessionDetail(playbackUrl = null).replace("audio/ogg", "video/mp4")
+        val files = film.substring(film.indexOf("\"recordings\""), film.indexOf("\"transcripts\""))
+        val trashed = film.replace("\"playback_url\"", "\"audio_deleted_at\":\"2026-10-21T10:00:00+00:00\",\"playback_url\"")
+
+        assertEquals("Only the transcript of this recording was sent to you, not its audio.", said(FakeServer.json(200, film)))
+        assertEquals("Audio is in the Trash. The transcript stays.", said(FakeServer.json(200, trashed)))
+        assertEquals(
+            "This audio was deleted for good. The transcript stays.",
+            said(FakeServer.json(200, trashed.replace(files, "\"recordings\":[],")))
+        )
+        val notThere = "Audio is not available (still uploading, deleted, or retention expired)."
+        assertEquals(notThere, said(FakeServer.json(200, film.replace("\"status\":\"ready\"", "\"status\":\"uploading\""))))
+        // Of somebody else's without a file the phone knows no more.
+        assertEquals(notThere, said(FakeServer.json(200, film.replace(files, "\"recordings\":[],"))))
+        // No answer says nothing about the recording; and the person who sent it may have taken it back meanwhile.
+        assertEquals("The server had a problem. Try again in a minute.", said(FakeServer.json(503, "{}")))
+        val cut = MockResponse.Builder().onResponseStart(SocketEffect.CloseSocket()).build()
+        assertEquals("Can't reach the server. Check the connection and try again.", said(cut))
+        val gone = FakeServer.json(404, """{"message":"Session not found.","code":"session_not_found"}""")
+        assertEquals("This recording is no longer available.", said(gone))
+    }
+
+    /** One's own copy of a film that somebody sent has no file, and nothing of it is on its way or was deleted. */
+    @Test
+    fun `a copy that never had a sound says so, not that it was deleted`() {
+        pairLocally()
+        serveLibrary(ServerFixtures.libraryItem(ServerFixtures.SESSION_ID))
+        settle { app.graph.library.refresh() }
+        pumpUntil("it in the Library") { vm.library.value.any { it.id == ServerFixtures.SESSION_ID } }
+        val detail = ServerFixtures.sessionDetail(playbackUrl = null)
+        val files = detail.substring(detail.indexOf("\"recordings\""), detail.indexOf("\"transcripts\""))
+        val copy = detail.replace(files, "\"recordings\":[],")
+        fun said(status: String): String? {
+            val now = copy.replace("\"status\":\"completed\"", "\"status\":\"$status\"")
+            server.on("GET", "/api/sessions/${ServerFixtures.SESSION_ID}", FakeServer.json(200, now))
+            vm.consumeMessage()
+            assertFalse(settle { vm.saveAudio(ServerFixtures.SESSION_ID, "Weekly call") })
+            return vm.message.value
+        }
+
+        assertEquals("No audio in this recording", said("completed"))
+        // While it is recorded or sent up, its file may still come.
+        val notThere = "Audio is not available (still uploading, deleted, or retention expired)."
+        assertEquals(listOf(notThere, notThere), listOf(said("recording"), said("uploading")))
+    }
+
+    @Test
+    fun `saving what a teammate sent says how many recordings are not in the copy`() {
+        pairLocally()
+        serveLibrary()
+        fun saves(answer: String): String? {
+            server.on("POST", "/api/shared-with-me/s1/save", FakeServer.json(201, answer))
+            vm.consumeMessage()
+            assertTrue(settle { vm.saveShared("s1") })
+            return vm.message.value
+        }
+
+        assertEquals("a recording", "Saved to your library", saves("""{"session_id":"01JCOPY"}"""))
+        assertEquals("all of a project", "Saved to your library", saves("""{"client_id":"01JCLIENT","left_out":0}"""))
+        assertEquals(
+            "Saved to your library · 2 without a transcript left out",
+            saves("""{"client_id":"01JCLIENT","left_out":2}""")
+        )
+    }
 
     @Test
     fun `deleting a session asks the server and then refreshes the library`() {

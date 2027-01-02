@@ -179,9 +179,13 @@ fun V2RecordingScreen(
                     ScreenAssets.moments(page.screens, segments) { speakerLabel(it, page.speakerNames, text) }
                 },
                 startIndex = start,
-                onPlayFrom = { at ->
-                    page.playFrom(at)
-                    viewing = null
+                onPlayFrom = if (page.playbackUrl != null && !page.noAudio) {
+                    { at ->
+                        page.playFrom(at)
+                        viewing = null
+                    }
+                } else {
+                    null
                 },
                 onClose = { viewing = null },
                 modifier = modifier,
@@ -260,10 +264,16 @@ private fun V2RecordingPage(
     var sheet by remember(item.id) { mutableStateOf<RecordingSheet?>(null) }
     // STO-C: audio Free up space sent to the Trash (or that a Transcribe found there) shows a line with Restore audio.
     val trashedIds by com.echoledger.mobile.net.StorageWatch.audioInTrash.collectAsState()
-    val inTrash = item.audioDeletedAt != null || item.id in trashedIds
+    // Of a recording somebody sent only its details know where the sound is: the Trash is the sender's, who can empty it or
+    // bring the audio back, and nothing can be restored here.
+    val sent = library.none { it.id == item.id }
+    val inTrash = !sent && (item.audioDeletedAt != null || item.id in trashedIds)
     var audioGone by remember(item.id) { mutableStateOf(false) }
     var restoring by remember(item.id) { mutableStateOf(false) }
     val hasAudio = page.playbackUrl != null && !page.noAudio && !inTrash
+    val noSound = page.sound.takeIf { sent && !hasAudio && !page.noAudio }
+    // Its words came and its details did not: nothing is known of the sound yet.
+    val detailProblem = page.detailProblem.takeIf { sent && page.transcript != null }
     // MOM-03: the call's screenshots; the added ones are read again with the recording's screens.
     val shots = rememberCallShots(
         item,
@@ -813,7 +823,7 @@ private fun V2RecordingPage(
             ),
             engine = page.transcript?.providerLabel?.takeIf { it.isNotBlank() },
             bookmarks = page.bookmarks,
-            onBookmark = { page.playFrom(it) },
+            onBookmark = if (hasAudio) ({ page.playFrom(it) }) else null,
             skipSilence = player.skipSilence,
             onSkipSilence = if (hasAudio) ({ player.changeSkipSilence(it) }) else null,
             showPlayer = hasAudio,
@@ -822,6 +832,11 @@ private fun V2RecordingPage(
             savedAfterClose = savedAfterClose(item),
             callShots = shots?.line,
             addShots = shots?.add,
+            noSound = when {
+                noSound != null -> ({ com.echoledger.mobile.ui.v2.storage.NoSoundLine(noSound) })
+                detailProblem != null -> ({ com.echoledger.mobile.ui.v2.storage.NoAnswerLine(detailProblem) { page.retry() } })
+                else -> null
+            },
             audioTrash = if (inTrash) {
                 {
                     com.echoledger.mobile.ui.v2.storage.AudioTrashLine(audioGone, restoring, onRestore = {
@@ -1200,7 +1215,8 @@ fun V2RecordingContent(
                                 com.echoledger.mobile.ui.v2.components.EchoChip(
                                     listOfNotNull(at, b.tag).joinToString(" "),
                                     selected = false,
-                                    onClick = { head.onBookmark(b.atMs) },
+                                    onClick = { head.onBookmark?.invoke(b.atMs) },
+                                    enabled = head.onBookmark != null,
                                     modifier = Modifier.semantics { contentDescription = res.getString(R.string.v2_rec_bookmark_at, at) }
                                 )
                             }
@@ -1368,9 +1384,9 @@ fun V2RecordingContent(
             item { Spacer(Modifier.height(EchoTokens.Space.s24)) }
         }
         // The player: one row that stays at the bottom while the transcript is read (a podcast app's mini-player).
-        val trashLine = head.audioTrash
-        if (trashLine != null) {
-            Box(Modifier.liftsToasts(toasts)) { trashLine() }
+        val instead = head.audioTrash ?: head.noSound
+        if (instead != null) {
+            Box(Modifier.liftsToasts(toasts)) { instead() }
         } else if (head.showPlayer) {
             EchoMiniPlayer(
                 positionMs = positionMs,
@@ -1538,7 +1554,8 @@ data class RecordingHead(
     /** Details: the engine that wrote the transcript, as the server names it; null: not said. */
     val engine: String? = null,
     val bookmarks: List<com.echoledger.mobile.data.SessionMarkerDto> = emptyList(),
-    val onBookmark: (Long) -> Unit = {},
+    /** Plays from a bookmark; null while there is no audio to play: the bookmarks are read then, not pressed. */
+    val onBookmark: ((Long) -> Unit)? = {},
     val skipSilence: Boolean = false,
     /** Null while there is no audio to play. */
     val onSkipSilence: ((Boolean) -> Unit)? = null,
@@ -1555,5 +1572,7 @@ data class RecordingHead(
     /** Moments' Add screenshots (MOM-03); null: none. */
     val addShots: (@Composable () -> Unit)? = null,
     /** In the player's place while the audio is in the Trash (STO-C): the line with Restore audio; null: not in the Trash. */
-    val audioTrash: (@Composable () -> Unit)? = null
+    val audioTrash: (@Composable () -> Unit)? = null,
+    /** In the player's place of a recording somebody sent: why there is nothing to play; null: nothing to say. */
+    val noSound: (@Composable () -> Unit)? = null
 )

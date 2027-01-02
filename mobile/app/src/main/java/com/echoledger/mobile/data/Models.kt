@@ -1295,12 +1295,39 @@ data class SessionDetailDto(
     /** The recording's files (the primary one first): their size for Details. */
     val recordings: List<RecordingFileDto> = emptyList(),
     /** The person or project it is filed under; null: none. */
-    val client: NamedRef? = null
-)
+    val client: NamedRef? = null,
+    /** When its audio went to the Trash (since 2.0.0-al), also after that was emptied; null: it did not. */
+    @SerialName("audio_deleted_at") val audioDeletedAt: String? = null,
+    /** While it is `recording` or `uploading`, a file may still come. */
+    val status: String? = null
+) {
+    /** Where its sound is, for when there is no address to play it from. Once the Trash is emptied its day stays, its file does not. */
+    val sound: SoundKept
+        get() {
+            val file = recordings.firstOrNull { it.role == "primary" } ?: recordings.firstOrNull()
+            return when {
+                audioDeletedAt != null -> if (file != null) SoundKept.Trash else SoundKept.Gone
+                file?.status == "ready" -> SoundKept.Stored
+                file == null && status != null && status != "recording" && status != "uploading" -> SoundKept.NoFile
+                else -> SoundKept.None
+            }
+        }
+}
 
-/** One of a recording's files in `GET /api/sessions/{id}`. */
+/**
+ * A recording's sound is kept on the server, in the Trash, deleted for good, or not there (yet, or any more). [NoFile]: there is
+ * none and none is on its way, as in one's own copy of a film that somebody sent.
+ */
+enum class SoundKept { Stored, Trash, Gone, None, NoFile }
+
+/** One of a recording's files in `GET /api/sessions/{id}`; [status] `ready` once all of it is there. */
 @Serializable
-data class RecordingFileDto(val id: String, val role: String = "primary", @SerialName("size_bytes") val sizeBytes: Long = 0)
+data class RecordingFileDto(
+    val id: String,
+    val role: String = "primary",
+    @SerialName("size_bytes") val sizeBytes: Long = 0,
+    val status: String? = null
+)
 
 @Serializable
 data class SessionMarkerDto(val id: String, @SerialName("at_ms") val atMs: Long, val tag: String? = null, val note: String? = null)
@@ -1411,7 +1438,12 @@ data class SharedResponse(val data: List<SharedItemDto> = emptyList())
 data class SentAnswer(val sent: Int = 0)
 
 @Serializable
-data class SavedSharedAnswer(@SerialName("session_id") val sessionId: String? = null, @SerialName("client_id") val clientId: String? = null)
+data class SavedSharedAnswer(
+    @SerialName("session_id") val sessionId: String? = null,
+    @SerialName("client_id") val clientId: String? = null,
+    /** Since 2.0.0-dl: so many recordings of a project are not in the copy, for they have no transcript yet. */
+    @SerialName("left_out") val leftOut: Int = 0
+)
 
 /** A "Request files" link (since v1.5): anyone with it can send files into No project or a project. */
 @Serializable

@@ -315,7 +315,14 @@ fun SearchPill(placeholder: String, onClick: () -> Unit, modifier: Modifier = Mo
  * with brand text and the number of choices.
  */
 @Composable
-fun EchoFilterChip(label: String, active: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier, count: Int = 0) {
+fun EchoFilterChip(
+    label: String,
+    active: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    count: Int = 0,
+    enabled: Boolean = true
+) {
     val c = LocalEchoColors.current
     val shape = RoundedCornerShape(Radius.sm)
     Row(
@@ -325,7 +332,7 @@ fun EchoFilterChip(label: String, active: Boolean, onClick: () -> Unit, modifier
             .clip(shape)
             .background(if (active) c.accentSoft else Color.Transparent)
             .border(BorderStroke(1.dp, if (active) Color.Transparent else c.borderStrong), shape)
-            .combinedClickable(role = Role.Checkbox, onClick = onClick)
+            .combinedClickable(enabled = enabled, role = Role.Checkbox, onClick = onClick)
             .semantics { selected = active }
             .padding(horizontal = Space.s3),
         verticalAlignment = Alignment.CenterVertically
@@ -339,7 +346,11 @@ fun EchoFilterChip(label: String, active: Boolean, onClick: () -> Unit, modifier
                 label
             },
             style = LocalEchoType.current.labelM,
-            color = if (active) c.accentText else c.textMuted,
+            color = when {
+                !enabled -> c.textFaint
+                active -> c.accentText
+                else -> c.textMuted
+            },
             maxLines = 1
         )
     }

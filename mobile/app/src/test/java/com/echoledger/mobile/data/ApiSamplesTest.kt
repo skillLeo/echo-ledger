@@ -271,6 +271,8 @@ class ApiSamplesTest {
         "list_order.data[0].icon",
         "list_delete.restore_until",
         "shared_save.client_id",
+        // How many recordings the copy leaves out, only for a project too (2.0.0-dl).
+        "shared_save.left_out",
         // Since v1.8 (contract 1.8.0-b) only a missed_recording item carries its reason and its row's id.
         "activity.data[0].reason",
         "activity.data[0].missed_recording_id",

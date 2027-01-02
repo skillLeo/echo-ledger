@@ -4,6 +4,8 @@ import android.content.ClipboardManager
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsEnabled
@@ -16,6 +18,7 @@ import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.longClick
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onLast
@@ -24,6 +27,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
+import com.echoledger.mobile.core.Problems
 import com.echoledger.mobile.data.ImproveJobDto
 import com.echoledger.mobile.data.LibraryItem
 import com.echoledger.mobile.data.NamedRef
@@ -34,6 +38,7 @@ import com.echoledger.mobile.testsupport.ServerFixtures
 import com.echoledger.mobile.testsupport.bodyText
 import com.echoledger.mobile.testsupport.pairLocally
 import com.echoledger.mobile.testsupport.pumpUntil
+import com.echoledger.mobile.testsupport.settle
 import com.echoledger.mobile.ui.v2.components.EchoToastHost
 import com.echoledger.mobile.ui.v2.components.rememberEchoToastState
 import com.echoledger.mobile.ui.v2.library.ExportFormat
@@ -43,6 +48,7 @@ import com.echoledger.mobile.ui.v2.library.ImproveSpeech
 import com.echoledger.mobile.ui.v2.library.ImproveTracker
 import com.echoledger.mobile.ui.v2.library.V2RecordingScreen
 import com.echoledger.mobile.ui.v2.shell.LocalEchoToasts
+import com.echoledger.mobile.ui.v2.shell.VmMessages
 import com.echoledger.mobile.ui.v2.theme.EchoLanguage
 import com.echoledger.mobile.ui.v2.theme.EchoV2Theme
 import com.echoledger.mobile.util.AppClock
@@ -119,6 +125,172 @@ class RecordingPageTest : ScreenTest() {
         keep = keep,
         labels = listOf("urgent")
     )
+
+    /** What the details say of a recording's sound, and what the page then [says] in the player's place; null: nothing. */
+    private class Sound(val detail: String, val says: String?, val listKnew: Boolean = false, val own: Boolean = false) {
+        val plays = "\"playback_url\":null" !in detail
+    }
+
+    /**
+     * A recording somebody sent, where the server gives no address to play: the line in the player's place says why, and only
+     * what is true. What the sender has in the Trash can't be restored here, and a sound that is not there is neither saved
+     * nor sent on.
+     */
+    @Test
+    fun aSentRecordingWithoutSoundSaysWhy() {
+        val onlyWords = "Only the transcript of this recording was sent to you, not its audio."
+        val inTrash = "Audio is in the Trash. The transcript stays."
+        val forGood = "This audio was deleted for good. The transcript stays."
+        val notThere = "Audio is not available (still uploading, deleted, or retention expired)."
+        // The bookmark comes with the details: once it is there, so is all that they say of the sound.
+        val bookmark = "\"markers\":[{\"id\":\"m1\",\"at_ms\":83000,\"tag\":\"Price\"}],"
+        fun details(url: String?) = ServerFixtures.sessionDetail(url).replace("\"playback_url\"", "$bookmark\"playback_url\"")
+        val kept = details(null)
+        val plays = details("${server.baseUrl}/audio/S1")
+        val files = kept.substring(kept.indexOf("\"recordings\""), kept.indexOf("\"transcripts\""))
+        val day = "2026-10-21T10:00:00+00:00"
+        val trashed = kept.replace("\"playback_url\"", "\"audio_deleted_at\":\"$day\",\"playback_url\"")
+        val sounds = listOf(
+            Sound(kept, onlyWords),
+            Sound(trashed, inTrash),
+            // The list it was opened from knew of the Trash already; then the sender has brought the sound back since.
+            Sound(trashed, inTrash, listKnew = true),
+            Sound(plays, null, listKnew = true),
+            // The Trash was emptied: its day is still there, its file is not.
+            Sound(trashed.replace(files, "\"recordings\":[],"), forGood),
+            Sound(kept.replace("\"status\":\"ready\"", "\"status\":\"uploading\""), notThere),
+            Sound(kept.replace(files, "\"recordings\":[],"), notThere),
+            // With something to play, and on the person's own recording, nothing is said.
+            Sound(plays, null),
+            Sound(kept, null, own = true)
+        )
+        var at by mutableIntStateOf(-1)
+        show {
+            EchoV2Theme(darkTheme = false, language = EchoLanguage.English) {
+                CompositionLocalProvider(LocalEchoToasts provides rememberEchoToastState()) {
+                    sounds.getOrNull(at)?.let { sound ->
+                        key(at) { V2RecordingScreen(vm, item().copy(audioDeletedAt = day.takeIf { sound.listKnew }), onBack = {}) }
+                    }
+                }
+            }
+        }
+        sounds.forEachIndexed { i, sound ->
+            if (sound.own) {
+                val mine = ServerFixtures.libraryPage(listOf(ServerFixtures.libraryItem(ServerFixtures.SESSION_ID)))
+                server.on("GET", "/api/library", FakeServer.json(200, mine))
+                settle { app.graph.library.refresh() }
+                pumpUntil("it in the Library") { vm.library.value.any { it.id == ServerFixtures.SESSION_ID } }
+            }
+            server.on("GET", "/api/sessions/${ServerFixtures.SESSION_ID}", FakeServer.json(200, sound.detail))
+            compose.runOnIdle { at = i }
+            compose.waitForIdle()
+            pumpUntil("the details of sound $i") {
+                compose.onAllNodes(hasText("Price", substring = true)).fetchSemanticsNodes().isNotEmpty()
+            }
+            fun shown(texts: List<String>) = texts.filter { compose.onAllNodesWithText(it).fetchSemanticsNodes().isNotEmpty() }
+            assertEquals("sound $i says", listOfNotNull(sound.says), shown(listOf(onlyWords, inTrash, forGood, notThere)))
+            val player = compose.onAllNodesWithContentDescription("Play").fetchSemanticsNodes()
+            assertEquals("sound $i plays", sound.plays, player.isNotEmpty())
+            compose.onAllNodesWithText("Restore audio").assertCountEquals(0)
+            // What would play from a moment is off.
+            val bookmarkChip = compose.onNode(hasContentDescription("Bookmark at 1:23"))
+            if (sound.plays) bookmarkChip.assertIsEnabled() else bookmarkChip.assertIsNotEnabled()
+            press("Moments")
+            val moment = compose.onAllNodes(hasText("Bookmark · Price") and hasClickAction()).fetchSemanticsNodes()
+            assertEquals("the moment of sound $i can be pressed", sound.plays, moment.isNotEmpty())
+            press("Share")
+            val givenOn = listOf("Save audio", "Text and voice")
+            assertEquals("sound $i is given on", givenOn.takeIf { sound.plays }.orEmpty(), shown(givenOn))
+            compose.onNodeWithText("Text only").assertExists()
+        }
+    }
+
+    private val detailPath = "/api/sessions/${ServerFixtures.SESSION_ID}"
+
+    /** Its words came and its details did not: what went wrong stands in the player's place, and Try again asks for them anew. */
+    @Test
+    fun aSentRecordingWhoseDetailsDidNotComeSaysWhyWithTryAgain() {
+        server.on("GET", detailPath, FakeServer.json(503, "{}"))
+        open()
+        awaitText("Hi, thanks for calling.")
+        awaitText("The server had a problem. Try again in a minute.")
+        server.on("GET", detailPath, FakeServer.json(404, """{"message":"Session not found.","code":"session_not_found"}"""))
+        press("Try again")
+        awaitText("This recording is no longer available.")
+        // While it asks the line is gone; then the details say what there is.
+        val answer = server.hold()
+        server.on("GET", detailPath) { FakeServer.json(200, ServerFixtures.sessionDetail(playbackUrl = null)).also { answer.await() } }
+        press("Try again")
+        compose.onAllNodesWithText("This recording is no longer available.").assertCountEquals(0)
+        answer.open()
+        awaitText("Only the transcript of this recording was sent to you, not its audio.")
+        compose.onAllNodesWithText("Try again").assertCountEquals(0)
+        awaitText("Hi, thanks for calling.")
+    }
+
+    /** One's own recording says nothing of it, as before; and where the words did not come either, their own error is enough. */
+    @Test
+    fun noSecondErrorWhereTheWordsAreMissingAndNoneOnOnesOwn() {
+        val problem = "The server had a problem. Try again in a minute."
+        server.on("GET", detailPath, FakeServer.json(503, "{}"))
+        server.on("GET", "/api/transcripts/.+", FakeServer.json(503, "{}"))
+        open()
+        fun asked(times: Int) {
+            pumpUntil("the details to be asked for") { server.requestsTo("GET", detailPath).size >= times }
+            repeat(10) {
+                Thread.sleep(30)
+                compose.waitForIdle()
+            }
+        }
+        awaitText("The transcript couldn't be loaded.")
+        asked(1)
+        compose.onAllNodesWithText(problem).assertCountEquals(0)
+        // The words come, and it is the person's own.
+        val mine = ServerFixtures.libraryPage(listOf(ServerFixtures.libraryItem(ServerFixtures.SESSION_ID)))
+        server.on("GET", "/api/library", FakeServer.json(200, mine))
+        settle { app.graph.library.refresh() }
+        pumpUntil("it in the Library") { vm.library.value.any { it.id == ServerFixtures.SESSION_ID } }
+        server.on("GET", "/api/transcripts/.+", FakeServer.json(200, ServerFixtures.transcript()))
+        press("Try again")
+        awaitText("Hi, thanks for calling.")
+        asked(2)
+        compose.onAllNodesWithText(problem).assertCountEquals(0)
+    }
+
+    @Test
+    fun whatWentWrongIsSaidInUrduToo() {
+        server.on("GET", detailPath, FakeServer.json(503, "{}"))
+        open(language = EchoLanguage.Urdu)
+        awaitText(VmMessages.localize(V2Testing.resources(EchoLanguage.Urdu), Problems.SERVER))
+    }
+
+    /** A picture offers to play from its moment only where there is a sound. */
+    @Test
+    fun aPictureOffersToPlayOnlyWhereThereIsASound() {
+        // The server's sample, with its picture on the test server (a name that does not resolve would hold every request).
+        val sample = java.io.File("../../docs/api-samples/session_screens.json").readText()
+        server.on("GET", "$detailPath/screens", FakeServer.json(200, sample.replace("https://echoledger.test", server.baseUrl)))
+        var again by mutableIntStateOf(0)
+        show {
+            EchoV2Theme(darkTheme = false, language = EchoLanguage.English) {
+                CompositionLocalProvider(LocalEchoToasts provides rememberEchoToastState()) {
+                    key(again) { V2RecordingScreen(vm, item(), onBack = {}) }
+                }
+            }
+        }
+        awaitText("Only the transcript of this recording was sent to you, not its audio.")
+        openScreen("Screen 1 · 0:05")
+        awaitText("What was said")
+        compose.onAllNodesWithText("Play from here").assertCountEquals(0)
+        // The sender has brought the sound back: read again, it can be played.
+        compose.onNode(hasContentDescription("Back") and hasClickAction()).performClick()
+        server.on("GET", detailPath, FakeServer.json(200, ServerFixtures.sessionDetail("${server.baseUrl}/audio/S1")))
+        again++
+        pumpUntil("the player") { compose.onAllNodesWithContentDescription("Play").fetchSemanticsNodes().isNotEmpty() }
+        openScreen("Screen 1 · 0:05")
+        awaitText("What was said")
+        compose.onNodeWithText("Play from here").assertExists()
+    }
 
     /** v2.1 UX-16: "Audio · 18 days left" is on the page of audio kept without a transcript (it left the row). */
     @Test
