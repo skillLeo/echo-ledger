@@ -65,10 +65,13 @@ class PickedProjectTest : AppTest() {
         return server.requestsTo("POST", path).map { ApiJson.parseToJsonElement(it.bodyText()).jsonObject }
     }
 
-    /** A null that is there: the server takes the recording out of its project. Left out, it keeps the one it has. */
+    /**
+     * A null that is there: the server takes the recording out of its project. Left out, it keeps the one it has. And a person
+     * picked it, so no contact who called and no rule files it again (2.0.0-dv).
+     */
     private fun assertTakenOut(said: JsonObject) {
         assertEquals(JsonNull, said["client_id"])
-        assertFalse("nobody picked the Inbox for a link", "client_picked" in said)
+        assertEquals(JsonPrimitive(true), said["client_picked"])
     }
 
     private fun assertSays(project: String, isPicked: Boolean, said: JsonObject) {
@@ -146,7 +149,8 @@ class PickedProjectTest : AppTest() {
     fun `without a project that nobody picked nothing is said`() {
         for ((open, path) in listOf(null to create, session to finish)) {
             store(open) { it.copy(clientId = null) }
-            assertFalse(path, "client_id" in sent(path).single())
+            val said = sent(path).single()
+            assertFalse(path, "client_id" in said || "client_picked" in said)
         }
     }
 
@@ -198,7 +202,23 @@ class PickedProjectTest : AppTest() {
     }
 
     @Test
-    fun `without its project nothing is said of a pick`() {
+    fun `no project picked while a deleted one is refused goes along with the next ask`() {
+        store()
+        server.on("POST", create) { request ->
+            if (ApiJson.parseToJsonElement(request.bodyText()).jsonObject["client_id"] == JsonPrimitive(USUAL)) {
+                app.graph.recordings.update(id) { it.copy(clientId = null, pickedNoClient = true) }
+                FakeServer.json(404, """{"message":"Project not found.","code":"client_not_found"}""")
+            } else {
+                FakeServer.json(200, ServerFixtures.sessionCreated(uploadStatus = "ready"))
+            }
+        }
+        val asks = sent(create)
+        assertEquals(2, asks.size)
+        assertTakenOut(asks[1])
+    }
+
+    @Test
+    fun `a picked project that is gone is said to be none, and picked`() {
         store { it.copy(pickedClient = USUAL) }
         server.on("POST", create) { request ->
             if (ApiJson.parseToJsonElement(request.bodyText()).jsonObject["client_id"] == JsonPrimitive(USUAL)) {
