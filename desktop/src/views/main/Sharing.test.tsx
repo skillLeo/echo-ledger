@@ -208,6 +208,19 @@ describe("the share dialog", () => {
       expect(notify).toHaveBeenCalledWith("No connection.", true);
     });
 
+    it.each([true, false])("says nothing when nobody pressed it: a yes taken back elsewhere stays so (%s)", async (wasOn) => {
+      let now = members({ link_yes: wasOn });
+      respondWith("project_members", () => now);
+      respond("share_link_create", { ...LINK, kind: "project", url: "https://ledger.example.test/p/tok" });
+      await renderShare(project, { data: [] });
+      expect(toggle()).toHaveAttribute("aria-checked", String(wasOn));
+      now = members({ link_yes: !wasOn });
+      fireEvent.click(screen.getByRole("button", { name: "Make link" }));
+      expect(await screen.findByText("https://ledger.example.test/p/tok")).toBeInTheDocument();
+      expect(JSON.stringify(callsOf("share_link_create"))).not.toContain("link_yes");
+      expect(callsOf("client_update")).toEqual([]);
+    });
+
     it("is asked about for the project of Custom words too, before anything came", async () => {
       respond("get_settings", makeSettings({ clientId: "c1" }));
       respond("project_members", members({ link_asks: false }));

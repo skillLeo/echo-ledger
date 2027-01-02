@@ -111,6 +111,8 @@ describe.each(["the new design", "the classic design"])("choosing a project whos
 
   it.each<[string, () => void]>([
     ["no link is open", () => { open!.links = []; }],
+    // The yes counts for the links of the project it was said for, and for no other's.
+    ["only a link of the project above is open", () => { open!.links = [{ id: "l1", project: { id: "c9", name: "Above" } }]; }],
     ["the yes was said before", () => { open!.link_yes = true; }],
     ["the server is older", () => { open = { links: [{ id: "l1" }] }; }],
     ["there is no connection", () => { open = null; }],
@@ -121,6 +123,12 @@ describe.each(["the new design", "the classic design"])("choosing a project whos
     expect(asked).not.toHaveBeenCalled();
     expect(callsOf("client_update")).toEqual([]);
     expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("asks while a link of its own is open, whatever else opens it", async () => {
+    open!.links = [{ id: "l1", project: { id: "c9", name: "Above" } }, { id: "l2", project: null }];
+    await choose("c1");
+    expect(asked).toHaveBeenCalledTimes(1);
   });
 
   it("asks nothing for None", async () => {
