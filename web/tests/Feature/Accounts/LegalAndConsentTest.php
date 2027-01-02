@@ -173,11 +173,11 @@ it('shows the day on which its words really changed: the first person, never the
     }
 });
 
-it('says Europe only while all sound goes there', function () {
+it('says Europe of a checked call only while its sound goes there', function () {
     app(SettingsRepository::class)->set('assemblyai.region', 'us');
     app(InterfaceFlags::class)->set(InterfaceFlags::MD_EAR2_ME, true, 0, [], [], 'everyone');
 
-    expect(privacyWords())->toContain('goes from there to AssemblyAI, which hears it a second time. When you ask')->not->toContain('servers in Europe');
+    expect(privacyWords())->toContain('goes from there to AssemblyAI, which hears it a second time. When you ask')->not->toContain('a second time on servers in Europe');
 });
 
 it('never says that AssemblyAI does not keep the sound, and of learning only what is true since 28 December 2026', function () {
