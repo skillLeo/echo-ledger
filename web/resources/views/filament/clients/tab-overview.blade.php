@@ -45,7 +45,7 @@
                 </h3>
                 <div style="display: flex; gap: var(--space-1)">
                     <button type="button" class="el-text-btn" wire:click="mountAction('editBrief')">@svg('heroicon-o-pencil-square', ['aria-hidden' => 'true']) {{ __('Edit') }}</button>
-                    <button type="button" class="el-text-btn" wire:click="remakeBrief" @disabled($brief->status === 'working')>@svg('heroicon-o-arrow-path', ['aria-hidden' => 'true']) {{ __('Make again') }}</button>
+                    <button type="button" class="el-text-btn" wire:click="remakeBrief({{ $brief->edited ? 'true' : 'false' }})" @if ($brief->edited) wire:confirm="{{ __('Write the brief again?').' '.__("It's written from the project's files and call notes. Your edits are replaced.") }}" @endif @disabled($brief->status === 'working')>@svg('heroicon-o-arrow-path', ['aria-hidden' => 'true']) {{ __('Make again') }}</button>
                 </div>
             </div>
             @if ($brief->status === 'working')

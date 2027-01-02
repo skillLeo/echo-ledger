@@ -613,7 +613,8 @@ class ViewClient extends ViewRecord
     }
 
     /** Make again: from the files (or the calls), replacing an edited brief; done on the queue. */
-    public function remakeBrief(): void
+    /** [$hasAsked]: the page asked first, as it does about a brief that a person changed. One that was changed since is shown, and nothing else happens. */
+    public function remakeBrief(bool $hasAsked = false): void
     {
         if ($this->sheetIfAiLocked()) {
             return;
@@ -627,6 +628,9 @@ class ViewClient extends ViewRecord
             return;
         }
         $brief = ClientBrief::query()->firstOrNew(['client_id' => $client->id]);
+        if ($brief->edited && ! $hasAsked) {
+            return;
+        }
         $brief->fill(['workspace_id' => $client->workspace_id, 'sections' => $brief->sections ?? ClientBrief::emptySections(), 'status' => 'working', 'error' => null])->save();
         RefreshClientBriefJob::dispatch($client->id, true);
     }
