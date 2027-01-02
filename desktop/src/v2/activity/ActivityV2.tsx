@@ -19,7 +19,7 @@ import { actionCount, isProblem, needsAction as asksForAction, SERVER_PROBLEM } 
 import { RECOVERED_CHIP, useRecovered } from "../../lib/recovered";
 import { shortWhen, useInProgress } from "../../views/main/ActivityCentre";
 import { lineDir, t, tc, useLanguage } from "../../i18n";
-import { BackToTop, Badge, Banner, Button, Card, EmptyState, Icons, List, ListRow, Loading, SkeletonRow, type IconType } from "../components";
+import { BackToTop, Badge, Banner, Button, Card, EmptyState, Icon, Icons, List, ListRow, Loading, SkeletonRow, type IconType } from "../components";
 import { ActorAvatar } from "./ActorAvatar";
 import { shownPerson } from "../../lib/activityPerson";
 import { eraseInWords } from "../library/model";
@@ -63,6 +63,9 @@ const iconOf = (i: Pick<ActivityItem, "kind" | "resolved">): IconType =>
   i.resolved && isProblem(i.kind) ? Icons.ReadyIcon
     : i.kind === SERVER_PROBLEM ? Icons.ServerIcon
       : isProblem(i.kind) ? Icons.ErrorIcon : i.kind === "transcript_ready" ? Icons.CheckIcon : i.kind === "device_paired" ? Icons.LaptopIcon : Icons.BellIcon;
+
+/** A problem of the server's own (super admins only) that is not over: its sign is red, read or not, as classic's tile. */
+const serverIsDown = (i: Pick<ActivityItem, "kind" | "resolved">) => i.kind === SERVER_PROBLEM && !i.resolved;
 
 export function ActivityV2({ status, show = "all", needsYou: badge, onOpenRecording, onReview, onFailed, onItems, say, rowMenu: rowMenuOn = false }: {
   status: AppStatus;
@@ -276,7 +279,8 @@ export function ActivityV2({ status, show = "all", needsYou: badge, onOpenRecord
   const row = (i: ActivityItem) => {
     const person = shownPerson(i);
     return (
-      <ListRow key={i.id} icon={iconOf(i)} leading={person ? <ActorAvatar actor={person} /> : undefined} title={i.title ?? ""} strong={!i.read}
+      <ListRow key={i.id} icon={iconOf(i)} leading={person ? <ActorAvatar actor={person} /> : serverIsDown(i) ? <span className="el-row__leading el-row__leading--avatar el-row__leading--danger"><Icon icon={Icons.ServerIcon} size="md" /></span> : undefined}
+        title={i.title ?? ""} strong={!i.read} metaLines={serverIsDown(i) ? 2 : 1}
         meta={[i.session_id && recovered.has(i.session_id) ? t(RECOVERED_CHIP) : null, i.body, repeated(i.repeat_count)].filter(Boolean).join(" · ")}
         badge={!i.read ? <Badge tone="accent">{t("Unread")}</Badge> : undefined}
         endTop={i.at ? shortWhen(i.at) : undefined} onClick={i.session_id || opensStorage(i) ? () => void choose(i) : undefined}

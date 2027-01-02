@@ -478,6 +478,8 @@ input.el-input:not([type="date"]):dir(rtl):not(:lang(ur)) { padding-inline-start
   background: var(--el-role-bg-subtle);
   color: var(--el-role-text-primary);
 }
+/* The server's own problem in Activity, until it is over. */
+.el-row__leading--danger { background: var(--el-role-danger-soft); color: var(--el-role-danger-default); }
 /* A recording's source: the app's logo (or the neutral glyph) with the device it was recorded on as a small badge. */
 .el-row__pin { display: inline-flex; color: var(--el-role-accent-text); }
 .el-row__mark { display: inline-flex; align-items: center; gap: var(--el-space-4); }
@@ -507,6 +509,7 @@ input.el-input:not([type="date"]):dir(rtl):not(:lang(ur)) { padding-inline-start
 .el-row__main { flex: 1; min-inline-size: 0; display: flex; flex-direction: column; }
 .el-row__title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .el-row__title--strong { font-weight: var(--el-text-body-strong-weight); }
+.el-row:has(> .el-row__leading--danger) .el-row__title { color: var(--el-role-danger-default); }
 .el-row__meta { display: flex; align-items: center; gap: var(--el-space-8); min-inline-size: 0; color: var(--el-role-text-secondary); }
 .el-row__meta-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-inline-size: 0; }
 /* Urdu (D-262): a row's title and meta clip their overflow, and Nastaliq's ink rises far above its line and falls below

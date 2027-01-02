@@ -192,6 +192,12 @@ export const ACTIVITY: ActivityItem[] = [
   { id: "a4", kind: "device_paired", title: "New device", body: "Pixel 9 was paired", session_id: null, read: true, at: at(5, 10) },
 ];
 
+/** `&mail=down|up`: the site cannot send mail, as the server says it to a super admin, and the same item once it is over. */
+export const MAIL_PROBLEM: Record<string, ActivityItem[]> = {
+  down: [{ id: "m1", kind: "server_problem", title: "EchoLedger cannot send mail", body: "Sign-up and password mails do not arrive. Open Admin, Settings, Email.", session_id: null, read: false, at: at(0, 9, 52), resolved: false }],
+  up: [{ id: "m1", kind: "server_problem", title: "Fixed: EchoLedger can send mail again", body: "New mails go out again. Those that failed before are not sent again by themselves.", session_id: null, read: true, at: at(0, 9, 52), resolved: true }],
+};
+
 /**
  * `&actors=1` (contract 2.0.0-aa, decision 27): items about a person. The kinds that show a face: a teammate with a
  * picture (PERSON_PHOTO) who sent a recording, and one without who asks to upgrade, in their colour; a receipt asked

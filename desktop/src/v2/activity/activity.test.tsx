@@ -211,6 +211,26 @@ describe("the v2 Activity page", () => {
     expect(say).toHaveBeenCalledWith("Restored. It uploads now and shows in the Library.");
   });
 
+  it("the server's own problem is red until it is over, read or not, and its second line may wrap: it ends with what to do", async () => {
+    const problem = { kind: "server_problem", session_id: null, at: NOW.toISOString(), body: "Sign-up and password mails do not arrive. Open Admin, Settings, Email." };
+    respond("activity_list", { data: [
+      { ...problem, id: "m1", title: "EchoLedger cannot send mail", read: false },
+      { ...problem, id: "m2", title: "Read, and still there", read: true },
+      { ...problem, id: "m3", title: "Fixed: EchoLedger can send mail again", read: true, resolved: true },
+      { id: "u1", kind: "upload_failed", title: "Upload failed", body: "", session_id: "s1", read: false, at: NOW.toISOString() },
+    ], unread_count: 2 });
+    await show();
+    for (const title of ["EchoLedger cannot send mail", "Read, and still there"]) {
+      const sign = row(title).querySelector(".el-row__leading--danger")!;
+      expect(sign, `${title}: a red sign`).not.toBeNull();
+      expect(sign.querySelector('path[d="M6 6h.01"]'), `${title}: the server's icon in it`).not.toBeNull();
+      expect(row(title)).toHaveClass("el-row--meta-2");
+      // Not said by the colour alone: its title and its line say it, and the icon is no word.
+      expect(sign).toHaveTextContent("");
+    }
+    for (const title of ["Fixed: EchoLedger can send mail again", "Upload failed"]) expect(row(title).querySelector(".el-row__leading--danger"), title).toBeNull();
+  });
+
   it("2.0.0-v: the server's own problem (super admins only) shows its words as they are, with the server's icon; fixed, it is done", async () => {
     respond("activity_list", { data: [
       { id: "s1", kind: "server_problem", title: "Uploads are failing: the server's PHP is missing sodium", body: "sudo apt install php8.3-sodium", session_id: null, read: false, at: NOW.toISOString() },
