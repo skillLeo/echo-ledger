@@ -173,6 +173,7 @@
     <string name="v2_vm_ws_the_line_could_not_be_added">The line could not be added.</string>
     <string name="v2_vm_ws_the_line_could_not_be_removed">The line could not be removed.</string>
     <string name="v2_vm_ws_the_line_could_not_be_saved">The line could not be saved.</string>
+    <string name="v2_vm_fix_not_open">That suggestion is no longer open.</string>
     <string name="v2_vm_line_waits">Your changes to %1$s weren\'t saved. Open the recording to save them.</string>
     <string name="v2_vm_line_unsure">Your changes to %1$s may not be saved. Open the recording to check.</string>
     <string name="v2_vm_ws_the_links_could_not_be_loaded">The links could not be loaded.</string>

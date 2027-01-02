@@ -507,6 +507,29 @@ class EditLineTest : ScreenTest() {
         assertEquals(listOf("${ServerFixtures.TRANSCRIPT_ID} 1 Hi, thanks for calling."), tries())
     }
 
+    /** A suggested fix can meet a better text as an edited line can: what the person typed in another line goes along. */
+    @Test
+    fun wordsThatWaitGoAlongWhenAFixMeetsABetterText() {
+        val fix = ""","suggestions":[{"id":0,"index":0,"from":"Hello","to":"Hallo","reason":""}]}"""
+        page(edited(typed), opened = ServerFixtures.transcript().trimEnd().removeSuffix("}") + fix)
+        openClientLine()
+        typeInTheSheet(typed)
+        closeTheSheet()
+        awaitText("Not saved yet.")
+        server.on("POST", "$edit/suggestions/0", refusedFor(improved(), "transcript_replaced"))
+        press("Accept")
+        awaitText("How are you?")
+        awaitSaid("That suggestion is no longer open.")
+        assertTrue("nothing was sent", tries().isEmpty())
+
+        press("Not saved yet.")
+        assertWaitsUnder("Hi, thank you for calling.")
+        server.on("PATCH", "/api/transcripts/$better", FakeServer.json(200, improved(third = typed)))
+        press("Try again")
+        awaitText("Line saved")
+        assertEquals(listOf("$better 2 Hi, thank you for calling."), tries())
+    }
+
     // ---- words that were never sent ------------------------------------------------------------------------------------
 
     /** The sheet closed without Save: they wait under their line, the person opens them again, and only Save sends them. */

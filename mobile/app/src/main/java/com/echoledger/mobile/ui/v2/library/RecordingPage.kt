@@ -20,6 +20,7 @@ import com.echoledger.mobile.data.SoundKept
 import com.echoledger.mobile.data.TranscriptDto
 import com.echoledger.mobile.data.TranscriptViewsDto
 import com.echoledger.mobile.data.ViewCheckDto
+import com.echoledger.mobile.net.ApiClient
 import com.echoledger.mobile.ui.MainViewModel
 import com.echoledger.mobile.ui.RecordingPlayerState
 import com.echoledger.mobile.ui.ShowAs
@@ -166,6 +167,14 @@ class RecordingPage internal constructor(
         }
     }
 
+    /** Asks how far the view on its way is. An answer about other words than those of now comes too late. */
+    suspend fun readViews() {
+        val id = transcript?.id ?: return
+        val asked = words
+        val read = vm.transcriptViews(id) ?: return
+        if (asked == words) views = read
+    }
+
     /** Counts the words the page has had: a view belongs to one transcript as it was at one moment. */
     private var words = 0
 
@@ -188,6 +197,22 @@ class RecordingPage internal constructor(
         }
         version = TranscriptVersion.CURRENT
         takeRead(now)
+        sentAsNow = now.id
+    }
+
+    /** The version the server sent as the one of now ([takeNewer]), perhaps before the Library hears of it. */
+    private var sentAsNow by mutableStateOf<String?>(null)
+
+    /** The page shows the recording's text of now, and not a version that is only looked at. */
+    val isOfNow: Boolean get() = transcript?.id.let { it != null && (it == item.transcript?.finalTranscriptId || it == sentAsNow) }
+
+    /** What came of a fix of the version [of]. An answer about one that the page does not show any more changes nothing on it. */
+    fun takeFix(of: String, came: ApiClient.EditedLine, accepted: Boolean) {
+        if (transcript?.id != of) return
+        when (came) {
+            is ApiClient.EditedLine.Newer -> takeNewer(came.now)
+            is ApiClient.EditedLine.Saved -> if (accepted) takeChanged(came.transcript) else transcript = came.transcript
+        }
     }
 
     /** What came of an edited line, perhaps long after its sheet was closed. A version that is only looked at by now stays. */
@@ -210,6 +235,7 @@ class RecordingPage internal constructor(
             words++
             views = null
             showAs = ShowAs.ORIGINAL
+            sentAsNow = null
         }
         transcript = read
     }
@@ -296,11 +322,10 @@ fun rememberRecordingPage(vm: MainViewModel, item: LibraryItem, startAtMs: Long?
     }
     // A view being written is asked for again until it is ready.
     LaunchedEffect(p.showAs, p.views?.status, p.transcript?.id) {
-        val id = p.transcript?.id ?: return@LaunchedEffect
         // Asked again until it is written, then the lines swap to it.
         while (p.showAs != ShowAs.ORIGINAL && p.views?.status == "making") {
             delay(ShowAs.POLL_MS)
-            p.views = vm.transcriptViews(id) ?: p.views
+            p.readViews()
         }
     }
     // Once a view it waited for is written, the server gives an automatic Urdu-script title in Roman Urdu: read it again.

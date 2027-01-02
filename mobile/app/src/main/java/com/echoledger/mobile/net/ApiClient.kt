@@ -860,13 +860,16 @@ class ApiClient(
         return call(request("transcripts/$id").get().build(), TranscriptDto.serializer(), client = client)!!
     }
 
-    /** `POST /api/transcripts/{id}/suggestions/{n}` (since 1.4): accept (the words change) or dismiss a suggested fix. */
-    suspend fun decideSuggestion(id: String, suggestion: Int, accept: Boolean): TranscriptDto {
+    /**
+     * `POST /api/transcripts/{id}/suggestions/{n}` (since 1.4): accept (the words change) or dismiss a suggested fix. Since
+     * 2.0.0-do never in a version that the recording does not show any more.
+     */
+    suspend fun decideSuggestion(id: String, suggestion: Int, accept: Boolean): EditedLine {
         val body = buildJsonObject { put("accept", accept) }.toString().toRequestBody(jsonType)
-        return call(request("transcripts/$id/suggestions/$suggestion").post(body).build(), TranscriptDto.serializer())!!
+        return edited(request("transcripts/$id/suggestions/$suggestion").post(body).build())
     }
 
-    /** What came of a line's new words. */
+    /** What came of a line's new words, typed or a suggested fix. */
     sealed interface EditedLine {
         /** They are saved: the transcript as it is afterwards, with `learn` for a recording in a project (since v1.4). */
         data class Saved(val transcript: TranscriptDto) : EditedLine
@@ -886,11 +889,13 @@ class ApiClient(
             put("was", was)
         }
         val body = buildJsonObject { put("edits", kotlinx.serialization.json.JsonArray(listOf(edit))) }.toString().toRequestBody(jsonType)
-        return try {
-            EditedLine.Saved(call(request("transcripts/$id").patch(body).build(), TranscriptDto.serializer())!!)
-        } catch (e: ApiException) {
-            EditedLine.Newer(transcriptOfNow(e) ?: throw e)
-        }
+        return edited(request("transcripts/$id").patch(body).build())
+    }
+
+    private suspend fun edited(request: Request): EditedLine = try {
+        EditedLine.Saved(call(request, TranscriptDto.serializer())!!)
+    } catch (e: ApiException) {
+        EditedLine.Newer(transcriptOfNow(e) ?: throw e)
     }
 
     private fun transcriptOfNow(e: ApiException): TranscriptDto? {

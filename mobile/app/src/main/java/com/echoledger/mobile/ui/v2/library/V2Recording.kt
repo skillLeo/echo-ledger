@@ -580,7 +580,7 @@ private fun V2RecordingPage(
         onDispose { if (vm.unsavedLines.shown == id) vm.unsavedLines.shown = null }
     }
     // What waits belongs to the recording's text of now; a version that is only looked at changes nothing.
-    val current = t?.takeIf { own && isEditable(it) && it.id == item.transcript?.finalTranscriptId }
+    val current = t?.takeIf { own && isEditable(it) && page.isOfNow }
     val typing = editing?.unsaved
     LaunchedEffect(current, unsaved.filterNot { it.saving }.map { it.id }, typing) {
         current?.let { vm.unsavedLines.bring(item.id, it, typing) }
@@ -908,7 +908,9 @@ private fun transcriptTop(
     val retrying =
         !improving && page.views?.status == "making" && page.shown == null && page.showAs != com.echoledger.mobile.ui.ShowAs.ORIGINAL
     val improveLine = improveLine(page)
-    if (!improving && !convertFailed && !retrying && improveLine == null && t.suggestions.isEmpty()) return null
+    // A version that is only looked at offers none: nothing is changed in it.
+    val fixes = t.suggestions.takeIf { page.version == com.echoledger.mobile.ui.TranscriptVersion.CURRENT }.orEmpty()
+    if (!improving && !convertFailed && !retrying && improveLine == null && fixes.isEmpty()) return null
     return {
         Column(verticalArrangement = Arrangement.spacedBy(EchoTokens.Space.s8)) {
             if (improving && steps != null) ImprovingLine(page.item, t, steps)
@@ -930,11 +932,9 @@ private fun transcriptTop(
                     cancelProblem = page.improver.cancelProblem
                 )
             }
-            if (t.suggestions.isNotEmpty()) {
-                SuggestedFixesCard(t.suggestions, t.segments, onPlay = { page.playFrom(it) }) { id, accept ->
-                    scope.launch {
-                        vm.decideSuggestion(t.id, id, accept)?.let { if (accept) page.takeChanged(it) else page.transcript = it }
-                    }
+            if (fixes.isNotEmpty()) {
+                SuggestedFixesCard(fixes, t.segments, onPlay = { page.playFrom(it) }) { id, accept ->
+                    scope.launch { vm.decideSuggestion(t.id, id, accept)?.let { page.takeFix(t.id, it, accept) } }
                 }
             }
         }

@@ -2130,9 +2130,17 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     suspend fun addToVocabulary(term: String, clientId: String?): Boolean =
         workspaceCall("The term could not be added.") { it.addKeyterm(term, clientId) } != null
 
-    /** Accepts or dismisses a suggested fix; the transcript as it is afterwards. */
-    suspend fun decideSuggestion(transcriptId: String, id: Int, accept: Boolean) =
-        workspaceCall("The suggestion could not be saved.") { it.decideSuggestion(transcriptId, id, accept) }
+    /**
+     * Accepts or dismisses a suggested fix. When the recording has another version by now ([ApiClient.EditedLine.Newer]) nothing
+     * was changed: the fix was one of the version before, and that is said. Null: it did not go through, and why is said.
+     * Where nothing was taken the Library is read again: the version on the page may be deleted by now, and then no other is sent.
+     */
+    suspend fun decideSuggestion(transcriptId: String, id: Int, accept: Boolean): ApiClient.EditedLine? {
+        val came = workspaceCall("The suggestion could not be saved.") { it.decideSuggestion(transcriptId, id, accept) }
+        if (came is ApiClient.EditedLine.Newer) _message.value = "That suggestion is no longer open."
+        if (came !is ApiClient.EditedLine.Saved) refreshQuietly()
+        return came
+    }
 
     suspend fun sessionNotes(sessionId: String) = withContext(Dispatchers.IO) {
         runCatching { graph.api()?.sessionNotes(sessionId) }.getOrNull()

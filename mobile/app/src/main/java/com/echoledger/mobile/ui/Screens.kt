@@ -133,6 +133,7 @@ import com.echoledger.mobile.data.SearchItemDto
 import com.echoledger.mobile.data.SessionMarkerDto
 import com.echoledger.mobile.data.TranscriptDto
 import com.echoledger.mobile.data.TranscriptViewsDto
+import com.echoledger.mobile.net.ApiClient
 import com.echoledger.mobile.privilege.Capabilities
 import com.echoledger.mobile.recording.RecordingService
 import com.echoledger.mobile.ui.design.AlertDialog
@@ -275,9 +276,11 @@ fun SessionScreen(
     } else {
         -1
     }
-    // Show as (since v1.2): the Roman Urdu or English view of the transcript, once the server has written it.
-    var showAs by remember(item.id) { mutableStateOf(ShowAs.ORIGINAL) }
-    var views by remember(item.id) { mutableStateOf<TranscriptViewsDto?>(null) }
+    // Show as (since v1.2): the Roman Urdu or English view of the transcript, once the server has written it. It belongs to
+    // the words it was made of: another version, or a fix that was taken, begins without one, and what was asked for before
+    // comes too late.
+    var showAs by remember(item.id, t?.id) { mutableStateOf(ShowAs.ORIGINAL) }
+    var views by remember(item.id, t?.id, segments) { mutableStateOf<TranscriptViewsDto?>(null) }
     LaunchedEffect(showAs, views?.status, t?.id) {
         val id = t?.id ?: return@LaunchedEffect
         // Asked again until it is written, then the lines swap to it.
@@ -316,6 +319,8 @@ fun SessionScreen(
             if (state == null) showAs = ShowAs.ORIGINAL
         }
     }
+    // The words have changed while a view is read: it is asked for again, and the lines show as they were said until then.
+    LaunchedEffect(segments) { if (showAs != ShowAs.ORIGINAL && views == null) chooseView(showAs) }
     // Open in the default view (Roman Urdu for Urdu): at once when it is made, else as soon as it is (U19).
     LaunchedEffect(t?.id) { ShowAs.autoView(t?.views)?.let { chooseView(it) } }
     val shown = ShowAs.lines(segments, showAs, views)
@@ -701,12 +706,21 @@ fun SessionScreen(
                             )
                         }
                     }
-                    // Suggested fixes (since 1.4): likely mishearings, changed only when accepted.
-                    if (t.suggestions.isNotEmpty()) {
+                    // Suggested fixes (since 1.4): likely mishearings, changed only when accepted, and only in the version that
+                    // the recording shows.
+                    if (t.suggestions.isNotEmpty() && version == TranscriptVersion.CURRENT) {
                         item(key = "suggestions") {
                             Box(Modifier.padding(horizontal = Space.screen).padding(bottom = Space.s3)) {
                                 SuggestedFixes(t.suggestions, segments, onSeek = { pendingSeek = it }) { id, accept ->
-                                    scope.launch { vm.decideSuggestion(t.id, id, accept)?.let { transcript = it } }
+                                    scope.launch {
+                                        val now = when (val came = vm.decideSuggestion(t.id, id, accept)) {
+                                            is ApiClient.EditedLine.Saved -> came.transcript
+                                            is ApiClient.EditedLine.Newer -> came.now
+                                            null -> return@launch
+                                        }
+                                        // The page may show another version by now: that one stays.
+                                        if (transcript?.id == t.id) transcript = now
+                                    }
                                 }
                             }
                         }

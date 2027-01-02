@@ -83,6 +83,25 @@ class ApiClientEndpointsTest {
         }
     }
 
+    @Test
+    fun `a suggested fix is taken or dismissed, and of another version by now nothing is`() = runBlocking {
+        val path = "/api/transcripts/${ServerFixtures.TRANSCRIPT_ID}/suggestions/0"
+        val now = ServerFixtures.transcript()
+        server.on("POST", path, FakeServer.json(200, now))
+        suspend fun decide(accept: Boolean) = client().decideSuggestion(ServerFixtures.TRANSCRIPT_ID, 0, accept)
+
+        val saved = decide(accept = true) as ApiClient.EditedLine.Saved
+        assertEquals(listOf("Hello there.", "Hi, thanks for calling."), saved.transcript.segments.map { it.text })
+        server.on("POST", path, FakeServer.json(409, """{"message":"Closed.","code":"transcript_replaced","transcript":$now}"""))
+        assertEquals(saved.transcript, (decide(accept = false) as ApiClient.EditedLine.Newer).now)
+        assertEquals(listOf("""{"accept":true}""", """{"accept":false}"""), server.requestsTo("POST", path).map { it.bodyText() })
+        // A fix that somebody else took meanwhile, or an answer without the version of now: a no as before.
+        for ((status, code) in listOf(404 to "suggestion_not_found", 409 to "transcript_replaced")) {
+            server.on("POST", path, FakeServer.json(status, """{"message":"Closed.","code":"$code"}"""))
+            assertEquals(code, status, (runCatching { decide(accept = true) }.exceptionOrNull() as? ApiException)?.status)
+        }
+    }
+
     // ---- pairing and configuration ------------------------------------------------------------------------------
 
     @Test

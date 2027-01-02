@@ -127,6 +127,7 @@ object VmMessages {
         "The line could not be added." to R.string.v2_vm_ws_the_line_could_not_be_added,
         "The line could not be removed." to R.string.v2_vm_ws_the_line_could_not_be_removed,
         "The line could not be saved." to R.string.v2_vm_ws_the_line_could_not_be_saved,
+        "That suggestion is no longer open." to R.string.v2_vm_fix_not_open,
         "What you typed may not be saved." to R.string.v2_line_unsure,
         "The links could not be loaded." to R.string.v2_vm_ws_the_links_could_not_be_loaded,
         "The notes could not be started." to R.string.v2_vm_ws_the_notes_could_not_be_started,

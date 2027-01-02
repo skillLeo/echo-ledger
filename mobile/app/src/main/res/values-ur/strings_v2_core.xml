@@ -173,6 +173,7 @@
     <string name="v2_vm_ws_the_line_could_not_be_added">سطر شامل نہیں ہو سکی۔</string>
     <string name="v2_vm_ws_the_line_could_not_be_removed">سطر ہٹائی نہیں جا سکی۔</string>
     <string name="v2_vm_ws_the_line_could_not_be_saved">سطر محفوظ نہیں ہو سکی۔</string>
+    <string name="v2_vm_fix_not_open">یہ تجویز اب کھلی نہیں ہے۔</string>
     <string name="v2_vm_line_waits">\u2068%1$s\u2069 میں آپ کی تبدیلیاں محفوظ نہیں ہوئیں۔ انہیں محفوظ کرنے کے لیے ریکارڈنگ کھولیں۔</string>
     <string name="v2_vm_line_unsure">شاید \u2068%1$s\u2069 میں آپ کی تبدیلیاں محفوظ نہیں ہوئیں۔ دیکھنے کے لیے ریکارڈنگ کھولیں۔</string>
     <string name="v2_vm_ws_the_links_could_not_be_loaded">لنکس لوڈ نہیں ہو سکے۔</string>
