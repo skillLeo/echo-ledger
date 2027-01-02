@@ -76,16 +76,20 @@ export function markFirstDay(step: "sample" | "practice", account: string | null
   save(account, { [step]: true });
 }
 
-const LOGIN_KEY = "echoledger-login-answered";
-/** The setup's last page was seen, with its question whether EchoLedger opens with the computer: this computer asks it once. */
-export function loginAnswered() {
+const LOGIN_KEY = "echoledger-ask-login";
+/**
+ * Whether the first day's list still asks if EchoLedger opens with the computer: only who pressed Skip setup before its last page, where the
+ * setup asks it, and until one yes or one no. Nobody else has the mark, so nobody who finished the setup, now or long ago, is asked.
+ */
+export function askAboutLogin(ask: boolean) {
   try {
-    window.localStorage.setItem(LOGIN_KEY, "1");
+    if (ask) window.localStorage.setItem(LOGIN_KEY, "1");
+    else window.localStorage.removeItem(LOGIN_KEY);
   } catch {
-    // Nowhere to keep it: the first day's list asks once more.
+    // Nowhere to keep it: not asked.
   }
 }
-export function loginWasAnswered(): boolean {
+export function asksAboutLogin(): boolean {
   try {
     return window.localStorage.getItem(LOGIN_KEY) === "1";
   } catch {

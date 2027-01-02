@@ -736,7 +736,7 @@ describe("MainApp top bar (v1.6, P4.3)", () => {
     respond("request_links", { data: [] });
     await renderPaired();
     fireEvent.click(screen.getByRole("button", { name: "Create" }));
-    expect(screen.getAllByRole("menuitem").map((m) => m.textContent)).toEqual(["Record now", "Record a voice noteN", "Upload files", "New project", "Request link"]);
+    expect(screen.getAllByRole("menuitem").map((m) => m.textContent)).toEqual(["Record now", "Record a voice note", "Upload files", "New project", "Request link"]);
     fireEvent.click(screen.getByRole("menuitem", { name: "Record a voice note" }));
     await waitFor(() => expect(callsOf("toggle_mic_note")).toHaveLength(1));
     fireEvent.click(screen.getByRole("button", { name: "Create" }));

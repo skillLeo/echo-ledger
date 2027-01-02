@@ -11,7 +11,7 @@ import type { PermissionsStatus } from "../../lib/ipc";
 import { callsOf, fail, flushAsync, resetTauriMock, respond, respondWith } from "../../test/tauri";
 import { makeEntitlements, makeItem, makeSettings, makeStatus } from "../../test/fixtures";
 import { resetEntitlementsForTests } from "../../lib/entitlements";
-import { loginWasAnswered } from "../home/firstDay";
+import { asksAboutLogin } from "../home/firstDay";
 import { OnboardingV2 } from "./OnboardingV2";
 import { READ_RETRY_MS } from "../flags";
 import { resetLanguageForTests, setLanguage } from "../../i18n";
@@ -254,7 +254,7 @@ describe("the first-run wizard in the new design", () => {
     await act(flushAsync);
     expect(callsOf("update_settings")).toEqual([{ patch: { onboardingDone: true } }]);
     expect(p.onFinished).toHaveBeenCalledTimes(1);
-    expect(loginWasAnswered(), "the first day's list asks").toBe(false);
+    expect(asksAboutLogin(), "the first day's list asks").toBe(true);
     unmount();
     fail("update_settings", "The settings couldn't be saved.");
     const q = props();
@@ -279,7 +279,7 @@ describe("the first-run wizard in the new design", () => {
     fireEvent.click(screen.getByRole("button", { name: "Skip setup" }));
     await act(flushAsync);
     expect(callsOf("update_settings")).toEqual([{ patch: { onboardingDone: true, autostart: true, menuBarIcon: false } }]);
-    expect(loginWasAnswered()).toBe(true);
+    expect(asksAboutLogin(), "answered on the last page").toBe(false);
   });
 
   it("DT-HLP-008: the share check runs from the last step and says what it found", async () => {

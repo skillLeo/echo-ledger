@@ -9,7 +9,7 @@ import { LibraryTop } from "./LibraryTop";
 import { LibraryV2 } from "./LibraryV2";
 import { resetSyncClock } from "./syncClock";
 import { checklist } from "../home/HomeV2";
-import { FIRST_DAY_PREFIX, activateFirstDay, decideFirstDay, firstDay, firstDayAccount, loginAnswered, markFirstDay, resetFirstDayForTests } from "../home/firstDay";
+import { FIRST_DAY_PREFIX, activateFirstDay, askAboutLogin, decideFirstDay, firstDay, firstDayAccount, markFirstDay, resetFirstDayForTests } from "../home/firstDay";
 import { resetEntitlementsForTests } from "../../lib/entitlements";
 import { PrepScreen } from "../assist/PrepScreen";
 import { resetLanguageForTests, setLanguage } from "../../i18n";
@@ -68,39 +68,68 @@ describe("the checklist follows what EchoLedger is for", () => {
 
 describe("who skipped the setup is asked once whether EchoLedger opens with the computer (MX-213)", () => {
   const OPENS = "Open EchoLedger at login (recommended, so calls are recorded automatically)";
-  const show = async (autostart: boolean) => {
-    respond("get_settings", makeSettings({ autostart }));
-    respondWith("update_settings", (args) => makeSettings((args as { patch: { autostart: boolean } }).patch));
-    render(<LibraryTop synced status={makeStatus({ platform: "macos" })} items={[]} onSetup={vi.fn()} onReadyCheck={vi.fn()} account={ACCOUNT} />);
+  const step = () => screen.queryByText(OPENS)?.closest("li") ?? null;
+  const show = async (keeps = true, platform: "macos" | "windows" = "macos") => {
+    respond("get_settings", makeSettings({ autostart: false }));
+    respondWith("update_settings", () => makeSettings({ autostart: keeps }));
+    const view = render(<LibraryTop synced status={makeStatus({ platform })} items={[]} onSetup={vi.fn()} onReadyCheck={vi.fn()} account={ACCOUNT} />);
     await act(flushAsync);
-    return screen.queryByText(OPENS)?.closest("li") ?? null;
+    return view;
+  };
+  const press = async (name: string) => {
+    fireEvent.click(within(step()!).getByRole("button", { name }));
+    await act(flushAsync);
   };
 
-  it("Turn on turns it on and ticks the step", async () => {
-    const step = (await show(false))!;
-    fireEvent.click(within(step).getByRole("button", { name: "Turn on" }));
-    await act(flushAsync);
-    expect(callsOf("update_settings")).toEqual([{ patch: { autostart: true } }]);
-    expect(step).toHaveClass("el-step--done");
-  });
-
-  it("nobody who answered on the last page of the setup is asked again, yes or no", async () => {
-    loginAnswered();
-    expect(await show(false)).toBeNull();
+  it("nobody else is: not who answered on the setup's last page, nor anybody whose setup was done before this version", async () => {
+    const first = await show();
+    expect(step()).toBeNull();
+    first.unmount();
+    askAboutLogin(true);
+    askAboutLogin(false);
+    await show();
+    expect(step()).toBeNull();
   });
 
   it("nor an account that used the app before", async () => {
+    askAboutLogin(true);
     decideFirstDay(ACCOUNT, false);
-    expect(await show(false)).toBeNull();
+    await show();
+    expect(step()).toBeNull();
   });
 
-  it("when it can't be turned on, the step stays and says why", async () => {
-    const step = (await show(false))!;
-    fail("update_settings", "No.");
-    fireEvent.click(within(step).getByRole("button", { name: "Turn on" }));
+  it.each([["Turn on", [{ patch: { autostart: true } }]], ["Not now", []]] as const)("%s is an answer for good", async (answer, saved) => {
+    askAboutLogin(true);
+    const first = await show();
+    await press(answer);
+    expect(callsOf("update_settings")).toEqual(saved);
+    if (answer === "Turn on") expect(step()).toHaveClass("el-step--done");
+    else expect(step()).toBeNull();
+    first.unmount();
+    await show();
+    expect(step()).toBeNull();
+  });
+
+  it("turned on in the settings meanwhile, that was the yes: turned off again there, nobody is asked", async () => {
+    askAboutLogin(true);
+    respond("get_settings", makeSettings({ autostart: true }));
+    const first = render(<LibraryTop synced status={makeStatus()} items={[]} onSetup={vi.fn()} onReadyCheck={vi.fn()} account={ACCOUNT} />);
     await act(flushAsync);
-    expect(step).not.toHaveClass("el-step--done");
-    expect(within(step).getByRole("alert")).toHaveTextContent("No.");
+    expect(step()).toHaveClass("el-step--done");
+    first.unmount();
+    await show();
+    expect(step()).toBeNull();
+  });
+
+  it("when Windows keeps it off, or it can't be saved, the step stays and says so", async () => {
+    askAboutLogin(true);
+    await show(false, "windows");
+    await press("Turn on");
+    expect(step()).not.toHaveClass("el-step--done");
+    expect(within(step()!).getByRole("alert")).toHaveTextContent("Off: turn on EchoLedger in Windows Settings");
+    fail("update_settings", "No.");
+    await press("Turn on");
+    expect(within(step()!).getByRole("alert")).toHaveTextContent("No.");
   });
 });
 

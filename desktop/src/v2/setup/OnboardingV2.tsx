@@ -14,7 +14,7 @@ import { accessOf, PERMISSION_STEP, stepPlan, type StepAction } from "../../view
 import { OPEN_SYSTEM_SETTINGS, PATTERN_FLASH, sharePrivacyTop } from "../../views/main/PrivacySettings";
 import { testVerdict } from "../../views/main/CaptureSettings";
 import { SignInView } from "../../views/main/SignInView";
-import { loginAnswered } from "../home/firstDay";
+import { askAboutLogin } from "../home/firstDay";
 import { stepsFor, type Step } from "../../views/main/OnboardingView";
 import { Wordmark } from "../../components/BrandMark";
 import { Button, Card, Checkbox, Icon, Icons } from "../components";
@@ -141,7 +141,8 @@ export function OnboardingV2({ status, onStatus, onFinished, notify }: {
         onboardingDone: true, ...(consent ? { consentAcknowledged: true } : {}),
         ...(answered ? { autostart: atLogin, ...(mac ? { menuBarIcon: inMenuBar } : {}) } : {}),
       });
-      if (answered) loginAnswered();
+      // Skipped before the last page: the first day's list asks about start-up, once.
+      askAboutLogin(!answered);
       onFinished();
     } catch (e) {
       notify(errorMessage(e), true);

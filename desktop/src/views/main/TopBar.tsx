@@ -127,7 +127,7 @@ export function TopBar({ status, account, needsYou, theme, onTheme, onPalette, o
         <Menu label="Create" title="Create (record, upload, a project, a request link)" buttonClass="btn icon-only topbar-icon create-btn" button={<PlusIcon size={18} />}
           items={[
             { id: "record", label: recording ? "Stop recording" : "Record now", icon: <RecordIcon size={16} />, onPick: onRecord },
-            !recording && { id: "voice", label: "Record a voice note", icon: <MicIcon size={16} />, hint: "N", onPick: onVoiceNote },
+            !recording && { id: "voice", label: "Record a voice note", icon: <MicIcon size={16} />, onPick: onVoiceNote },
             { id: "upload", label: "Upload files", icon: <ImportIcon size={16} />, onPick: onUpload },
             "separator",
             { id: "project", label: "New project", icon: <FolderIcon size={16} />, onPick: onNewProject },

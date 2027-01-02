@@ -6,14 +6,14 @@
 import { useEffect, useId, useState } from "react";
 import { api, errorMessage, type AppStatus, type LibraryItem } from "../../lib/ipc";
 import { useReadyReport } from "../../views/main/ReadyCheck";
-import { accessOf, usePermissions } from "../../views/main/Permissions";
+import { accessOf, usePermissions, WINDOWS_OFF } from "../../views/main/Permissions";
 import { permissionKinds } from "../setup/SetupHealth";
 import { checklist, type ChecklistItem } from "../home/HomeV2";
 import { Button, Card, Icon, Icons } from "../components";
 import type { IconType } from "../components/Button";
 import { trialOffer, useEntitlements } from "../../lib/entitlements";
 import { startTrialInBrowser, trialLine } from "../../lib/trial";
-import { decideFirstDay, loginWasAnswered, markFirstDay, setUseCase, useFirstDay, type UseCase } from "../home/firstDay";
+import { askAboutLogin, asksAboutLogin, decideFirstDay, markFirstDay, setUseCase, useFirstDay, type UseCase } from "../home/firstDay";
 import { SampleRecording } from "./SampleRecording";
 import { t, useLanguage } from "../../i18n";
 
@@ -101,7 +101,11 @@ export function LibraryTop({ status, items, onSetup, onReadyCheck, onRecord, onA
   const [login, setLogin] = useState<boolean | null>(null);
   const [loginFailed, setLoginFailed] = useState<string | null>(null);
   useEffect(() => {
-    if (firstDayOn && !loginWasAnswered()) void api.settings().then((s) => setLogin(s.autostart), () => undefined);
+    if (firstDayOn && asksAboutLogin()) void api.settings().then((s) => {
+      setLogin(s.autostart);
+      // On already, from the settings: that was the yes.
+      if (s.autostart) askAboutLogin(false);
+    }, () => undefined);
   }, [firstDayOn]);
   const steps = known && !hidden ? checklist({
     permissionsOk, ready, recordings: live.length,
@@ -120,7 +124,12 @@ export function LibraryTop({ status, items, onSetup, onReadyCheck, onRecord, onA
     else if (id === "practice") onCoach?.();
     else if (id === "login") {
       setLoginFailed(null);
-      void api.updateSettings({ autostart: true }).then((s) => setLogin(s.autostart), (e) => setLoginFailed(errorMessage(e)));
+      void api.updateSettings({ autostart: true }).then((s) => {
+        setLogin(s.autostart);
+        // Still off after a yes: only Windows does that, when the person turned it off in its own settings. Only they can turn it on, there.
+        if (s.autostart) askAboutLogin(false);
+        else setLoginFailed(t(WINDOWS_OFF));
+      }, (e) => setLoginFailed(errorMessage(e)));
     }
     else setSampleOpen(true);
   };
@@ -192,6 +201,7 @@ export function LibraryTop({ status, items, onSetup, onReadyCheck, onRecord, onA
                   <span className="el-caption">{item.done ? t("Done") : t("To do")}</span>
                   {item.id === "login" && loginFailed && <span className="el-field__error" role="alert" dir="auto">{loginFailed}</span>}
                 </div>
+                {!item.done && item.id === "login" && <Button size="sm" variant="quiet" onClick={() => { askAboutLogin(false); setLogin(null); }}>{t("Not now")}</Button>}
                 {!item.done ? <Button size="sm" onClick={() => run(item.id)}>{item.action}</Button>
                   // The sample can be opened again while the card shows.
                   : item.id === "sample" ? <Button size="sm" variant="quiet" onClick={() => setSampleOpen(true)}>{item.action}</Button> : null}
