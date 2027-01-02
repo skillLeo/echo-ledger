@@ -156,7 +156,10 @@ describe("activity page (B18)", () => {
 
   it("D-066: a row with nowhere to go has no pointer and no hover", () => {
     const css = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "../../styles.css"), "utf8");
-    expect(css).toMatch(/\.activity-item\.static[^{]*\{[^}]*cursor: default/);
+    // The arrow comes by itself: it is no button, no link and says no sign of its own (pointers.css).
+    const source = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "ActivityCentre.tsx"), "utf8");
+    expect(source).toMatch(/<(div|li|span)[^>]*activity-item[^>]*static/);
+    expect(source).not.toMatch(/activity-item[^>]*static[^>]*data-ptr/);
     expect(css).toMatch(/\.activity-item\.static:hover[^{]*\{[^}]*background: transparent/);
   });
 

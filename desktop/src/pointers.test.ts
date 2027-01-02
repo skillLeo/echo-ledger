@@ -17,7 +17,7 @@ const bare = (css: string) => css.replace(/\/\*[\s\S]*?\*\//g, "");
 
 describe("one place says the sign", () => {
   /** Styles that somebody else has open today. Their old rules say nothing any more (the layers in pointers.css); each goes as its file is free. */
-  const LATER = new Set(["v2/styles/v2.css", "views/controls.css", "v2/assist/screenHelp/screenHelp.css"]);
+  const LATER = new Set(["views/controls.css", "v2/assist/screenHelp/screenHelp.css"]);
   it("no other style names a cursor, and no element has one of its own", () => {
     const named = files.filter((f) => f.endsWith(".css") && name(f) !== "pointers.css" && /(?<![-\w.])cursor\s*:/.test(bare(read(f)))).map(name);
     expect(named.filter((f) => !LATER.has(f))).toEqual([]);

@@ -661,7 +661,7 @@ export const SCREENS = [
       card.style.cssText = "border:0;width:480px;height:270px;display:block";
       frame.appendChild(card);
       document.body.appendChild(frame);
-    }, `${base}scripts/screens/index.html?screen=controls-check-card&theme=${theme}`);
+    }, `${new URL("/", page.url())}scripts/screens/index.html?screen=controls-check-card&theme=${theme}`);
     await page.frameLocator(".screens-card-window iframe").locator("[data-testid=check-card]").waitFor();
   }],
   ["settings-captions", "settings", async (page) => { await settingsReady(page); await nav(page, "Captions"); await page.waitForSelector(".caption-sample"); }],
