@@ -6,9 +6,12 @@ namespace App\Services;
 
 use App\Models\Setting;
 use App\Support\Brand;
+use Closure;
 use Illuminate\Mail\MailManager;
 use Illuminate\Mail\Message;
 use Illuminate\Support\Facades\Mail;
+use Symfony\Component\Mailer\Exception\TransportExceptionInterface;
+use Symfony\Component\Mailer\Transport\Smtp\SmtpTransport;
 use Throwable;
 
 /**
@@ -31,8 +34,17 @@ final class MailSettings
     /** The vault entry of the SMTP password. */
     public const VAULT = ['mail', 'password'];
 
-    /** The mailer of "Send a test email": made from the form's values and forgotten right after. */
+    /** The mailer of "Send a test email" and of a look at the mail server: made for the moment and forgotten right after. */
     public const TEST_MAILER = 'echoledger_test';
+
+    /** The mailbox that every mail of the site goes through (mailboxes()). */
+    public const SITE = 'site';
+
+    /** The mailbox of the .env file while Settings → Email has another one: only the alarms of the server go through it. */
+    public const ENV = 'env';
+
+    /** How long a mail waits for each answer of its mail server, in seconds. */
+    private const TIMEOUT = 15;
 
     /** @var array{default: mixed, smtp: mixed, from: mixed}|null */
     private ?array $original = null;
@@ -129,7 +141,7 @@ final class MailSettings
             'password' => $username !== '' ? $password : null,
             'require_tls' => $encryption === 'tls',
             'auto_tls' => $encryption !== 'none',
-            'timeout' => 15,
+            'timeout' => self::TIMEOUT,
             'local_domain' => parse_url((string) config('app.url'), PHP_URL_HOST) ?: null,
         ];
     }
@@ -225,13 +237,116 @@ final class MailSettings
     public function sendByEnv(string $to, string $subject, string $text): bool
     {
         $this->apply(); // from here on the .env configuration is remembered
-        if (($this->original['default'] ?? null) !== 'smtp') {
+        if (! $this->envSends()) {
             return false;
         }
         $from = $this->envFrom();
-        config(['mail.mailers.'.self::TEST_MAILER => $this->original['smtp']]);
+        $smtp = (array) ($this->original['smtp'] ?? []);
+        // Whoever meets a problem may wait for this mail: no longer than for one of the site.
+        config(['mail.mailers.'.self::TEST_MAILER => [...$smtp, 'timeout' => $smtp['timeout'] ?? self::TIMEOUT]]);
         try {
             Mail::mailer(self::TEST_MAILER)->raw($text, fn (Message $mail) => $mail->from((string) $from['address'], $from['name'] ?? null)->to($to)->subject($subject));
+        } finally {
+            Mail::purge(self::TEST_MAILER);
+            config(['mail.mailers.'.self::TEST_MAILER => null]);
+        }
+
+        return true;
+    }
+
+    /** Whether the .env has a mail account of its own (sendByEnv()). Known once the settings were applied. */
+    public function envSends(): bool
+    {
+        return ($this->original['default'] ?? null) === 'smtp';
+    }
+
+    /**
+     * The mailboxes that an alarm can go through, as they stand now: SITE, and ENV where that is another one. Each by what
+     * mailbox() makes of it.
+     *
+     * @return array{site: string, env?: string}
+     */
+    public function mailboxes(): array
+    {
+        $site = self::mailbox((array) config('mail.mailers.'.(string) config('mail.default')));
+        $env = $this->envSends() ? self::mailbox((array) ($this->original['smtp'] ?? [])) : $site;
+
+        return $env === $site ? [self::SITE => $site] : [self::SITE => $site, self::ENV => $env];
+    }
+
+    /**
+     * What tells the mailbox of [$mailer] from any other: its server, port, user and encryption. It can be written down: nobody
+     * reads an address out of it.
+     *
+     * @param  array<string, mixed>  $mailer
+     */
+    public static function mailbox(array $mailer): string
+    {
+        $port = (int) ($mailer['port'] ?? 0);
+        // As the framework reads it: without a scheme, port 465 is TLS from the first byte.
+        $encryption = match (true) {
+            ($mailer['scheme'] ?? ($port === 465 ? 'smtps' : 'smtp')) === 'smtps' => 'ssl',
+            ($mailer['auto_tls'] ?? true) === false => 'none',
+            default => 'tls',
+        };
+
+        return hash_hmac('sha256', (string) json_encode([strtolower(trim((string) ($mailer['host'] ?? ''))), $port, trim((string) ($mailer['username'] ?? '')), $encryption]), (string) config('app.key'));
+    }
+
+    /**
+     * What tells the account and the sender of the mails of the site from any other: server, port, user, encryption, password and
+     * From address. The From name is none of it. It can be written down: nobody reads anything out of it.
+     */
+    public function account(): string
+    {
+        $mailer = (array) config('mail.mailers.'.(string) config('mail.default'));
+
+        return hash_hmac('sha256', (string) json_encode([self::mailbox($mailer), (string) ($mailer['password'] ?? ''), strtolower(trim((string) config('mail.from.address')))]), (string) config('app.key'));
+    }
+
+    /**
+     * Runs [$send], whose mails go out while somebody waits for a page: together they take at most [$seconds], whatever the mail
+     * server does (WatchedSmtpTransport). After that the mails go as before.
+     */
+    public function within(int $seconds, Closure $send): void
+    {
+        $mailer = 'mail.mailers.'.(string) config('mail.default');
+        $before = config($mailer);
+        // Nothing is asked any more in the last seconds, so that the last answer still fits in.
+        $answer = max(1, intdiv($seconds, 2));
+        config([$mailer => [...(array) $before, 'timeout' => $answer, 'until' => microtime(true) + $seconds - $answer]]);
+        Mail::purge();
+        try {
+            $send();
+        } finally {
+            Mail::purge();
+            config([$mailer => $before]);
+        }
+    }
+
+    /**
+     * Signs in at the mail server that the mails of the site go through, and hangs up: no mail is sent. True when it let us in,
+     * false when no SMTP server is set up, null when the database does not say which one it is. What goes wrong is thrown.
+     *
+     * @throws TransportExceptionInterface
+     */
+    public function signIn(int $seconds): ?bool
+    {
+        if ($this->customersHaveTheirOwn() === null) {
+            return null;
+        }
+        $this->apply();
+        $mailer = (array) config('mail.mailers.'.(string) config('mail.default'));
+        if (($mailer['transport'] ?? null) !== 'smtp') {
+            return false;
+        }
+        config(['mail.mailers.'.self::TEST_MAILER => [...$mailer, 'timeout' => $seconds]]);
+        try {
+            $transport = Mail::mailer(self::TEST_MAILER)->getSymfonyTransport();
+            if ($transport instanceof SmtpTransport) {
+                $transport->start();
+                $transport->stop();
+            }
         } finally {
             Mail::purge(self::TEST_MAILER);
             config(['mail.mailers.'.self::TEST_MAILER => null]);

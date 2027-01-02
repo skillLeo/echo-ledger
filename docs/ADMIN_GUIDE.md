@@ -41,8 +41,9 @@ never their recordings. A workspace always has one owner, so an owner who wants 
 
 ## 2. After the accounts update (once)
 
-1. **Email.** Admin panel → Settings → Email: the SMTP server, port, encryption, user, password and sender. **Send a test email**
-   tries the values on the page before you save them. Then add the SPF, DKIM and DMARC records in
+1. **Email.** Admin panel → Settings → Email (`/admin/settings?tab=email` opens it): the SMTP server, port, encryption, user, password and sender. **Send a test email**
+   tries the values on the page before you save them. When it went out and they are not saved yet, the page says so until
+   you click **Save settings**. Then add the SPF, DKIM and DMARC records in
    [EMAIL_DNS.md](EMAIL_DNS.md) at your domain's DNS host. Invitations, confirmations, password resets and sign-in
    alerts all need this. No email goes to an address that can never have a mailbox (names kept for tests and examples:
    `.test`, `.example`, `.invalid`, `.localhost`, `example.com`, `example.net`, `example.org`); the server's log has one
@@ -50,11 +51,21 @@ never their recordings. A workspace always has one owner, so an owner who wants 
    - only the super admin and staff whose role has *Provider keys* can change the server, port, encryption, user,
      password or From address; other staff with *Server settings* see them locked, and their saves, imported settings
      files and test emails keep the saved ones;
-   - a change needs **Confirm it's you** (under the email settings) in the 10 minutes before you save;
+   - a change needs a code: **Save settings** asks for it in a window, then saves by itself, and asks no more for 10 minutes;
    - every super admin gets an email about the change, sent through the server and From address it was before, and
-     the same in their bell;
+     the same in their bell; while that server is away or refuses the sign-in, or does not answer in about 5 seconds, only
+     the bell says it;
    - **Encryption: None** is only for a server on this machine or a private network (localhost, a private IP address
      such as 10.0.0.5, a name without dots, or a name under .local, .internal or .lan).
+
+   **When the site cannot send mail** (since 2.4.1), super admins see a red line on every page of the admin panel, with the
+   time it began and a button to these settings. The tab **Email** says what is wrong and what to do. The bell of the website
+   and of their apps says it too. It means that the mail server does not answer, has no encryption, or refuses the sign-in,
+   the From address or everybody we write to (three different people in a row within a day: a mailbox over its limit, or
+   blocked); that it refuses somebody's address is not meant. After you saved the right settings the line goes by itself within about two
+   minutes. When the server let us in and refused our mail, only another account or From address ends it, or a mail that
+   really goes out: **Send a test email** is one. Mails that failed before are not sent again by themselves: who waits for a
+   code or a link asks for a new one.
 2. **Google sign-in (optional).** One OAuth client of type *Web application*: the steps are in
    [Google sign-in: the OAuth client](#google-sign-in-the-oauth-client) below.
 3. **Who can sign up.** Admin panel → Sign-up → Who can sign up:
@@ -208,8 +219,8 @@ recording in no project.
 ### The admin panel's frame (since v1.6)
 
 The admin panel has the app's frame: its sidebar (the brand with ADMIN, **Find a page**, Customers, Plans, Usage and
-System, then Help & shortcuts, Account and Collapse sidebar; the same width, rail and style as in the app) and a top
-bar with help and the avatar menu (**Back to the app**, **Account**, the theme, **Sign out**).
+System, then Help & shortcuts, Settings (the panel's own) and Collapse sidebar; the same width, rail and style as in the app) and a top
+bar with help and the avatar menu (**Back to the app**, **My settings**, the theme, **Sign out**).
 
 ### Customers (since v1.6)
 
@@ -1055,6 +1066,10 @@ Next to the ones in [web/DEPLOY.md](../web/DEPLOY.md):
   mail, one more when another check fails later, and one when they pass again. The log gets only the failing checks' names.
 - `php artisan echoledger:alarms` every minute: sends the alarms' mails that wait and says what is over. By hand it lists
   the open problems with their technical words, for whoever repairs them (section 7d).
+- `php artisan echoledger:mail-check` every 5 minutes (since 2.4.1), and within a minute after the mail settings were saved:
+  signs in at the mail server and hangs up, without sending a mail. When that fails, super admins see it in red (section 2,
+  **Email**). After three refused sign-ins in a row it comes only every 30 minutes, so that the provider does not lock the
+  mailbox. By hand it looks at once. The log says which kind of error it was, never an address or what the server said.
 - `php artisan usage:balances` every hour at :35: looks whether the money at AssemblyAI or Soniox gets low (section 5,
   **Money left**). By hand it says what is left; `usage:balances assemblyai --is=39.76 --at="2026-12-28 09:08"` writes a
   balance down, and `--tests=3.71` takes off what our own tests spent there since, all of them together. As long as nobody
@@ -1214,7 +1229,9 @@ go to:
 - `ERROR_ALERT_EMAIL`: an email address, which gets every problem. Each super admin also gets those about the relay, a
   company's credit or key, money that gets low, PHP, a disk that fills up and calls that go wrong; with no address set, nobody hears of the
   others. Keep the mail settings in `web/.env` too: those from Admin › Settings are in the database, and are gone when the
-  database is.
+  database is. Since 2.4.1 an alarm also goes through the mailbox of `web/.env` when the one from Admin › Settings does not
+  take it; a mail to a customer never does. While both refuse the sign-in, the alarms wait, and go as soon as one of the two
+  works again.
 
 Each problem is one mail with three lines (what is broken, what the customer sees, what we do), and one more when it is
 over; nothing in between. Broken again soon after, it is told an hour after the last mail at the earliest

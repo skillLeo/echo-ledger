@@ -16,7 +16,7 @@ import { clearMocks, mockIPC, mockWindows } from "@tauri-apps/api/mocks";
 import "../../src/styles.css";
 import "../../src/views/controls.css";
 import { makeAfterCallState, makeChipItem, makeMicUser, makePlan, makeRecording, makeRecordingState, makeCallDone, makeCallGroup, makeSettings, makeStatus, makeUpgradeRequest, sampleEntitlements } from "../../src/test/fixtures";
-import { HELP_GUIDE, HELP_GUIDES, WHATS_NEW, SCREENS_R1, screenPictureFor, ACCOUNT, PLAIN_ACCOUNT, PLAIN_SECURITY, ACTIVITY, ACTIVITY_GROUPED, CALL_RULES, ACTIVITY_PEOPLE, PERSON_PHOTO, ACTIVITY_GROUPS, UPLOADS_FAILED, ANSWER, CLIENTS, ITEMS, LIBRARY_VIEWS, NOTES_R5, PENDING, REQUESTS, RULES, SHARED, SHARES, SKIPPED, SUBMISSIONS, CUT_SUBMISSION, LONG_SUBMISSION, tableSubmission, TRANSCRIPTS, VIEWS, WORKSPACE } from "./data";
+import { HELP_GUIDE, HELP_GUIDES, WHATS_NEW, SCREENS_R1, screenPictureFor, ACCOUNT, PLAIN_ACCOUNT, PLAIN_SECURITY, ACTIVITY, ACTIVITY_GROUPED, CALL_RULES, ACTIVITY_PEOPLE, MAIL_PROBLEM, PERSON_PHOTO, ACTIVITY_GROUPS, UPLOADS_FAILED, ANSWER, CLIENTS, ITEMS, LIBRARY_VIEWS, NOTES_R5, PENDING, REQUESTS, RULES, SHARED, SHARES, SKIPPED, SUBMISSIONS, CUT_SUBMISSION, LONG_SUBMISSION, tableSubmission, TRANSCRIPTS, VIEWS, WORKSPACE } from "./data";
 import { inFolderHere } from "../../src/lib/folders";
 import type { AfterCallState, LibraryItem, SmartFolder, UploadItem } from "../../src/lib/ipc";
 import conf from "../../src-tauri/tauri.conf.json";
@@ -655,7 +655,8 @@ const commands: Record<string, (args: Args) => unknown> = {
   // and the failed transcript: 4, red).
   activity_list: () => {
     // `&deviceunread=1` (D-233): the new device's notification not read yet (it has nowhere to go: a plain row, Mark read).
-    const data = [...(params.get("actors") === "1" ? ACTIVITY_PEOPLE : []), ...(grouped ? ACTIVITY_GROUPED : ACTIVITY)]
+    // `&mail=down|up`: a super admin's item that the site cannot send mail, and the same item once it is over.
+    const data = [...(MAIL_PROBLEM[params.get("mail") ?? ""] ?? []), ...(params.get("actors") === "1" ? ACTIVITY_PEOPLE : []), ...(grouped ? ACTIVITY_GROUPED : ACTIVITY)]
       .map((a) => (params.get("deviceunread") === "1" && a.kind === "device_paired" ? { ...a, read: false } : a));
     return { data, unread_count: data.filter((a) => !a.read).length, retry_requested_at: null };
   },
@@ -668,7 +669,7 @@ const commands: Record<string, (args: Args) => unknown> = {
   account_avatar_image: (args: Args) => (args.version === 1763700000 ? PERSON_PHOTO : null),
   activity_group_list: () => ({ data: grouped ? UPLOADS_FAILED : [] }),
   activity_retry_all: () => ({ retry_requested_at: new Date().toISOString(), count: 3, here: 1 }),
-  badge_get: () => (grouped ? { count: 4, label: "4", tone: "danger" } : null),
+  badge_get: () => (params.get("mail") === "down" ? { count: 2, label: "2", tone: "danger" } : grouped ? { count: 4, label: "4", tone: "danger" } : null),
   // `&found=1`: recordings whose title holds what was typed come back, as from the server (D-087: they arrive later).
   // `&hits=1` too: each with a line of its transcript where the word was said (the Library's "In transcripts").
   search_library: ({ query }) => {

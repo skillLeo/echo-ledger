@@ -4312,7 +4312,8 @@ Activity icon in every app and in the web console.
   a failed transcript or upload, the monthly limit reached, a missed recording, and an answer to an upgrade request. A
   merged item counts once, and a resolved one never counts.
 - `label`: `null` at 0, the number up to 99, then `"99+"`.
-- `tone`: `"danger"` when one of the counted items is a failure, else `"accent"`.
+- `tone`: `"danger"` when one of the counted items is a failure (since 2.4.1 also that the site cannot send mail), else
+  `"accent"`.
 - The apps refresh it with the Activity list, on resume and after they act on an item. The Library itself has no
   badge; its Needs you count is in the panel.
 
@@ -4548,7 +4549,11 @@ counts as a problem on the badge (its kind contains `problem`). An app that does
 and body as they are. Since 2.0.0-ad a `server_problem` also says that AssemblyAI refuses live sessions for no credit or
 a bad key while the super admins' email about it cannot be sent, its title naming what is refused, as the banner's does
 ("Live sessions refused: no AssemblyAI credit", "…: AssemblyAI does not accept the key", or both): one item per super
-admin, `resolved` once the email goes out, the alert is hidden or it ends (see "Refused live sessions").
+admin, `resolved` once the email goes out, the alert is hidden or it ends (see "Refused live sessions"). Since 2.4.1 a
+`server_problem` also says that the site cannot send mail ("EchoLedger cannot send mail"): one item per super admin, `resolved`
+by itself once mail goes again ("Fixed: EchoLedger can send mail again"). Until then it has `opens: "mail_settings"` (no other
+item has the field): what puts it right is the website's page `/admin/settings?tab=email`, which an app may open in the
+browser. The badge's `tone` is `danger` while it is unread.
 Since 2.0.0-al, `storage_alert` (with `level`: `notice`, `warning`, `urgent`, `full` or `refused`, a call that could not be
 saved): see "Storage (since 2.0.0-al)"; it opens the app's storage settings. Since 2.0.0-an, `storage_addon_requested`,
 `storage_addon_approved` and `storage_addon_declined`: a storage add-on asked for, added or declined (see "Storage add-ons

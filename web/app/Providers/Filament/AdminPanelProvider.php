@@ -64,6 +64,8 @@ class AdminPanelProvider extends PanelProvider
             ->brandLogoHeight('1.5rem')
             ->favicon(asset('favicon.svg'))
             ->renderHook(PanelsRenderHook::FOOTER, self::here(fn (): View => view('filament.legal-links')))
+            // Since 2.4.1: a red line on every page while the site cannot send mail (MailWatch), for super admins.
+            ->renderHook(PanelsRenderHook::PAGE_START, self::here(fn (): View => view('filament.admin.mail-problem')))
             ->renderHook(PanelsRenderHook::PAGE_START, self::here(fn (): View => view('filament.announcement')))
             ->renderHook(PanelsRenderHook::BODY_END, self::here(fn (): View => view('filament.offline-banner')))
             // Since v1.6 (P4): the app's frame (sidebar beside the top bar), with this panel's own navigation.
@@ -74,7 +76,8 @@ class AdminPanelProvider extends PanelProvider
             ->userMenuItems([
                 Action::make('openApp')->label('Back to the app')->icon(Heroicon::OutlinedArrowUturnLeft)
                     ->url(fn (): string => Filament::getPanel('app')->getUrl() ?? '/app'),
-                Action::make('account')->label('Account')->icon(Heroicon::OutlinedUserCircle)
+                // The person's own; "Settings" in the panel's menu is the panel's.
+                Action::make('account')->label('My settings')->icon(Heroicon::OutlinedUserCircle)
                     ->url(fn (): string => Filament::getPanel('app')->getProfileUrl() ?? '/app/profile'),
                 'logout' => fn (Action $action): Action => $action->label('Sign out'),
             ])

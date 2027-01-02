@@ -8,6 +8,7 @@ use App\Exceptions\ApiError;
 use App\Filament\Admin\Pages\ApiCredentials;
 use App\Filament\Admin\Pages\Dashboard;
 use App\Filament\Admin\Pages\ServerUsage;
+use App\Filament\Admin\Pages\Settings;
 use App\Filament\Admin\Pages\UpgradeRequestsPage;
 use App\Filament\Admin\Resources\Customers\CustomerResource;
 use App\Filament\Auth\EditProfile;
@@ -65,8 +66,13 @@ final class NoticeTargets
             // Since PR-C02: the person past 80% of a Call Assistant budget, for staff who see customers; Server usage otherwise.
             'assist_budget' => $staff('customers.view') ? ($stored ?? CustomerResource::getUrl('index', panel: 'admin'))
                 : ($staff('usage.view') ? ServerUsage::getUrl(panel: 'admin') : null),
-            // Since W-INC-1125: the admin dashboard, whose banner says what the server's PHP lacks.
-            'server_problem' => $viewer->is_super_admin ? Dashboard::getUrl(panel: 'admin') : null,
+            // Since W-INC-1125: the admin dashboard, whose banner says what the server's PHP lacks. Since 2.4.1 what is about the
+            // mail opens the mail settings.
+            'server_problem' => match (true) {
+                ! $viewer->is_super_admin => null,
+                str_contains((string) $stored, '/admin/settings') => Settings::getUrl(['tab' => 'email'], panel: 'admin'),
+                default => Dashboard::getUrl(panel: 'admin'),
+            },
             default => $stored !== null && ! str_contains($stored, '/admin') ? $stored : null,
         };
     }

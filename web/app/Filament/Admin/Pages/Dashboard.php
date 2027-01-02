@@ -59,7 +59,7 @@ class Dashboard extends FilamentDashboard
             ...AiRestBanner::components(),
             ...($problems === [] ? [] : [View::make('filament.admin.server-health')->viewData(['problems' => $problems])]),
             ...($copies === [] ? [] : [View::make('filament.admin.copies-not-deleted')->viewData(['copies' => $copies])]),
-            ...($noMail ? [View::make('filament.admin.mail-not-set-up')->viewData(['settings' => Settings::getUrl(panel: 'admin')])] : []),
+            ...($noMail ? [View::make('filament.admin.mail-not-set-up')->viewData(['settings' => Settings::getUrl(['tab' => 'email'], panel: 'admin')])] : []),
             $this->getWidgetsContentComponent(),
             View::make('filament.pages.workspaces-overview')
                 ->visible(fn (): bool => StaffAccess::can('customers.view'))
