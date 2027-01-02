@@ -72,6 +72,10 @@ class FirstStartTest : ScreenTest() {
         assertTrue("the last step", seen("آپ تیار ہیں"))
         noEnglish("the last step")
         assertFalse("not finished before the last button", vm.settings.value.onboardingDone)
+        // The button waits for the tick: a press before it ends nothing.
+        press("EchoLedger استعمال کرنا شروع کریں")
+        assertFalse("not finished without the tick", vm.settings.value.onboardingDone)
+        compose.onNode(isToggleable()).performClick()
         press("EchoLedger استعمال کرنا شروع کریں")
         pumpUntil("the first start is over") { vm.settings.value.onboardingDone }
     }

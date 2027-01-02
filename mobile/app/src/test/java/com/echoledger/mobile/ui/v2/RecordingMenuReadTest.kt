@@ -4,6 +4,7 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import com.echoledger.mobile.data.LibraryItem
+import com.echoledger.mobile.testsupport.EndsTheApp
 import com.echoledger.mobile.ui.v2.library.ExportFormat
 import com.echoledger.mobile.ui.v2.library.RecordingMenuActions
 import com.echoledger.mobile.ui.v2.library.RecordingMenuContent
@@ -20,6 +21,9 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
 class RecordingMenuReadTest {
+    @get:Rule(order = Int.MIN_VALUE)
+    val endsTheApp = EndsTheApp()
+
     @get:Rule
     val compose = createComposeRule()
 

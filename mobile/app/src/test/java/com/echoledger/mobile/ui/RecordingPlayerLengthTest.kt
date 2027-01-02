@@ -3,6 +3,7 @@ package com.echoledger.mobile.ui
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.test.core.app.ApplicationProvider
+import com.echoledger.mobile.testsupport.EndsTheApp
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -14,6 +15,9 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
 class RecordingPlayerLengthTest {
+    @get:Rule(order = Int.MIN_VALUE)
+    val endsTheApp = EndsTheApp()
+
     @get:Rule
     val compose = createComposeRule()
 

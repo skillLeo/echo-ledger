@@ -1,6 +1,7 @@
 package com.echoledger.mobile.assist
 
 import com.echoledger.mobile.net.ApiClient
+import com.echoledger.mobile.testsupport.EndsTheApp
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
@@ -24,6 +25,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -36,6 +38,9 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
 class AssistHubPrepTest {
+    @get:Rule(order = Int.MIN_VALUE)
+    val endsTheApp = EndsTheApp()
+
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val requests = LinkedBlockingQueue<RecordedRequest>()
     private val closing = CopyOnWriteArrayList<AutoCloseable>()

@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import com.echoledger.mobile.R
 import com.echoledger.mobile.assist.PrepContext
+import com.echoledger.mobile.testsupport.EndsTheApp
 import com.echoledger.mobile.ui.v2.assist.MeetingType
 import com.echoledger.mobile.util.FixedClockRule
 import kotlinx.serialization.json.Json
@@ -26,6 +27,9 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
 class GetReadyRulesTest {
+    @get:Rule(order = Int.MIN_VALUE)
+    val endsTheApp = EndsTheApp()
+
     @get:Rule
     val clock = FixedClockRule()
 

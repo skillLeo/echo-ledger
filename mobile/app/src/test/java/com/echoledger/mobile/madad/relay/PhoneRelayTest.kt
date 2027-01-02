@@ -3,10 +3,12 @@ package com.echoledger.mobile.madad.relay
 import android.net.ConnectivityManager
 import android.net.Network
 import androidx.test.core.app.ApplicationProvider
+import com.echoledger.mobile.testsupport.EndsTheApp
 import java.util.concurrent.CopyOnWriteArrayList
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -19,6 +21,9 @@ import org.robolectric.shadows.ShadowNetwork
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
 class PhoneRelayTest {
+    @get:Rule(order = Int.MIN_VALUE)
+    val endsTheApp = EndsTheApp()
+
     private val app = ApplicationProvider.getApplicationContext<android.app.Application>()
     private val manager = shadowOf(app.getSystemService(ConnectivityManager::class.java))
 

@@ -11,6 +11,7 @@ import com.echoledger.mobile.data.ProjectMembersResponse
 import com.echoledger.mobile.data.SenderDto
 import com.echoledger.mobile.data.SentItemDto
 import com.echoledger.mobile.data.ShareLinkDto
+import com.echoledger.mobile.testsupport.EndsTheApp
 import com.echoledger.mobile.ui.v2.workspace.MemberRow
 import com.echoledger.mobile.ui.v2.workspace.MemberWay
 import com.echoledger.mobile.ui.v2.workspace.Members
@@ -21,6 +22,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -30,6 +32,9 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
 class ProjectListTest {
+    @get:Rule(order = Int.MIN_VALUE)
+    val endsTheApp = EndsTheApp()
+
     private fun p(id: String, parent: String? = null, pinned: Boolean = false, archived: Boolean = false) =
         ClientDto(id, id, pinned = pinned, parentId = parent, archivedAt = if (archived) "2026-12-01T10:00:00Z" else null)
 

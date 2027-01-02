@@ -17,6 +17,7 @@ import androidx.compose.ui.test.performScrollTo
 import com.echoledger.mobile.R
 import com.echoledger.mobile.net.AiExportException
 import com.echoledger.mobile.net.ApiException
+import com.echoledger.mobile.testsupport.EndsTheApp
 import com.echoledger.mobile.ui.v2.library.ExportChoices
 import com.echoledger.mobile.ui.v2.library.ExportFormat
 import com.echoledger.mobile.ui.v2.library.PhoneAction
@@ -38,6 +39,9 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
 class ExportForAiMenuTest {
+    @get:Rule(order = Int.MIN_VALUE)
+    val endsTheApp = EndsTheApp()
+
     @get:Rule
     val compose = createComposeRule()
 

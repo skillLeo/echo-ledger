@@ -16,6 +16,7 @@ import androidx.compose.ui.test.performClick
 import androidx.test.core.app.ApplicationProvider
 import com.echoledger.mobile.data.SegmentDto
 import com.echoledger.mobile.data.WordDto
+import com.echoledger.mobile.testsupport.EndsTheApp
 import com.echoledger.mobile.ui.v2.library.LineUi
 import com.echoledger.mobile.ui.v2.library.TranscriptRow
 import com.echoledger.mobile.ui.v2.theme.EchoLanguage
@@ -33,6 +34,9 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
 class UnclearLineTest {
+    @get:Rule(order = Int.MIN_VALUE)
+    val endsTheApp = EndsTheApp()
+
     @get:Rule
     val compose = createComposeRule()
 

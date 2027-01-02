@@ -3,11 +3,13 @@ package com.echoledger.mobile.overlay
 import android.content.Context
 import android.view.View
 import androidx.test.core.app.ApplicationProvider
+import com.echoledger.mobile.testsupport.EndsTheApp
 import com.echoledger.mobile.translate.BoxBackground
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -22,6 +24,9 @@ import org.robolectric.annotation.GraphicsMode
 @Config(sdk = [35])
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class TranslateBoxChangeTest {
+    @get:Rule(order = Int.MIN_VALUE)
+    val endsTheApp = EndsTheApp()
+
     private fun box(): TranslateTextView {
         val view = TranslateTextView(ApplicationProvider.getApplicationContext<Context>(), subtitles = false)
         view.style(16, 2, BoxBackground.DARK, showOriginal = false, language = "en")

@@ -45,6 +45,7 @@ import com.echoledger.mobile.data.TranscriptSummary
 import com.echoledger.mobile.data.ViewSpec
 import com.echoledger.mobile.recording.PillMachine
 import com.echoledger.mobile.recording.PillState
+import com.echoledger.mobile.testsupport.EndsTheApp
 import com.echoledger.mobile.ui.ShowAs
 import com.echoledger.mobile.ui.v2.library.DeleteRecordingDialog
 import com.echoledger.mobile.ui.v2.library.DesktopIcons
@@ -115,6 +116,9 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
 class ActionsJsonTest {
+    @get:Rule(order = Int.MIN_VALUE)
+    val endsTheApp = EndsTheApp()
+
     @get:Rule
     val compose = createComposeRule()
 

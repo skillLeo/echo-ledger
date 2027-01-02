@@ -2,6 +2,7 @@ package com.echoledger.mobile.net
 
 import com.echoledger.mobile.data.AudioSpec
 import com.echoledger.mobile.data.Grant
+import com.echoledger.mobile.testsupport.EndsTheApp
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -23,6 +24,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Before
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -32,6 +34,9 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
 class SttStreamerTest {
+    @get:Rule(order = Int.MIN_VALUE)
+    val endsTheApp = EndsTheApp()
+
     private lateinit var server: MockWebServer
     private val received = CopyOnWriteArrayList<Any>() // String for text frames, ByteArray for binary frames
     private val events = CopyOnWriteArrayList<SttEvent>()

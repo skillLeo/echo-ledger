@@ -9,6 +9,7 @@ import androidx.test.core.app.ApplicationProvider
 import com.echoledger.mobile.BuildConfig
 import com.echoledger.mobile.calls.PhoneCallLog
 import com.echoledger.mobile.net.ApiClient
+import com.echoledger.mobile.testsupport.EndsTheApp
 import com.echoledger.mobile.testsupport.FakeServer
 import java.io.File
 import java.security.MessageDigest
@@ -20,6 +21,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -30,6 +32,9 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
 class SelfUpdateTest {
+    @get:Rule(order = Int.MIN_VALUE)
+    val endsTheApp = EndsTheApp()
+
     private lateinit var context: Context
     private lateinit var server: FakeServer
     private val apk = "EchoLedger update bytes".toByteArray()
