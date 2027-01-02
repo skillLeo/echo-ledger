@@ -11,7 +11,7 @@
 <div data-problem-line role="alert" style="margin-top:var(--space-4)">
     <x-filament::callout color="danger" :icon="$icon ?? 'heroicon-o-exclamation-triangle'" :heading="$text" :description="$more ?? null">
         <x-slot name="footer">
-            <x-filament::link color="danger" :href="$url">{{ $button }}</x-filament::link>
+            <x-filament::button tag="a" color="danger" size="sm" :href="$url">{{ $button }}</x-filament::button>
         </x-slot>
     </x-filament::callout>
 </div>

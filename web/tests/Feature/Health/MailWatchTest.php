@@ -293,9 +293,13 @@ describe('the look at the mail server', function (): void {
 
         expect(mailWatchSince())->not->toBeNull()->and(mailWatchBell($admin))->toHaveCount(1);
         $this->actingAs($admin, 'web')->get('/admin')->assertOk()->assertSee('data-mail-problem', false);
-        // The computer app asks each minute, so it has it in the sixth.
-        $item = collect($this->api(Fx::token(Fx::device($admin)))->getJson('/api/activity')->assertOk()->json('data'))->firstWhere('kind', 'server_problem');
-        expect($item)->toMatchArray(['title' => 'EchoLedger cannot send mail', 'resolved' => false, 'read' => false]);
+        // The computer app asks each minute, so it has it in the sixth. It knows which page of the website puts it right.
+        $item = fn (): array => collect($this->api(Fx::token(Fx::device($admin)))->getJson('/api/activity')->assertOk()->json('data'))->firstWhere('kind', 'server_problem');
+        expect($item())->toMatchArray(['title' => 'EchoLedger cannot send mail', 'body' => 'Sign-up and password mails do not arrive. On the website: Admin, Settings, Email.',
+            'resolved' => false, 'read' => false, 'opens' => 'mail_settings']);
+        $this->server->does('takes');
+        mailWatchMinutes($this, 6);
+        expect($item())->toMatchArray(['resolved' => true])->not->toHaveKey('opens');
     })->with(['the wrong password' => ['refuses'], 'it hangs up' => ['busy']]);
 
     it('does not wait longer than it is told to for a server that never answers, and that is a problem too', function (): void {
@@ -793,6 +797,12 @@ describe('the red line in Admin', function (): void {
 
         $this->get('/admin')->assertSee("EchoLedger cannot send mail since 9:32\u{A0}PM.")->assertSee('Sign-up and password mails do not arrive.')->assertSee('Open the mail settings')
             ->assertSee(e(Settings::getUrl(['tab' => 'email'], panel: 'admin')), false)->assertSee('role="alert"', false);
+        // The way there is a button, as the others of the panel are.
+        $html = new DOMDocument;
+        $html->loadHTML('<?xml encoding="utf-8"?>'.$this->get('/admin')->getContent(), LIBXML_NOERROR);
+        $button = (new DOMXPath($html))->query('//*[@data-problem-line]//a');
+        expect($button->length)->toBe(1)->and(trim($button->item(0)->textContent))->toBe('Open the mail settings')->and($button->item(0)->getAttribute('href'))->toBe(Settings::getUrl(['tab' => 'email'], panel: 'admin'))
+            ->and(explode(' ', $button->item(0)->getAttribute('class')))->toContain('fi-btn');
         // The next day it says which day it was.
         $this->travel(1)->days();
         $this->get('/admin')->assertSee("EchoLedger cannot send mail since Dec 30, 9:32\u{A0}PM.");
@@ -920,6 +930,63 @@ it('leaves the transport as it was made: the same server, sign-in, encryption an
     expect($transport->isTlsRequired())->toBeTrue()->and($transport->isAutoTls())->toBeTrue()->and($transport->getStream()->isTLS())->toBeFalse();
 });
 
+describe('the tab Email while the site cannot send mail', function (): void {
+    $sentences = ['The mail server refuses the password. Type the new password, then press Save settings.', 'The mail server does not answer. Look at the server name and the port.',
+        'The encryption does not fit the mail server. Look at the port and the encryption.', 'The mail server does not accept the From address. Type the address of this mailbox, then press Save settings.'];
+
+    it('says at its top what is wrong and what to do, in one sentence, never what the server said', function (string $does, array $account, int $says) use ($sentences): void {
+        $this->actingAs(Fx::superAdmin(), 'web');
+        $this->server->does($does);
+        mailWatchAccount($this, $account);
+        mailWatchPage()->assertDontSee('data-mail-reason', false);
+        mailWatchSend();
+
+        $html = mailWatchPage()->assertSeeText($sentences[$says])->html();
+        expect(substr_count($html, 'data-mail-reason='))->toBe(1)->and(strpos($html, 'data-mail-reason'))->toBeLessThan(strpos($html, 'SMTP server'))
+            ->and($html)->not->toContain(PretendMailServer::SAYS)->not->toContain('postmaster');
+        foreach (array_diff_key($sentences, [$says => '']) as $other) {
+            expect($html)->not->toContain($other);
+        }
+    })->with([
+        'the sign-in is refused' => ['refuses', [], 0],
+        'the server wants a sign-in for the mail' => ['locked', [], 0],
+        'the server hangs up' => ['busy', [], 1],
+        'nobody listens there' => ['takes', ['mail.port' => 1], 1],
+        'there is no encryption' => ['plain', ['mail.encryption' => 'tls'], 2],
+        'the server wants encryption first' => ['tls-first', [], 2],
+        'the sender is refused' => ['sender', [], 3],
+        'the sender is refused, said only at the recipient' => ['sender-late', [], 3],
+    ]);
+
+    it('goes with the problem, is not there while new settings wait for the look, and comes back when they are wrong too', function () use ($sentences): void {
+        $this->actingAs(Fx::superAdmin(), 'web');
+        $this->server->does('refuses');
+        mailWatchAccount($this);
+        mailWatchMinutes($this, 1);
+        WebProof::remember();
+
+        mailWatchPage()->assertSeeText($sentences[0])->fillForm(['mail_password' => 'Wrong-too'])->call('save')->assertHasNoFormErrors()->assertDontSeeText($sentences[0]);
+        mailWatchMinutes($this, 1);
+        mailWatchPage()->assertSeeText($sentences[0]);
+
+        $this->server->does('takes');
+        mailWatchSend();
+        mailWatchPage()->assertDontSee('data-mail-reason', false);
+    });
+
+    it('says it to super admins only, as the red line', function (): void {
+        $role = StaffRole::query()->create(['key' => 'mail-desk', 'name' => 'Mail desk', 'permissions' => ['settings.manage'], 'is_system' => false]);
+        $staff = Fx::user();
+        $staff->forceFill(['staff_role_id' => $role->id, 'app_authentication_secret' => Fx::STAFF_TOTP_SECRET])->save();
+        $this->server->does('refuses');
+        mailWatchAccount($this);
+        mailWatchSend();
+
+        $this->actingAs($staff->fresh(), 'web');
+        mailWatchPage()->assertOk()->assertDontSee('data-mail-reason', false);
+    });
+});
+
 describe('the test mail of the settings page', function (): void {
     beforeEach(fn () => $this->actingAs(Fx::superAdmin(), 'web'));
 
@@ -929,8 +996,8 @@ describe('the test mail of the settings page', function (): void {
 
         $page = mailWatchPage()->assertDontSee('This is not saved yet.')->fillForm($typed)
             ->callAction(mailWatchTestMail(), ['to' => 'ops@mailbox.internal'])->assertNotified('Test email sent')
-            ->assertSee('This is not saved yet. Click Save settings.');
-        $page->set('activeTab', 'general')->set('activeTab', 'email')->assertSee('This is not saved yet. Click Save settings.');
+            ->assertSeeText('This is not saved yet. Click Save settings.');
+        $page->set('activeTab', 'general')->set('activeTab', 'email')->assertSeeText('This is not saved yet. Click Save settings.');
 
         $page->call('save')->assertHasNoFormErrors()->assertDontSee('This is not saved yet.');
     })->with([
@@ -940,6 +1007,17 @@ describe('the test mail of the settings page', function (): void {
         'another name of the sender' => [['mail_from_name' => 'Somebody else']],
         'no password any more' => [['mail_password_forget' => true]],
     ]);
+
+    it('saves where it says so: its last words are the page\'s own Save', function (): void {
+        mailWatchAccount($this);
+        $html = mailWatchPage()->fillForm(['mail_password' => 'Another-pass-7'])->callAction(mailWatchTestMail(), ['to' => 'ops@mailbox.internal'])->html();
+
+        // A submit button inside the page's form, as "Save settings" below it is.
+        $page = new DOMDocument;
+        $page->loadHTML('<?xml encoding="utf-8"?>'.$html, LIBXML_NOERROR);
+        $buttons = (new DOMXPath($page))->query('//form[@id="form"]//*[@data-mail-not-saved]//button[@type="submit"]');
+        expect($buttons->length)->toBe(1)->and($buttons->item(0)->textContent)->toBe('Save settings');
+    });
 
     it('says nothing of it when the values are the saved ones, and nobody is told to save what does not work', function (): void {
         mailWatchAccount($this);

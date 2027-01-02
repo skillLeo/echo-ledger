@@ -93,6 +93,7 @@ use Filament\Support\Icons\Heroicon;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\RateLimiter;
+use Illuminate\Support\HtmlString;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use InvalidArgumentException;
@@ -325,7 +326,7 @@ class Settings extends Page
             );
     }
 
-    /** @param  list<Section>  $sections */
+    /** @param  list<Section|Callout>  $sections */
     private function tab(string $group, array $sections): Tab
     {
         return Tab::make(SettingsSearch::GROUPS[$group])
@@ -710,6 +711,9 @@ class Settings extends Page
                 ]),
                 // Since v1.5: the SMTP server of every email (sign-up, password resets, invitations, sign-in alerts).
                 'email' => $this->tab('email', [
+                    // Since 2.4.1: what is wrong while the site cannot send mail, and what to do. For super admins, as the red line.
+                    Callout::make(fn (): ?string => self::mailReason())->danger()->icon(Heroicon::OutlinedExclamationTriangle)
+                        ->visible(fn (): bool => self::mailReason() !== null)->extraAttributes(['data-mail-reason' => true]),
                     $this->section('email')->columns(2)
                         ->description('Every email goes through this server: confirmations, password resets, invitations, sign-in alerts, exports. Empty server: the mailer of the server\'s .env file. The DNS records that keep these emails out of spam are in docs/EMAIL_DNS.md.')
                         ->schema([
@@ -765,7 +769,9 @@ class Settings extends Page
                                     }),
                             ])->key('smtp-actions')->columnSpanFull(),
                             // Since 2.4.1: a test mail that arrives looks like the end of the work, and the site still has the old values.
-                            Callout::make('This is not saved yet. Click Save settings.')->warning()->icon(Heroicon::OutlinedExclamationTriangle)
+                            // Its last words are the page's Save: on a small screen the button is far below.
+                            Callout::make(new HtmlString('This is not saved yet. Click <button type="submit" class="fi-link" style="display:inline;text-decoration:underline">Save settings</button>.'))
+                                ->warning()->icon(Heroicon::OutlinedExclamationTriangle)
                                 ->visible(fn (): bool => $this->testedNotSaved)
                                 ->extraAttributes(['data-mail-not-saved' => true, 'role' => 'status'])->columnSpanFull(),
                         ]),
@@ -1140,6 +1146,20 @@ class Settings extends Page
 
     /** What a save that changes the mail server answers without a recent "Confirm it's you". */
     private const MAIL_PROOF_NEEDED = 'Press "Confirm it\'s you" under the email settings, then save again: changing the mail server, its password or the From address needs it.';
+
+    /** What is wrong with the mail and what to do, while the site cannot send any (MailWatch), for a super admin. */
+    private static function mailReason(): ?string
+    {
+        $user = auth()->user();
+
+        return $user instanceof User && $user->is_super_admin ? match (app(MailWatch::class)->why()) {
+            MailWatch::SIGN_IN => 'The mail server refuses the password. Type the new password, then press Save settings.',
+            MailWatch::AWAY => 'The mail server does not answer. Look at the server name and the port.',
+            MailWatch::ENCRYPTION => 'The encryption does not fit the mail server. Look at the port and the encryption.',
+            MailWatch::SENDER => 'The mail server does not accept the From address. Type the address of this mailbox, then press Save settings.',
+            default => null,
+        } : null;
+    }
 
     /**
      * Whether the signed-in staff member may change the mail server and its password (SW-23): the stored password goes

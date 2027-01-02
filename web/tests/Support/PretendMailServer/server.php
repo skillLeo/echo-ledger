@@ -15,6 +15,7 @@ declare(strict_types=1);
  *   sender         lets you in, and does not take the sender's address: 550
  *   sender-late    the same, said only when it hears the recipient: 553
  *   locked         lets you in, and wants a sign-in for the mail all the same: 530
+ *   tls-first      lets you in, and wants encryption before the mail: 530
  *   nobody:N       does not know the recipient: N is the number that it says
  *   words          does not like what the mail says: 554
  *
@@ -113,6 +114,7 @@ while (posix_getppid() === $parent) { // ends with the test that started it
                 'MAIL' => match ($now) {
                     'sender' => "550 5.7.1 {$says}\r\n",
                     'locked' => "530 5.7.0 {$says}\r\n",
+                    'tls-first' => "530 5.7.0 Must issue a STARTTLS command first {$says}\r\n",
                     default => "250 2.1.0 Ok\r\n",
                 },
                 'RCPT' => match (true) {

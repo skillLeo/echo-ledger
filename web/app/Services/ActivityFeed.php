@@ -927,6 +927,8 @@ final class ActivityFeed
             ...($kind === 'missed_recording' ? ['reason' => $string('reason'), 'missed_recording_id' => $string('missed_recording_id')] : []),
             // Since STO-B: which storage level the item is about (notice, warning, urgent, full, refused).
             ...($kind === self::STORAGE_ALERT ? ['level' => $string('level')] : []),
+            // Since 2.4.1, while the site cannot send mail: the apps lead to the mail settings on the website (docs/API.md).
+            ...($n->getAttribute('dedupe_key') === self::MAIL_PROBLEM_KEY && $n->getAttribute('resolved_at') === null ? ['opens' => 'mail_settings'] : []),
             // Which agreement was answered or waits, and its project (docs/MADAD_API.md, MM-13b).
             ...($kind === self::AGREEMENT_ANSWERED || $kind === self::PAGE_WAITS ? ['agreement_id' => $string('agreement_id'), 'client_id' => $string('client_id')] : []),
         ];

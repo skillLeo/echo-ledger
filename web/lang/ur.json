@@ -4424,7 +4424,7 @@
     "Who is who?": "کون سی آواز کس کی ہے؟",
     "This is another version of the text, and it may count the voices in another order. Choose the name for each voice.": "یہ متن کا دوسرا ورژن ہے، اور اس میں آوازوں کی ترتیب بدل سکتی ہے۔ ہر آواز کے لیے نام چنیں۔",
     ":app cannot send mail": ":app ای میل نہیں بھیج سکتا",
-    "Sign-up and password mails do not arrive. Open Admin, Settings, Email.": "سائن اپ اور پاس ورڈ کی ای میلز نہیں پہنچ رہیں۔ ایڈمن پینل میں Settings کھولیں، پھر Email۔",
+    "Sign-up and password mails do not arrive. On the website: Admin, Settings, Email.": "سائن اپ اور پاس ورڈ کی ای میلز نہیں پہنچ رہیں۔ ویب سائٹ پر: Admin، Settings، Email۔",
     "Fixed: :app can send mail again": "ٹھیک ہو گیا: :app پھر سے ای میل بھیج سکتا ہے",
     "New mails go out again. Those that failed before are not sent again by themselves.": "نئی ای میلز پھر سے جا رہی ہیں۔ جو پہلے نہیں جا سکیں وہ خود بخود دوبارہ نہیں بھیجی جاتیں۔"
 }

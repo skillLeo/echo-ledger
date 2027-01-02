@@ -36,7 +36,7 @@ use Throwable;
  * It is kept with the alarms (ReservedFileStore), so a deploy does not forget it. It sends no mail and calls no alarm. What
  * the senders of mail and the pages call never throws: a mail that fails is never made worse by this.
  *
- * @phpstan-type Known array{since: int|null, mailbox: string, let_in: bool, refused: int, looked: int, asked: bool, told: bool, shut: array<string, int>}
+ * @phpstan-type Known array{since: int|null, why: string, mailbox: string, let_in: bool, refused: int, looked: int, asked: bool, told: bool, shut: array<string, int>}
  */
 final class MailWatch
 {
@@ -55,6 +55,18 @@ final class MailWatch
     /** How long a look waits for each answer of the mail server. */
     public const SECONDS = 10;
 
+    /** Why no mail goes, as the settings page says it: the sign-in is refused, … */
+    public const SIGN_IN = 'sign_in';
+
+    /** … nobody answers there, … */
+    public const AWAY = 'away';
+
+    /** … the server and the settings do not agree on the encryption, … */
+    public const ENCRYPTION = 'encryption';
+
+    /** … or the From address is refused. */
+    public const SENDER = 'sender';
+
     /** Held while somebody looks: never two at the same time. */
     public const LOOKING = 'alarms:mail-looking';
 
@@ -63,13 +75,13 @@ final class MailWatch
     private const LOCK = 'alarms:mail-lock';
 
     /**
-     * since: when it began, null while mail goes. mailbox: which one it is about (MailSettings::mailbox()). let_in: that one took
+     * since: when it began, null while mail goes. why: SIGN_IN and so on. mailbox: which one it is about (MailSettings::mailbox()). let_in: that one took
      * the sign-in and refused the mail. refused: how many looks in a row were refused. looked: when the last look was. asked: look
      * with the next minute. told: the bell says it. shut: the mailboxes that refused our sign-in, and when last.
      *
      * @var Known
      */
-    private const NOTHING = ['since' => null, 'mailbox' => '', 'let_in' => false, 'refused' => 0, 'looked' => 0, 'asked' => false, 'told' => false, 'shut' => []];
+    private const NOTHING = ['since' => null, 'why' => self::AWAY, 'mailbox' => '', 'let_in' => false, 'refused' => 0, 'looked' => 0, 'asked' => false, 'told' => false, 'shut' => []];
 
     public function __construct(private readonly MailSettings $mail, private readonly ActivityFeed $feed) {}
 
@@ -80,6 +92,19 @@ final class MailWatch
             $since = $this->known()['since'];
 
             return $since !== null && $this->mail->delivers() ? Carbon::createFromTimestamp($since) : null;
+        });
+    }
+
+    /**
+     * Why the site cannot send mail: SIGN_IN, AWAY, ENCRYPTION or SENDER. Null while it can, and while settings that were just
+     * saved wait for the look: what was wrong before says nothing about them.
+     */
+    public function why(): ?string
+    {
+        return $this->since() === null ? null : self::safely(function (): ?string {
+            $known = $this->known();
+
+            return $known['asked'] ? null : $known['why'];
         });
     }
 
@@ -205,6 +230,17 @@ final class MailWatch
             || (preg_match('/\bsender\b/i', $said) === 1 && preg_match('/\brecipient\b/i', $said) !== 1);
     }
 
+    private static function whyOf(TransportExceptionInterface $e): string
+    {
+        return match (true) {
+            // First: a server that wants encryption says so with the number of a missing sign-in.
+            str_contains($e->getMessage(), 'STARTTLS'), $e->getCode() === 538 => self::ENCRYPTION,
+            self::wasRefused($e), in_array($e->getCode(), [530, 535], true) => self::SIGN_IN,
+            self::wasLetIn($e) => self::SENDER,
+            default => self::AWAY,
+        };
+    }
+
     /** Whether the server had let us in and said no to the mail itself. */
     private static function wasLetIn(TransportExceptionInterface $e): bool
     {
@@ -238,7 +274,7 @@ final class MailWatch
         $this->change(function (array $known) use ($e, $mailbox, $looking, &$new): array {
             $new = $known['since'] === null;
 
-            return [...$known, 'since' => $known['since'] ?? now()->getTimestamp(), 'mailbox' => $mailbox, 'let_in' => self::wasLetIn($e),
+            return [...$known, 'since' => $known['since'] ?? now()->getTimestamp(), 'why' => self::whyOf($e), 'mailbox' => $mailbox, 'let_in' => self::wasLetIn($e),
                 'refused' => $known['refused'] + ($looking && self::wasRefused($e) ? 1 : 0), 'shut' => self::stillShut($known['shut'], $e, $mailbox)];
         });
         if ($new) {
@@ -273,7 +309,7 @@ final class MailWatch
         $app = ['app' => Brand::name()];
         if ($there) {
             $this->feed->serverProblem(ActivityFeed::line(':app cannot send mail', $app),
-                ActivityFeed::line('Sign-up and password mails do not arrive. Open Admin, Settings, Email.'), ActivityFeed::MAIL_PROBLEM_KEY);
+                ActivityFeed::line('Sign-up and password mails do not arrive. On the website: Admin, Settings, Email.'), ActivityFeed::MAIL_PROBLEM_KEY);
         } elseif ($told) {
             $this->feed->serverProblemResolved(ActivityFeed::line('Fixed: :app can send mail again', $app),
                 ActivityFeed::line('New mails go out again. Those that failed before are not sent again by themselves.'), ActivityFeed::MAIL_PROBLEM_KEY);
