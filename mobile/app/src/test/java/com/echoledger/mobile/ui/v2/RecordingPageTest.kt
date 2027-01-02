@@ -27,6 +27,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
+import com.echoledger.mobile.core.Problems
 import com.echoledger.mobile.data.ImproveJobDto
 import com.echoledger.mobile.data.LibraryItem
 import com.echoledger.mobile.data.NamedRef
@@ -47,6 +48,7 @@ import com.echoledger.mobile.ui.v2.library.ImproveSpeech
 import com.echoledger.mobile.ui.v2.library.ImproveTracker
 import com.echoledger.mobile.ui.v2.library.V2RecordingScreen
 import com.echoledger.mobile.ui.v2.shell.LocalEchoToasts
+import com.echoledger.mobile.ui.v2.shell.VmMessages
 import com.echoledger.mobile.ui.v2.theme.EchoLanguage
 import com.echoledger.mobile.ui.v2.theme.EchoV2Theme
 import com.echoledger.mobile.util.AppClock
@@ -190,11 +192,104 @@ class RecordingPageTest : ScreenTest() {
             val player = compose.onAllNodesWithContentDescription("Play").fetchSemanticsNodes()
             assertEquals("sound $i plays", sound.plays, player.isNotEmpty())
             compose.onAllNodesWithText("Restore audio").assertCountEquals(0)
+            // What would play from a moment is off.
+            val bookmarkChip = compose.onNode(hasContentDescription("Bookmark at 1:23"))
+            if (sound.plays) bookmarkChip.assertIsEnabled() else bookmarkChip.assertIsNotEnabled()
+            press("Moments")
+            val moment = compose.onAllNodes(hasText("Bookmark · Price") and hasClickAction()).fetchSemanticsNodes()
+            assertEquals("the moment of sound $i can be pressed", sound.plays, moment.isNotEmpty())
             press("Share")
             val givenOn = listOf("Save audio", "Text and voice")
             assertEquals("sound $i is given on", givenOn.takeIf { sound.plays }.orEmpty(), shown(givenOn))
             compose.onNodeWithText("Text only").assertExists()
         }
+    }
+
+    private val detailPath = "/api/sessions/${ServerFixtures.SESSION_ID}"
+
+    /** Its words came and its details did not: what went wrong stands in the player's place, and Try again asks for them anew. */
+    @Test
+    fun aSentRecordingWhoseDetailsDidNotComeSaysWhyWithTryAgain() {
+        server.on("GET", detailPath, FakeServer.json(503, "{}"))
+        open()
+        awaitText("Hi, thanks for calling.")
+        awaitText("The server had a problem. Try again in a minute.")
+        server.on("GET", detailPath, FakeServer.json(404, """{"message":"Session not found.","code":"session_not_found"}"""))
+        press("Try again")
+        awaitText("This recording is no longer available.")
+        // While it asks the line is gone; then the details say what there is.
+        val answer = server.hold()
+        server.on("GET", detailPath) { FakeServer.json(200, ServerFixtures.sessionDetail(playbackUrl = null)).also { answer.await() } }
+        press("Try again")
+        compose.onAllNodesWithText("This recording is no longer available.").assertCountEquals(0)
+        answer.open()
+        awaitText("Only the transcript of this recording was sent to you, not its audio.")
+        compose.onAllNodesWithText("Try again").assertCountEquals(0)
+        awaitText("Hi, thanks for calling.")
+    }
+
+    /** One's own recording says nothing of it, as before; and where the words did not come either, their own error is enough. */
+    @Test
+    fun noSecondErrorWhereTheWordsAreMissingAndNoneOnOnesOwn() {
+        val problem = "The server had a problem. Try again in a minute."
+        server.on("GET", detailPath, FakeServer.json(503, "{}"))
+        server.on("GET", "/api/transcripts/.+", FakeServer.json(503, "{}"))
+        open()
+        fun asked(times: Int) {
+            pumpUntil("the details to be asked for") { server.requestsTo("GET", detailPath).size >= times }
+            repeat(10) {
+                Thread.sleep(30)
+                compose.waitForIdle()
+            }
+        }
+        awaitText("The transcript couldn't be loaded.")
+        asked(1)
+        compose.onAllNodesWithText(problem).assertCountEquals(0)
+        // The words come, and it is the person's own.
+        val mine = ServerFixtures.libraryPage(listOf(ServerFixtures.libraryItem(ServerFixtures.SESSION_ID)))
+        server.on("GET", "/api/library", FakeServer.json(200, mine))
+        settle { app.graph.library.refresh() }
+        pumpUntil("it in the Library") { vm.library.value.any { it.id == ServerFixtures.SESSION_ID } }
+        server.on("GET", "/api/transcripts/.+", FakeServer.json(200, ServerFixtures.transcript()))
+        press("Try again")
+        awaitText("Hi, thanks for calling.")
+        asked(2)
+        compose.onAllNodesWithText(problem).assertCountEquals(0)
+    }
+
+    @Test
+    fun whatWentWrongIsSaidInUrduToo() {
+        server.on("GET", detailPath, FakeServer.json(503, "{}"))
+        open(language = EchoLanguage.Urdu)
+        awaitText(VmMessages.localize(V2Testing.resources(EchoLanguage.Urdu), Problems.SERVER))
+    }
+
+    /** A picture offers to play from its moment only where there is a sound. */
+    @Test
+    fun aPictureOffersToPlayOnlyWhereThereIsASound() {
+        // The server's sample, with its picture on the test server (a name that does not resolve would hold every request).
+        val sample = java.io.File("../../docs/api-samples/session_screens.json").readText()
+        server.on("GET", "$detailPath/screens", FakeServer.json(200, sample.replace("https://echoledger.test", server.baseUrl)))
+        var again by mutableIntStateOf(0)
+        show {
+            EchoV2Theme(darkTheme = false, language = EchoLanguage.English) {
+                CompositionLocalProvider(LocalEchoToasts provides rememberEchoToastState()) {
+                    key(again) { V2RecordingScreen(vm, item(), onBack = {}) }
+                }
+            }
+        }
+        awaitText("Only the transcript of this recording was sent to you, not its audio.")
+        openScreen("Screen 1 · 0:05")
+        awaitText("What was said")
+        compose.onAllNodesWithText("Play from here").assertCountEquals(0)
+        // The sender has brought the sound back: read again, it can be played.
+        compose.onNode(hasContentDescription("Back") and hasClickAction()).performClick()
+        server.on("GET", detailPath, FakeServer.json(200, ServerFixtures.sessionDetail("${server.baseUrl}/audio/S1")))
+        again++
+        pumpUntil("the player") { compose.onAllNodesWithContentDescription("Play").fetchSemanticsNodes().isNotEmpty() }
+        openScreen("Screen 1 · 0:05")
+        awaitText("What was said")
+        compose.onNodeWithText("Play from here").assertExists()
     }
 
     /** v2.1 UX-16: "Audio · 18 days left" is on the page of audio kept without a transcript (it left the row). */

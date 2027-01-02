@@ -48,6 +48,8 @@ object VmMessages {
         com.echoledger.mobile.core.Problems.AUDIO_IN_TRASH to R.string.sto_audio_trash,
         com.echoledger.mobile.core.Problems.AUDIO_GONE to R.string.sto_audio_gone,
         com.echoledger.mobile.core.Problems.AUDIO_NOT_THERE to R.string.v2_rec_audio_not_there,
+        com.echoledger.mobile.core.Problems.NO_AUDIO to R.string.v2_rec_no_file,
+        com.echoledger.mobile.core.Problems.RECORDING_GONE to R.string.v2_rec_no_longer_there,
         "The project could not be archived." to R.string.v2_vm_project_not_archived,
         "The project could not be unarchived." to R.string.v2_vm_project_not_unarchived,
         "The project could not be pinned." to R.string.v2_vm_project_not_pinned,

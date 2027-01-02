@@ -684,7 +684,7 @@ class MainViewModelTest : AppTest() {
                 assertNull(settle { way() })
                 vm.message.value
             }
-            assertEquals("only its details are asked for", listOf(path, path), server.requests.map { it.url.encodedPath })
+            assertEquals("only its details are asked for", listOf(path), server.requests.map { it.url.encodedPath }.distinct())
             val files = listOf(toShare, File(app.cacheDir, "exports")).flatMap { dir -> dir.walk().filter { it.isFile } }
             assertEquals("no file on the phone", emptyList<File>(), files)
             assertEquals("nothing in Downloads", 0, shadowOf(app.contentResolver).insertStatements.size)
@@ -700,12 +700,40 @@ class MainViewModelTest : AppTest() {
             "This audio was deleted for good. The transcript stays.",
             said(FakeServer.json(200, trashed.replace(files, "\"recordings\":[],")))
         )
-        assertEquals(
-            "Audio is not available (still uploading, deleted, or retention expired).",
-            said(FakeServer.json(200, film.replace("\"status\":\"ready\"", "\"status\":\"uploading\"")))
-        )
-        // No answer says nothing about the recording.
-        assertEquals("The voice could not be downloaded. Check the connection and try again.", said(FakeServer.json(503, "{}")))
+        val notThere = "Audio is not available (still uploading, deleted, or retention expired)."
+        assertEquals(notThere, said(FakeServer.json(200, film.replace("\"status\":\"ready\"", "\"status\":\"uploading\""))))
+        // Of somebody else's without a file the phone knows no more.
+        assertEquals(notThere, said(FakeServer.json(200, film.replace(files, "\"recordings\":[],"))))
+        // No answer says nothing about the recording; and the person who sent it may have taken it back meanwhile.
+        assertEquals("The server had a problem. Try again in a minute.", said(FakeServer.json(503, "{}")))
+        val cut = MockResponse.Builder().onResponseStart(SocketEffect.CloseSocket()).build()
+        assertEquals("Can't reach the server. Check the connection and try again.", said(cut))
+        val gone = FakeServer.json(404, """{"message":"Session not found.","code":"session_not_found"}""")
+        assertEquals("This recording is no longer available.", said(gone))
+    }
+
+    /** One's own copy of a film that somebody sent has no file, and nothing of it is on its way or was deleted. */
+    @Test
+    fun `a copy that never had a sound says so, not that it was deleted`() {
+        pairLocally()
+        serveLibrary(ServerFixtures.libraryItem(ServerFixtures.SESSION_ID))
+        settle { app.graph.library.refresh() }
+        pumpUntil("it in the Library") { vm.library.value.any { it.id == ServerFixtures.SESSION_ID } }
+        val detail = ServerFixtures.sessionDetail(playbackUrl = null)
+        val files = detail.substring(detail.indexOf("\"recordings\""), detail.indexOf("\"transcripts\""))
+        val copy = detail.replace(files, "\"recordings\":[],")
+        fun said(status: String): String? {
+            val now = copy.replace("\"status\":\"completed\"", "\"status\":\"$status\"")
+            server.on("GET", "/api/sessions/${ServerFixtures.SESSION_ID}", FakeServer.json(200, now))
+            vm.consumeMessage()
+            assertFalse(settle { vm.saveAudio(ServerFixtures.SESSION_ID, "Weekly call") })
+            return vm.message.value
+        }
+
+        assertEquals("No audio in this recording", said("completed"))
+        // While it is recorded or sent up, its file may still come.
+        val notThere = "Audio is not available (still uploading, deleted, or retention expired)."
+        assertEquals(listOf(notThere, notThere), listOf(said("recording"), said("uploading")))
     }
 
     @Test

@@ -63,7 +63,11 @@ fun EchoChip(
             ),
         shape = RoundedCornerShape(EchoTokens.Component.chipRadius),
         color = if (selected) c.accentSoft else c.bgSurface,
-        contentColor = if (selected) c.accentText else c.textPrimary,
+        contentColor = when {
+            !enabled -> c.textDisabled
+            selected -> c.accentText
+            else -> c.textPrimary
+        },
         border = BorderStroke(EchoTokens.Border.hairline, if (selected) c.accent else c.borderStrong)
     ) {
         Row(

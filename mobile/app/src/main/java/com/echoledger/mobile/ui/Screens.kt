@@ -170,6 +170,8 @@ fun SessionScreen(
     var attempt by remember { mutableStateOf(0) }
     var playbackUrl by remember { mutableStateOf<String?>(null) }
     var sound by remember { mutableStateOf<com.echoledger.mobile.data.SoundKept?>(null) }
+    // Why its details did not come; null: they did, or are on their way.
+    var detailProblem by remember { mutableStateOf<String?>(null) }
     var bookmarks by remember { mutableStateOf<List<SessionMarkerDto>>(emptyList()) }
     var speakerNames by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
     var pendingSeek by remember { mutableStateOf(startAtMs) }
@@ -225,7 +227,9 @@ fun SessionScreen(
         loaded = true
         if (detailFor == item.id to attempt) return@LaunchedEffect
         detailFor = item.id to attempt
-        val detail = vm.sessionDetail(item.id)
+        val read = vm.readDetail(item.id)
+        detailProblem = read.exceptionOrNull()?.let { com.echoledger.mobile.core.Problems.recording(it) }
+        val detail = read.getOrNull()
         playbackUrl = detail?.playbackUrl
         sound = detail?.sound
         bookmarks = detail?.markers.orEmpty().sortedBy { it.atMs }
@@ -503,7 +507,8 @@ fun SessionScreen(
                                 com.echoledger.mobile.ui.design.EchoFilterChip(
                                     listOfNotNull(formatDuration(b.atMs), b.tag).joinToString(" "),
                                     active = false,
-                                    onClick = { if (player.ready) player.seekTo(b.atMs) }
+                                    onClick = { if (player.ready) player.seekTo(b.atMs) },
+                                    enabled = playbackUrl != null
                                 )
                             }
                         }
@@ -909,8 +914,17 @@ fun SessionScreen(
 
             playbackUrl != null -> RecordingPlayer(player)
 
-            // Of a recording somebody sent it is said why there is nothing to play.
-            library.none { it.id == item.id } -> sound?.let { NothingToPlay(com.echoledger.mobile.core.Problems.noSound(it)) }
+            // Of a recording somebody sent it is said why there is nothing to play, and when only its words came, why.
+            library.none { it.id == item.id } -> {
+                sound?.let { NothingToPlay(com.echoledger.mobile.core.Problems.noSound(it)) }
+                detailProblem?.takeIf { t != null }?.let { problem ->
+                    NothingToPlay(problem, onRetry = {
+                        detailProblem = null
+                        loaded = false
+                        attempt++
+                    })
+                }
+            }
         }
     }
 }

@@ -1083,8 +1083,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     suspend fun playbackUrl(sessionId: String): String? = sessionDetail(sessionId)?.playbackUrl
 
     /** The session detail: the signed playback URL and the bookmarks; null when it cannot be read now. */
-    suspend fun sessionDetail(sessionId: String): SessionDetailDto? = withContext(Dispatchers.IO) {
-        runCatching { graph.api()?.sessionDetail(sessionId) }.getOrNull()
+    suspend fun sessionDetail(sessionId: String): SessionDetailDto? = readDetail(sessionId).getOrNull()
+
+    /** The same, or what went wrong ([com.echoledger.mobile.core.Problems.recording] has the words). */
+    suspend fun readDetail(sessionId: String): Result<SessionDetailDto> = withContext(Dispatchers.IO) {
+        attempt { (graph.api() ?: error("Sign in on this phone first.")).sessionDetail(sessionId) }
     }
 
     /** `GET /api/search`: matches in every transcript; empty when offline or the query is too short. */
@@ -1139,11 +1142,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         var file: File? = null
         try {
             val api = graph.api() ?: return@withContext null
+            val detail = readDetail(sessionId).getOrElse {
+                _message.value = com.echoledger.mobile.core.Problems.recording(it)
+                return@withContext null
+            }
             // Without an address nothing is fetched: a film somebody sent never comes to this phone.
-            val detail = sessionDetail(sessionId)
-            val url = detail?.playbackUrl ?: run {
-                _message.value = detail?.let { com.echoledger.mobile.core.Problems.noSound(it.sound) }
-                    ?: "The voice could not be downloaded. Check the connection and try again."
+            val url = detail.playbackUrl ?: run {
+                val own = library.value.any { it.id == sessionId }
+                _message.value = com.echoledger.mobile.core.Problems.noSound(detail.sound, own)
                 return@withContext null
             }
             val folder = (dir ?: File(getApplication<Application>().cacheDir, "exports")).apply { mkdirs() }

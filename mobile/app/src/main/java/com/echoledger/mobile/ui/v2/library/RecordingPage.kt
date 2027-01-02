@@ -10,6 +10,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import com.echoledger.mobile.core.ItemStatus
+import com.echoledger.mobile.core.Problems
 import com.echoledger.mobile.core.RecordingSteps
 import com.echoledger.mobile.core.ViewChecks
 import com.echoledger.mobile.data.LibraryItem
@@ -60,6 +61,9 @@ class RecordingPage internal constructor(
 
     /** Where its sound is, as its details say; null: not read yet. */
     var sound by mutableStateOf<SoundKept?>(null)
+
+    /** Why its details did not come (the words of Problems); null: they did, or are on their way. */
+    var detailProblem by mutableStateOf<String?>(null)
     var bookmarks by mutableStateOf<List<SessionMarkerDto>>(emptyList())
 
     /** The names given to the speakers. Before [namesKnown], a speaker without one here may well have one. */
@@ -139,6 +143,7 @@ class RecordingPage internal constructor(
 
     fun retry() {
         loaded = false
+        detailProblem = null
         attempt++
     }
 
@@ -250,7 +255,9 @@ fun rememberRecordingPage(vm: MainViewModel, item: LibraryItem, startAtMs: Long?
         p.loaded = true
         if (p.detailFor == item.id to p.attempt) return@LaunchedEffect
         p.detailFor = item.id to p.attempt
-        val detail = vm.sessionDetail(item.id)
+        val read = vm.readDetail(item.id)
+        p.detailProblem = read.exceptionOrNull()?.let { Problems.recording(it) }
+        val detail = read.getOrNull()
         p.playbackUrl = detail?.playbackUrl
         p.sound = detail?.sound
         p.bookmarks = detail?.markers.orEmpty().sortedBy { it.atMs }

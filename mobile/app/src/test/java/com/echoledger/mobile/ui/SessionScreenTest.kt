@@ -11,6 +11,8 @@ import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasText
@@ -197,7 +199,36 @@ class SessionScreenTest : ScreenTest() {
             awaitText("1:23 Price")
             val said = words.filter { compose.onAllNodesWithText(it).fetchSemanticsNodes().isNotEmpty() }
             assertEquals("sound $i says", listOfNotNull(says), said)
+            // A bookmark plays from its moment: without a sound it is off.
+            val bookmarkChip = compose.onNodeWithText("1:23 Price")
+            if ("\"playback_url\":null" in detail) bookmarkChip.assertIsNotEnabled() else bookmarkChip.assertIsEnabled()
         }
+    }
+
+    @Test
+    fun `a sent recording whose details did not come says why, with Retry`() {
+        serve(transcriptStatus = 503, transcriptJson = "{}")
+        val detail = "/api/sessions/${ServerFixtures.SESSION_ID}"
+        val problem = "The server had a problem. Try again in a minute."
+        server.on("GET", detail, FakeServer.json(503, "{}"))
+        showSession()
+        // Nothing came at all: one error, with one Retry.
+        awaitText("Couldn't load the transcript")
+        pumpUntil("the details to be asked for") { server.requestsTo("GET", detail).isNotEmpty() }
+        repeat(10) {
+            Thread.sleep(30)
+            compose.waitForIdle()
+        }
+        compose.onAllNodesWithText(problem).assertCountEquals(0)
+        // Its words come, and the details still do not.
+        server.on("GET", "/api/transcripts/.+", FakeServer.json(200, ServerFixtures.transcript()))
+        compose.onNodeWithText("Retry").performClick()
+        awaitText("Hi, thanks for calling.")
+        awaitText(problem)
+        server.on("GET", detail, FakeServer.json(200, ServerFixtures.sessionDetail(playbackUrl = null)))
+        compose.onNodeWithText("Retry").performClick()
+        awaitText("Only the transcript of this recording was sent to you, not its audio.")
+        compose.onAllNodesWithText("Retry").assertCountEquals(0)
     }
 
     @Test

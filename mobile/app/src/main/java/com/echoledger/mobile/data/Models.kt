@@ -1297,7 +1297,9 @@ data class SessionDetailDto(
     /** The person or project it is filed under; null: none. */
     val client: NamedRef? = null,
     /** When its audio went to the Trash (since 2.0.0-al), also after that was emptied; null: it did not. */
-    @SerialName("audio_deleted_at") val audioDeletedAt: String? = null
+    @SerialName("audio_deleted_at") val audioDeletedAt: String? = null,
+    /** While it is `recording` or `uploading`, a file may still come. */
+    val status: String? = null
 ) {
     /** Where its sound is, for when there is no address to play it from. Once the Trash is emptied its day stays, its file does not. */
     val sound: SoundKept
@@ -1306,13 +1308,17 @@ data class SessionDetailDto(
             return when {
                 audioDeletedAt != null -> if (file != null) SoundKept.Trash else SoundKept.Gone
                 file?.status == "ready" -> SoundKept.Stored
+                file == null && status != null && status != "recording" && status != "uploading" -> SoundKept.NoFile
                 else -> SoundKept.None
             }
         }
 }
 
-/** A recording's sound is kept on the server, in the Trash, deleted for good, or not there (yet, or any more). */
-enum class SoundKept { Stored, Trash, Gone, None }
+/**
+ * A recording's sound is kept on the server, in the Trash, deleted for good, or not there (yet, or any more). [NoFile]: there is
+ * none and none is on its way, as in one's own copy of a film that somebody sent.
+ */
+enum class SoundKept { Stored, Trash, Gone, None, NoFile }
 
 /** One of a recording's files in `GET /api/sessions/{id}`; [status] `ready` once all of it is there. */
 @Serializable

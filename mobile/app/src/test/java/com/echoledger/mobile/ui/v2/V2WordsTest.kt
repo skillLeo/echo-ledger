@@ -385,6 +385,12 @@ class V2WordsTest {
             assertEquals(words, VmMessages.localize(en, words))
             assertEquals(computersUrdu.getValue(words).jsonPrimitive.content, VmMessages.localize(ur, words))
         }
+        // Two that the website has: one's own copy without a sound, and a recording that was taken back.
+        val websitesUrdu = Json.parseToJsonElement(File("../../web/lang/ur.json").readText()).jsonObject
+        for (words in listOf("No audio in this recording", "This recording is no longer available.")) {
+            assertEquals(words, VmMessages.localize(en, words))
+            assertEquals(websitesUrdu.getValue(words).jsonPrimitive.content, VmMessages.localize(ur, words))
+        }
     }
 
     @Test

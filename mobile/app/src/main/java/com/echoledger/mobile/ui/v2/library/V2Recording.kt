@@ -179,9 +179,13 @@ fun V2RecordingScreen(
                     ScreenAssets.moments(page.screens, segments) { speakerLabel(it, page.speakerNames, text) }
                 },
                 startIndex = start,
-                onPlayFrom = { at ->
-                    page.playFrom(at)
-                    viewing = null
+                onPlayFrom = if (page.playbackUrl != null && !page.noAudio) {
+                    { at ->
+                        page.playFrom(at)
+                        viewing = null
+                    }
+                } else {
+                    null
                 },
                 onClose = { viewing = null },
                 modifier = modifier,
@@ -268,6 +272,8 @@ private fun V2RecordingPage(
     var restoring by remember(item.id) { mutableStateOf(false) }
     val hasAudio = page.playbackUrl != null && !page.noAudio && !inTrash
     val noSound = page.sound.takeIf { sent && !hasAudio && !page.noAudio }
+    // Its words came and its details did not: nothing is known of the sound yet.
+    val detailProblem = page.detailProblem.takeIf { sent && page.transcript != null }
     // MOM-03: the call's screenshots; the added ones are read again with the recording's screens.
     val shots = rememberCallShots(
         item,
@@ -817,7 +823,7 @@ private fun V2RecordingPage(
             ),
             engine = page.transcript?.providerLabel?.takeIf { it.isNotBlank() },
             bookmarks = page.bookmarks,
-            onBookmark = { page.playFrom(it) },
+            onBookmark = if (hasAudio) ({ page.playFrom(it) }) else null,
             skipSilence = player.skipSilence,
             onSkipSilence = if (hasAudio) ({ player.changeSkipSilence(it) }) else null,
             showPlayer = hasAudio,
@@ -826,7 +832,11 @@ private fun V2RecordingPage(
             savedAfterClose = savedAfterClose(item),
             callShots = shots?.line,
             addShots = shots?.add,
-            noSound = noSound?.let { { com.echoledger.mobile.ui.v2.storage.NoSoundLine(it) } },
+            noSound = when {
+                noSound != null -> ({ com.echoledger.mobile.ui.v2.storage.NoSoundLine(noSound) })
+                detailProblem != null -> ({ com.echoledger.mobile.ui.v2.storage.NoAnswerLine(detailProblem) { page.retry() } })
+                else -> null
+            },
             audioTrash = if (inTrash) {
                 {
                     com.echoledger.mobile.ui.v2.storage.AudioTrashLine(audioGone, restoring, onRestore = {
@@ -1205,7 +1215,8 @@ fun V2RecordingContent(
                                 com.echoledger.mobile.ui.v2.components.EchoChip(
                                     listOfNotNull(at, b.tag).joinToString(" "),
                                     selected = false,
-                                    onClick = { head.onBookmark(b.atMs) },
+                                    onClick = { head.onBookmark?.invoke(b.atMs) },
+                                    enabled = head.onBookmark != null,
                                     modifier = Modifier.semantics { contentDescription = res.getString(R.string.v2_rec_bookmark_at, at) }
                                 )
                             }
@@ -1543,7 +1554,8 @@ data class RecordingHead(
     /** Details: the engine that wrote the transcript, as the server names it; null: not said. */
     val engine: String? = null,
     val bookmarks: List<com.echoledger.mobile.data.SessionMarkerDto> = emptyList(),
-    val onBookmark: (Long) -> Unit = {},
+    /** Plays from a bookmark; null while there is no audio to play: the bookmarks are read then, not pressed. */
+    val onBookmark: ((Long) -> Unit)? = {},
     val skipSilence: Boolean = false,
     /** Null while there is no audio to play. */
     val onSkipSilence: ((Boolean) -> Unit)? = null,
