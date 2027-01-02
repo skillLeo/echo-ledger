@@ -195,12 +195,11 @@ final class VoiceNames
     private static function isInAnother(string $name, CaptureSession $session): bool
     {
         $others = $session->newQueryWithoutScopes()->where('client_id', $session->client_id)->whereKeyNot($session->getKey());
-        $names = [
-            ...$others->clone()->whereNotNull('speaker_names')->toBase()->pluck('speaker_names'),
-            ...DB::table('transcripts')->whereIn('capture_session_id', $others->clone()->select('id'))->whereNotNull('meta->'.self::KEPT)->pluck('meta->'.self::KEPT.' as names'),
-        ];
+        $isThere = static fn (mixed $names): bool => in_array($name, (array) json_decode((string) $names, true), true);
 
-        return array_any($names, static fn (mixed $of): bool => in_array($name, (array) json_decode((string) $of, true), true));
+        return $others->clone()->whereNotNull('speaker_names')->toBase()->pluck('speaker_names')->contains($isThere)
+            || DB::table('transcripts')->whereIn('capture_session_id', $others->clone()->select('id'))->whereNotIn('kind', [TranscriptKind::Final->value, TranscriptKind::Live->value])
+                ->whereNotNull('meta->'.self::KEPT)->pluck('meta->'.self::KEPT.' as names')->contains($isThere);
     }
 
     /**
