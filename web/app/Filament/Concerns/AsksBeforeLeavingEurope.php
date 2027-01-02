@@ -12,6 +12,7 @@ use Filament\Actions\Action;
 use Filament\Forms\Components\Select;
 use Filament\Schemas\Components\Callout;
 use Filament\Schemas\Components\Component;
+use Filament\Schemas\Components\Group;
 use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Schema;
 use Filament\Support\Icons\Heroicon;
@@ -33,9 +34,10 @@ trait AsksBeforeLeavingEurope
         return [
             Select::make('assemblyai_region')->label('Data region')->options([AssemblyAiDriver::EUROPE => 'Europe (default)', 'us' => 'United States'])
                 ->required()->selectablePlaceholder(false)->live(),
-            Callout::make('This makes our privacy page wrong.')->danger()->icon(Heroicon::OutlinedGlobeEuropeAfrica)->description(SoundInEurope::WARNING)
+            // In the frame of the red line (filament.admin.problem-line), so its sign and its title look the same.
+            Group::make([Callout::make(SoundInEurope::PAGE_SAYS)->danger()->icon(Heroicon::OutlinedGlobeEuropeAfrica)->description(SoundInEurope::THEN_WRONG)])
                 ->visible(fn (Get $get): bool => $get('assemblyai_region') !== AssemblyAiDriver::EUROPE)
-                ->extraAttributes(['data-region-warning' => true, 'role' => 'alert'])->columnSpanFull(),
+                ->extraAttributes(['data-problem-line' => true, 'data-region-warning' => true, 'role' => 'alert'])->columnSpanFull(),
         ];
     }
 
@@ -70,8 +72,8 @@ trait AsksBeforeLeavingEurope
     /** The question, with the code of "Confirm it's you" in the same window when it is needed. */
     public function otherRegionAction(): Action
     {
-        return Action::make('otherRegion')->modalHeading('Send our sound to the United States?')
-            ->modalDescription(fn (): string => ConfirmItsYou::withLine(SoundInEurope::WARNING))
+        return Action::make('otherRegion')->modalHeading('Send customers\' calls to the United States?')
+            ->modalDescription(fn (): string => ConfirmItsYou::withLine(SoundInEurope::PAGE_SAYS.' '.SoundInEurope::THEN_WRONG))
             ->modalIcon(Heroicon::OutlinedGlobeEuropeAfrica)->modalIconColor('danger')->modalWidth('md')
             ->modalSubmitAction(fn (Action $action): Action => $action->label('Yes, use the United States')->color('danger'))
             ->modalCancelAction(false)

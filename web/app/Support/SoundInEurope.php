@@ -17,8 +17,10 @@ final class SoundInEurope
     /** The company and the place of its servers, in the page's list of processors. */
     public const ON_PAGE = 'AssemblyAI (servers in Europe)';
 
-    /** What somebody reads who chooses another place. */
-    public const WARNING = 'Our privacy page says that AssemblyAI hears our sound in Europe. Change the page first, or choose Europe.';
+    /** What somebody reads who chooses another place: what the page says, and what becomes of it. */
+    public const PAGE_SAYS = 'Our privacy page says that AssemblyAI processes calls in Europe.';
+
+    public const THEN_WRONG = 'If you go on, that page is wrong until we change it.';
 
     /** Whether new sound for AssemblyAI goes where the page says. */
     public static function isTrue(): bool

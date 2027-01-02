@@ -19,13 +19,14 @@ use PragmaRX\Google2FA\Google2FA;
 use Tests\Feature\Security\Support\SecurityFixtures as Fx;
 
 /*
-| The privacy page says that AssemblyAI hears our sound in Europe. So Settings, Recording, "Data region" warns at once when
+| The privacy page says that AssemblyAI processes calls in Europe. So Settings, Recording, "Data region" warns at once when
 | somebody chooses another place, asks before it saves, and a red line stands on every page of Admin while page and setting
 | do not agree (App\Support\SoundInEurope).
 */
 
-const REGION_SAYS = 'Our privacy page says that AssemblyAI hears our sound in Europe. Change the page first, or choose Europe.';
-const REGION_ASKS = 'Send our sound to the United States?';
+const REGION_SAYS = 'Our privacy page says that AssemblyAI processes calls in Europe.';
+const REGION_THEN = 'If you go on, that page is wrong until we change it.';
+const REGION_ASKS = "Send customers' calls to the United States?";
 
 beforeEach(function (): void {
     Filament::setCurrentPanel('admin');
@@ -64,7 +65,7 @@ describe('the privacy page', function (): void {
 
     it('promises what a new server does, and what Admin asks for', function (): void {
         // Another place on the page needs another default and other words in Admin: they change together, or this is red.
-        expect(SoundInEurope::ON_PAGE)->toBe('AssemblyAI (servers in Europe)')->and(SoundInEurope::WARNING)->toBe(REGION_SAYS)
+        expect(SoundInEurope::ON_PAGE)->toBe('AssemblyAI (servers in Europe)')->and(SoundInEurope::PAGE_SAYS)->toBe(REGION_SAYS)->and(SoundInEurope::THEN_WRONG)->toBe(REGION_THEN)
             ->and(SettingsRepository::DEFAULTS['assemblyai.region'])->toBe('eu')->and(SoundInEurope::isTrue())->toBeTrue();
     });
 });
@@ -73,13 +74,15 @@ describe('the field', function (): void {
     it('warns as soon as another place is chosen, and not for Europe', function (): void {
         $page = regionOpened()->assertDontSee('data-region-warning', false)->assertDontSee(REGION_SAYS);
 
-        $page->set('data.assemblyai_region', 'us')->assertSee('data-region-warning', false)->assertSee(REGION_SAYS);
+        // In the frame of the red line: its sign, the first sentence as its title, the second under it.
+        expect($page->set('data.assemblyai_region', 'us')->html())->toMatch('/<div data-problem-line[^>]* data-region-warning[^>]* role="alert"[^>]*>.*?fi-callout-icon'
+            .'.*?fi-callout-heading[^>]*>(?:<span class="fi-sr-only">[^<]*<\/span>)?\s*'.preg_quote(REGION_SAYS, '/').'\s*<.*?fi-callout-description[^>]*>\s*'.preg_quote(REGION_THEN, '/').'\s*</s');
         $page->set('data.assemblyai_region', 'eu')->assertDontSee('data-region-warning', false);
         expect(regionStored())->toBe('eu')->and(Setting::query()->count())->toBe(0);
     });
 
     it('asks before it saves, with the code in the same window, and saves everything after a yes', function (): void {
-        $page = regionPage(more: ['retention_days' => 45])->call('save')->assertActionMounted('otherRegion')->assertMountedActionModalSee([REGION_ASKS, REGION_SAYS, 'Yes, use the United States', 'Keep Europe']);
+        $page = regionPage(more: ['retention_days' => 45])->call('save')->assertActionMounted('otherRegion')->assertMountedActionModalSee([REGION_ASKS, REGION_SAYS.' '.REGION_THEN, 'Yes, use the United States', 'Keep Europe']);
         expect(Setting::query()->count())->toBe(0);
 
         $page->callMountedAction()->assertHasActionErrors(['proof' => 'required']);
@@ -172,7 +175,7 @@ describe('the red line', function (): void {
         $without = array_filter($pages, fn (string $page): bool => substr_count((string) $this->get($page)->assertOk()->getContent(), 'data-region-problem') !== 1);
 
         expect(array_values($without))->toBe([]);
-        $this->get('/admin')->assertSee('Our privacy page is wrong right now.')->assertSee('It says that AssemblyAI hears our sound in Europe. The data region is set to the United States.')
+        $this->get('/admin')->assertSee('Our privacy page is wrong right now.')->assertSee('It says that AssemblyAI processes calls in Europe. The data region is set to the United States.')
             ->assertSee('Open the data region')->assertSee(e(Settings::getUrl(['tab' => 'recording'], panel: 'admin')), false)->assertSee('role="alert"', false)
             // The one design for every such problem.
             ->assertSeeInOrder(['data-region-problem', 'data-problem-line'], false);
