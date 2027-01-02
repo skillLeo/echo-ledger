@@ -177,6 +177,21 @@ mod tests {
         assert_eq!(engine("mai-2.5", &with("", "https://elsewhere.example")), Some(SetupError::UnknownRegion));
     }
 
+    /// The privacy page says that AssemblyAI hears our sound in Europe. The website names the place to the call server
+    /// (App\Services\Madad\Engines::give); a tool that names none is asked in Europe too. These are the addresses that are really asked.
+    #[test]
+    fn assemblyai_is_asked_in_europe_unless_somebody_names_another_place() {
+        let info = info("assemblyai-sync").unwrap();
+        let asked = |region: Option<&str>| {
+            let settings = Settings { region: region.map(str::to_owned), ..Settings::on() };
+            let http = setup(info, &Key::new("k"), &settings, None).unwrap().http;
+            http.post("/v1/transcribe").build().unwrap().url().to_string()
+        };
+        assert_eq!(asked(Some("eu")), "https://sync.eu.assemblyai.com/v1/transcribe");
+        assert_eq!(asked(None), "https://sync.eu.assemblyai.com/v1/transcribe");
+        assert_eq!(asked(Some("us")), "https://sync.us.assemblyai.com/v1/transcribe");
+    }
+
     #[test]
     fn an_engine_is_off_until_the_settings_turn_it_on() {
         let settings: Settings = serde_json::from_str("{}").unwrap();

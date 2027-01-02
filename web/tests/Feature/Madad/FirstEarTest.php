@@ -55,7 +55,7 @@ beforeEach(function (): void {
     $this->sonioxSays = fn () => Http::response(['api_key' => 'STREAM-KEY-'.(++$this->keys)], 201);
     Http::fake([
         'api.soniox.com/v1/auth/temporary-api-key' => fn (ClientRequest $request) => ($this->sonioxSays)($request),
-        'streaming.assemblyai.com/v3/token*' => Http::response(['token' => 'aai_tmp'], 200),
+        'streaming.eu.assemblyai.com/v3/token*' => Http::response(['token' => 'aai_tmp'], 200),
     ]);
     $this->device = ear1Person();
 });

@@ -90,7 +90,7 @@ it('returns only a short-lived provider token, never the long-lived API key, in 
 
     expect($response->getContent())->toContain('temporary-streaming-token')->not->toContain(SEC_KEY_AAI)
         ->and($response->headers->get('Cache-Control'))->toContain('no-store');
-    expect($response->json('grants.0.ws_url'))->toContain('wss://streaming.assemblyai.com/');
+    expect($response->json('grants.0.ws_url'))->toContain('wss://streaming.eu.assemblyai.com/');
 });
 
 it('sends the provider key only to the provider and never in a URL', function () {
@@ -102,7 +102,7 @@ it('sends the provider key only to the provider and never in a URL', function ()
 
     $this->api($token)->postJson('/api/stt/token', ['use_case' => 'live_captions', 'session_id' => $open->id])->assertOk();
 
-    Http::assertSent(fn ($request) => str_starts_with($request->url(), 'https://streaming.assemblyai.com/')
+    Http::assertSent(fn ($request) => str_starts_with($request->url(), 'https://streaming.eu.assemblyai.com/')
         && ! str_contains($request->url(), SEC_KEY_AAI)
         && $request->header('Authorization') === [SEC_KEY_AAI]);
 });
@@ -325,7 +325,7 @@ it('sends provider API keys only to the provider\'s own hosts even when a hostil
     // The driver refuses the configured address before sending the key (503 provider_not_configured).
     $response->assertStatus(503);
     $urls = Http::recorded()->map(fn (array $pair) => $pair[0]->url())->all();
-    $allowed = ['api.elevenlabs.io', 'api.assemblyai.com', 'api.eu.assemblyai.com', 'streaming.assemblyai.com'];
+    $allowed = ['api.elevenlabs.io', 'api.eu.assemblyai.com', 'streaming.eu.assemblyai.com'];
     // Every request carries the key, so each one must go over HTTPS to one of the provider's own hosts.
     $foreign = array_values(array_filter($urls, function (string $url) use ($allowed): bool {
         $host = (string) parse_url($url, PHP_URL_HOST);

@@ -8,6 +8,7 @@ use App\Enums\SttProviderKey;
 use App\Enums\SttUseCase;
 use App\Filament\Admin\AiRestBanner;
 use App\Filament\Admin\SttRefusalBanner;
+use App\Filament\Concerns\AsksBeforeLeavingEurope;
 use App\Filament\Pages\Security;
 use App\Filament\Resources\Devices\DeviceResource;
 use App\Filament\Support\ConfirmItsYou;
@@ -112,6 +113,8 @@ use UnitEnum;
  */
 class Settings extends Page
 {
+    use AsksBeforeLeavingEurope;
+
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedCog6Tooth;
 
     protected static string|BackedEnum|null $activeNavigationIcon = Heroicon::Cog6Tooth;
@@ -488,7 +491,7 @@ class Settings extends Page
                                 ->helperText('After this many in a month, a workspace\'s new screens keep only the text the computer read on them until next month. Leave empty for no limit (the default).'),
                         ]),
                     $this->section('assemblyai')->collapsible()->columns(2)->schema([
-                        Select::make('assemblyai_region')->label('Data region')->options(['us' => 'US (default)', 'eu' => 'EU'])->required(),
+                        ...self::regionFields(),
                         Select::make('assemblyai_streaming_model')->label('Streaming model')->options([
                             AssemblyAiDriver::STREAMING_MODEL => 'Universal-3.6 Pro (Urdu, English and 30 more)',
                         ])->required()->selectablePlaceholder(false),
@@ -963,6 +966,7 @@ class Settings extends Page
         try {
             $incoming = self::settingsIn($file);
             $signUp = SettingsTransfer::signUp($incoming);
+            $stays = $this->keepsEurope($incoming);
         } catch (InvalidArgumentException $e) {
             Notification::make()->title($e->getMessage())->url(NoticeTargets::forError($e))->danger()->send();
 
@@ -993,7 +997,7 @@ class Settings extends Page
             return;
         }
 
-        Notification::make()->title('Settings imported')->success()->send();
+        Notification::make()->title('Settings imported')->body($stays ? self::STAYS_IN_EUROPE : null)->success()->send();
     }
 
     /**
@@ -1415,6 +1419,12 @@ class Settings extends Page
 
     public function save(SettingsRepository $settings): void
     {
+        // The privacy page says Europe: another place is asked about first, in a window that takes the code too.
+        if ($this->leavesEurope($this->form->getState()['assemblyai_region'])) {
+            $this->mountAction('otherRegion');
+
+            return;
+        }
         // Nothing is saved yet when the change needs "Confirm it's you": the window asks for it, then saves.
         if (! $this->persist($settings)) {
             $this->mountAction('confirmItsYou');
@@ -1473,7 +1483,7 @@ class Settings extends Page
             'console.members' => (bool) ($state['console_members'] ?? true),
             'mail.from_name' => filled($state['mail_from_name'] ?? null) ? trim((string) $state['mail_from_name']) : null,
             'support.email' => filled($state['support_email'] ?? null) ? mb_strtolower(trim((string) $state['support_email'])) : null,
-            'assemblyai.region' => $state['assemblyai_region'],
+            'assemblyai.region' => $this->regionToSave($state['assemblyai_region']),
             'assemblyai.streaming_model' => AssemblyAiDriver::storedStreamingModel($state['assemblyai_streaming_model'] ?? null),
             'assemblyai.fast_english' => (bool) ($state['assemblyai_fast_english'] ?? false),
             'assemblyai.streaming_mode' => $state['assemblyai_streaming_mode'],

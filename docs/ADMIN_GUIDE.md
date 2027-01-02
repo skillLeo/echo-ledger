@@ -948,6 +948,18 @@ person waits without captions or loses a dictation.
   sessions open at Soniox, whatever stands on this page, and 70 stay free for customers. Two servers do not see each other's
   sessions, so the numbers of all of them together stay at 100 or less. Never set it on the customers' server.
 
+### Where AssemblyAI hears our sound (since 2.4.1)
+
+Settings → Recording → AssemblyAI → **Data region** is Europe, and the privacy page says so to every customer. All sound for
+AssemblyAI follows this one setting: recordings, live captions, dictation and every second hearing.
+
+- Choose **United States**, and a warning stands under the field at once. **Save settings** then asks before anything is
+  saved; **Keep Europe** puts the field back. Change the privacy page first.
+- While the page says Europe and the setting does not, super admins see a red line on every page of the admin panel, with a
+  link to the field. It goes as soon as Europe is saved.
+- A settings file never changes the region away from Europe: everything else in it is imported, and a message says so.
+- A recording that was sent before a change stays with the servers that have it: its text and its deletion go there.
+
 ### When AssemblyAI refuses live sessions (since 2.1)
 
 Live captions, dictation, Call Assistant and the phone's live sessions all run on the AssemblyAI account. When it has no
