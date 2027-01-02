@@ -10,10 +10,11 @@
 @if ($since)
     @php
         $began = \App\Support\Formats::local($since);
-        $time = \App\Support\Formats::time($since);
+        // "9:32 PM" stays on one line.
+        $time = str_replace(' ', "\u{A0}", \App\Support\Formats::time($since));
         $when = $began->isToday() ? $time : \App\Filament\Support\ConsoleDates::day($began).', '.$time;
     @endphp
-    <div data-mail-problem role="alert" style="margin-bottom:1rem">
+    <div data-mail-problem role="alert" style="margin-top:var(--space-4)">
         <x-filament::callout color="danger" icon="heroicon-o-envelope" :heading="\App\Support\Brand::name().' cannot send mail since '.$when.'.'"
             description="Sign-up and password mails do not arrive.">
             <x-slot name="footer">
