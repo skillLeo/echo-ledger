@@ -14,7 +14,6 @@ use App\Stt\LanguageRouter;
 use App\Stt\SttManager;
 use Closure;
 use Illuminate\Http\UploadedFile;
-use Symfony\Component\Process\Process;
 use Throwable;
 
 /**
@@ -115,16 +114,15 @@ class PrepVoice
     protected function decode(string $path, string $wav, int $maxSeconds): float
     {
         $audio = $this->audio ?? app(AudioPrep::class);
-        $binary = $audio->ffmpeg() ?? throw new ApiError(503, 'voice_not_set_up', 'Voice notes are not set up on the server yet.');
-        $process = new Process([$binary, '-nostdin', '-hide_banner', '-loglevel', 'error', '-protocol_whitelist', 'file',
-            '-i', $path, '-t', (string) $maxSeconds, '-vn', '-ac', '1', '-ar', '16000', '-c:a', 'pcm_s16le', '-f', 'wav', '-y', $wav]);
-        $process->setTimeout(60);
+        if ($audio->ffmpeg() === null) {
+            throw new ApiError(503, 'voice_not_set_up', 'Voice notes are not set up on the server yet.');
+        }
         try {
-            $process->run();
+            $audio->voiceNote($path, $maxSeconds, $wav);
         } catch (Throwable) {
             throw new ApiError(422, 'voice_unreadable', 'The voice note could not be read.');
         }
-        if ($process->getExitCode() !== 0 || ! is_file($wav)) {
+        if (! is_file($wav)) {
             throw new ApiError(422, 'voice_unreadable', 'The voice note could not be read.');
         }
 
