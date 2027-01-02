@@ -527,6 +527,7 @@ fn create_session_request_uses_the_api_field_names() {
         client_ref: "3f2b6c1e-8d4a-4d3e-9a51-2c7f0e9b1a22".into(),
         source_app: "whatsapp".into(),
         client_id: None,
+        client_picked: false,
         title: None,
         started_at: "2026-10-24T09:00:00+00:00".into(),
         ended_at: Some("2026-10-24T09:42:10+00:00".into()),

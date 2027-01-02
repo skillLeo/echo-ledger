@@ -81,6 +81,10 @@ pub struct PendingUpload {
     pub client_ref: String,
     pub source_app: String,
     pub client_id: Option<String>,
+    /// The project a person picked for this recording (Record here, an import's window, the card after a call); none when the
+    /// computer filed it by itself. Kept beside `client_id`, so one that is filed elsewhere since isn't taken for picked.
+    #[serde(default)]
+    pub picked_client: Option<String>,
     pub started_at: String,
     pub ended_at: String,
     pub duration_ms: u64,
@@ -184,6 +188,7 @@ impl Default for PendingUpload {
             client_ref: String::new(),
             source_app: String::new(),
             client_id: None,
+            picked_client: None,
             started_at: String::new(),
             ended_at: String::new(),
             duration_ms: 0,
@@ -233,6 +238,11 @@ impl PendingUpload {
             .filter(|n| !n.is_empty())
             .map(str::to_string)
             .unwrap_or_else(|| self.client_ref.clone())
+    }
+
+    /// What the server is told of its project (`client_picked`).
+    fn is_picked(&self) -> bool {
+        crate::audio::is_picked(self.client_id.as_deref(), self.picked_client.as_deref())
     }
 
     pub fn is_failed(&self) -> bool {
@@ -732,6 +742,7 @@ async fn open_slots(
                     duration_ms: item.duration_ms,
                     title: item.title.clone(),
                     client_id: Some(item.client_id.clone()),
+                    client_picked: item.is_picked(),
                     language: item.language.clone(),
                     artifacts: artifacts.clone(),
                     markers: item.markers.clone(),
@@ -748,6 +759,7 @@ async fn open_slots(
                     source_app: item.source_app.clone(),
                     recording_mode: item.recording_mode.clone(),
                     client_id: item.client_id.clone(),
+                    client_picked: item.is_picked(),
                     title: item.title.clone(),
                     started_at: item.started_at.clone(),
                     ended_at: Some(ended_at.clone()),

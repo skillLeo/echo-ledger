@@ -411,6 +411,12 @@ fn a_projects_screens_switch_goes_through_the_patch() {
 }
 
 #[test]
+fn the_yes_for_a_projects_share_links_goes_through_the_patch() {
+    let patch = json!({"link_yes": true, "link_waits": 3}).as_object().unwrap().clone();
+    assert_eq!(serde_json::Value::Object(allowed_patch(&patch, &CLIENT_PATCH_KEYS)), json!({"link_yes": true}));
+}
+
+#[test]
 fn a_projects_keep_forever_switch_goes_through_the_patch() {
     let patch = json!({"keep_forever": true, "session_count": 3}).as_object().unwrap().clone();
     assert_eq!(serde_json::Value::Object(allowed_patch(&patch, &CLIENT_PATCH_KEYS)), json!({"keep_forever": true}));

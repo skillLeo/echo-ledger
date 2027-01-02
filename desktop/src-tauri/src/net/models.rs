@@ -399,6 +399,10 @@ fn is_true(value: &bool) -> bool {
     *value
 }
 
+fn is_false(value: &bool) -> bool {
+    !value
+}
+
 fn lenient<'de, D, T>(deserializer: D) -> Result<Option<T>, D::Error>
 where
     D: serde::Deserializer<'de>,
@@ -792,6 +796,10 @@ pub struct CreateSessionRequest {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub recording_mode: Option<String>,
     pub client_id: Option<String>,
+    /// Contract 2.0.0-dt: a person picked this project for this recording. Without it no share link of the project shows the
+    /// recording before the project's maker said yes. Sent only when it is so; an older server ignores the key.
+    #[serde(skip_serializing_if = "is_false")]
+    pub client_picked: bool,
     pub title: Option<String>,
     pub started_at: String,
     pub ended_at: Option<String>,
@@ -825,6 +833,10 @@ pub struct OpenSessionRequest {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub recording_mode: Option<String>,
     pub client_id: Option<String>,
+    /// Contract 2.0.0-dt: a person picked this project for this recording. Without it no share link of the project shows the
+    /// recording before the project's maker said yes. Sent only when it is so; an older server ignores the key.
+    #[serde(skip_serializing_if = "is_false")]
+    pub client_picked: bool,
     pub title: Option<String>,
     pub started_at: String,
     pub language: Option<String>,
@@ -839,6 +851,9 @@ pub struct FinishSessionRequest {
     pub title: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub client_id: Option<Option<String>>,
+    /// As on create; never without `client_id`.
+    #[serde(skip_serializing_if = "is_false")]
+    pub client_picked: bool,
     /// The Keep card's language (since v1.1.2), always sent: null is automatic (the client's or the console default).
     pub language: Option<String>,
     pub artifacts: Vec<ArtifactDto>,

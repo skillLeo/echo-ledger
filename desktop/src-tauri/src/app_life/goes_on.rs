@@ -42,7 +42,8 @@ struct Was {
     recording: String,
     mode: RecordingMode,
     source: String,
-    project: Option<String>,
+    /// With whether the person picked it: the next part is no more theirs than this one.
+    project: Option<crate::audio::IntoProject>,
     /// Its call's end stops it, and the call EchoLedger follows for that.
     by_itself: bool,
     call: Option<u32>,
@@ -119,8 +120,8 @@ fn look(app: &AppHandle) -> Option<Was> {
     let by_itself = state.auto_started.load(std::sync::atomic::Ordering::SeqCst);
     Some(Was {
         mode: info.mode,
+        project: info.into_project(),
         source: info.source_app,
-        project: info.client_id,
         by_itself,
         call: if by_itself { crate::detect::followed(app) } else { None },
         chip: state.chip_recording.has(&info.client_ref),

@@ -541,6 +541,7 @@ async fn real_grant() -> (Grant, Option<LatencySession>) {
         client_ref: uuid::Uuid::new_v4().to_string(),
         source_app: "voice_note".into(),
         client_id: None,
+        client_picked: false,
         title: Some("Latency check".into()),
         started_at: chrono::Utc::now().to_rfc3339(),
         language: language.clone(),

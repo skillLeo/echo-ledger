@@ -3082,7 +3082,8 @@ fn main_window_handle(app: &AppHandle) -> isize {
 pub const SESSION_PATCH_KEYS: [&str; 6] = ["title", "client_id", "pinned", "keep", "labels", "language"];
 /// `keep_forever` since 2.0.0-am (STO-A): the project's recordings are never deleted automatically.
 /// `icon`, `color_token` and `description` since contract 2.0.0-cd (the redesigned Projects).
-pub const CLIENT_PATCH_KEYS: [&str; 12] = ["name", "color", "avatar", "pinned", "language", "ai_notes", "parent_id", "screens", "keep_forever", "icon", "color_token", "description"];
+/// `link_yes` since contract 2.0.0-dt: its share links also show what came into it by itself.
+pub const CLIENT_PATCH_KEYS: [&str; 13] = ["name", "color", "avatar", "pinned", "language", "ai_notes", "parent_id", "screens", "keep_forever", "icon", "color_token", "description", "link_yes"];
 /// `important` and `unimportant` since UX-22 (Mark as important; the server has taken them since contract 2.0.0-i).
 pub const BULK_ACTIONS: [&str; 10] = ["move", "label", "unlabel", "pin", "unpin", "keep", "unkeep", "important", "unimportant", "delete"];
 pub const BULK_EXPORT_FORMATS: [&str; 6] = ["txt", "md", "srt", "vtt", "json", "docx"];

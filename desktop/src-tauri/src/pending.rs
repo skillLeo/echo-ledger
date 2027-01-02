@@ -135,6 +135,9 @@ pub struct PendingDecision {
     pub title: Option<String>,
     #[serde(default)]
     pub client_id: Option<String>,
+    /// The project a person picked for it (`PendingUpload::picked_client`).
+    #[serde(default)]
+    pub picked_client: Option<String>,
     #[serde(default)]
     pub client_name: Option<String>,
     pub started_at: String,
@@ -211,6 +214,7 @@ impl PendingDecision {
             mode: info.mode,
             title: None,
             client_id: info.client_id.clone(),
+            picked_client: info.picked_client.clone(),
             client_name: input.client_name.filter(|_| info.client_id.is_some()),
             started_at: info.started_at.to_rfc3339(),
             ended_at: finished.ended_at.to_rfc3339(),
@@ -324,6 +328,7 @@ impl PendingDecision {
             mode: RecordingMode::Call,
             title: Some(RECOVERED_TITLE.into()),
             client_id: None,
+            picked_client: None,
             client_name: None,
             started_at: started_at.to_rfc3339(),
             ended_at: ended_at.to_rfc3339(),
@@ -413,6 +418,7 @@ impl PendingDecision {
             client_ref: self.client_ref.clone(),
             source_app: self.source_app.clone(),
             client_id: self.client_id.clone(),
+            picked_client: self.picked_client.clone(),
             started_at: self.started_at.clone(),
             ended_at: self.ended_at.clone(),
             duration_ms: self.duration_ms,
@@ -652,9 +658,11 @@ impl DecisionFiles {
         self.update(id, |d| d.language = language)
     }
 
+    /// The project a person picks for it in the list or on the card after the call.
     pub fn assign_client(&self, id: &str, client_id: Option<String>, client_name: Option<String>) -> AppResult<PendingDecision> {
         self.update(id, |d| {
             d.client_name = client_name.filter(|_| client_id.is_some());
+            d.picked_client.clone_from(&client_id);
             d.client_id = client_id;
         })
     }

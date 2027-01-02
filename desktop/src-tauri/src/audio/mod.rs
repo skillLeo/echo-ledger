@@ -71,6 +71,30 @@ pub struct Moment {
     pub elapsed_ms: u64,
 }
 
+/// The project a recording goes into from its start. Only who picked it for this one recording may have meant it for the people
+/// with the project's share link (docs/API.md `client_picked`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct IntoProject {
+    pub id: String,
+    /// A person picked it for this recording (Record here); else it is where this computer puts all of them (Custom words).
+    pub is_picked: bool,
+}
+
+impl IntoProject {
+    pub fn picked(id: String) -> Self {
+        Self { id, is_picked: true }
+    }
+
+    pub fn by_itself(id: String) -> Self {
+        Self { id, is_picked: false }
+    }
+}
+
+/// Whether a person picked the project a recording is in: `picked` is the one they picked, and it can lie in another one since.
+pub fn is_picked(client_id: Option<&str>, picked: Option<&str>) -> bool {
+    client_id.is_some() && client_id == picked
+}
+
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RecordingInfo {
@@ -78,8 +102,17 @@ pub struct RecordingInfo {
     pub mode: RecordingMode,
     pub source_app: String,
     pub client_id: Option<String>,
+    /// The project a person picked for it ([`is_picked`]).
+    pub picked_client: Option<String>,
     pub started_at: DateTime<Utc>,
     pub backend: BackendKind,
+}
+
+impl RecordingInfo {
+    /// The project it is in, to start another recording as this one.
+    pub fn into_project(&self) -> Option<IntoProject> {
+        self.client_id.clone().map(|id| IntoProject { is_picked: is_picked(Some(&id), self.picked_client.as_deref()), id })
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -627,9 +660,9 @@ impl CaptureController {
     /// Starts a recording. None when one runs already that somebody else began while this start waited: whoever began it does all
     /// that belongs to a beginning, once. None for a note, too, when a call began while it still opened. While a question of the
     /// computer stands, it goes on for `waits` (none: until it is ended), and only while it is `wanted`.
-    pub fn start(&self, root: &Path, mode: RecordingMode, source_app: &str, client_id: Option<String>, waits: Option<Duration>, wanted: &dyn Fn() -> bool) -> AppResult<Option<RecordingInfo>> {
+    pub fn start(&self, root: &Path, mode: RecordingMode, source_app: &str, project: Option<IntoProject>, waits: Option<Duration>, wanted: &dyn Fn() -> bool) -> AppResult<Option<RecordingInfo>> {
         let in_time = self.goes_on(waits);
-        let began = self.begin_on(root, mode, source_app, client_id, &|| in_time() && wanted(), platform::start_while)?;
+        let began = self.begin_on(root, mode, source_app, project, &|| in_time() && wanted(), platform::start_while)?;
         Ok(began.and_then(|(info, is_new)| is_new.then_some(info)))
     }
 
@@ -653,10 +686,10 @@ impl CaptureController {
         root: &Path,
         mode: RecordingMode,
         source_app: &str,
-        client_id: Option<String>,
+        project: Option<IntoProject>,
         open: impl FnOnce(Streams, Sender<AudioChunk>) -> Result<Box<dyn CaptureBackend>, types::CaptureError>,
     ) -> AppResult<RecordingInfo> {
-        let began = self.begin_on(root, mode, source_app, client_id, &|| true, |streams, tx, _| open(streams, tx))?;
+        let began = self.begin_on(root, mode, source_app, project, &|| true, |streams, tx, _| open(streams, tx))?;
         began.map(|(info, _)| info).ok_or_else(|| AppError::msg("A call began in its place."))
     }
 
@@ -667,7 +700,7 @@ impl CaptureController {
         root: &Path,
         mode: RecordingMode,
         source_app: &str,
-        client_id: Option<String>,
+        project: Option<IntoProject>,
         goes_on: &dyn Fn() -> bool,
         open: impl FnOnce(Streams, Sender<AudioChunk>, &dyn Fn() -> bool) -> Result<Box<dyn CaptureBackend>, types::CaptureError>,
     ) -> AppResult<Option<(RecordingInfo, bool)>> {
@@ -707,7 +740,8 @@ impl CaptureController {
             client_ref,
             mode,
             source_app: source_app.to_string(),
-            client_id,
+            picked_client: project.as_ref().filter(|p| p.is_picked).map(|p| p.id.clone()),
+            client_id: project.map(|p| p.id),
             started_at: Utc::now(),
             backend: backend.kind(),
         };

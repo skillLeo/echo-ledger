@@ -40,6 +40,7 @@ fn info(mode: RecordingMode, backend: BackendKind) -> RecordingInfo {
         mode,
         source_app: "zoom".into(),
         client_id: None,
+        picked_client: None,
         started_at: chrono::Utc::now(),
         backend,
     }

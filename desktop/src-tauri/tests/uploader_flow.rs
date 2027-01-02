@@ -536,6 +536,39 @@ async fn record_now_s_recording_in_the_room_is_created_in_person_and_anything_el
     assert!(request.get("recording_mode").is_none(), "a call sends no key: {request}");
 }
 
+/// Contract 2.0.0-dt: who picked the project for this one recording is said, on both ways a recording gets there; the project
+/// this computer puts everything in says nothing, and neither does one the recording was filed in since.
+#[tokio::test]
+async fn the_server_hears_that_a_person_picked_the_project_and_nothing_when_it_was_filed_by_itself() {
+    let one = || json!([{"id": "REC-primary", "role": "primary", "upload": {"chunk_size_bytes": 1000, "total_chunks": 1, "received_chunks": [], "status": "pending"}}]);
+    for (client, picked, says) in [(Some("ACME"), Some("ACME"), true), (Some("ACME"), None, false), (Some("JAMES"), Some("ACME"), false), (None, Some("ACME"), false), (None, None, false)] {
+        for open in [false, true] {
+            let dir = tempfile::tempdir().unwrap();
+            let flow = Flow::new(1_000, vec![Slot::fresh("primary", 600)]).v1_1().finish(move |_, _| {
+                let mut s = fixture("session_created.json");
+                s["recordings"] = one();
+                Reply::json(200, s)
+            });
+            let config = config_of(&flow.config);
+            let (server, _) = flow.start();
+            let mut item = recorded_call(dir.path(), 600);
+            item.server_session_id = open.then(|| OPEN_ID.to_string());
+            (item.client_id, item.picked_client) = (client.map(Into::into), picked.map(Into::into));
+            // As it lies in the queue between two tries.
+            item = serde_json::from_value(serde_json::to_value(&item).unwrap()).unwrap();
+            assert!(attempt(&server, &config, &mut item).await.0.is_ok());
+            let way = if open { format!("/api/sessions/{OPEN_ID}/finish") } else { "/api/sessions".to_string() };
+            let body = server.requests_to("POST", &way)[0].json();
+            assert_eq!(body.get("client_picked"), says.then_some(&Value::Bool(true)), "{client:?} {picked:?} {way}");
+            assert_eq!(body["client_id"].as_str(), client);
+        }
+    }
+    // One that an older app left in the queue: nobody knows who chose its project.
+    let mut older = serde_json::to_value(PendingUpload { client_id: Some("ACME".into()), ..PendingUpload::default() }).unwrap();
+    older.as_object_mut().unwrap().remove("picked_client");
+    assert_eq!(serde_json::from_value::<PendingUpload>(older).unwrap().picked_client, None);
+}
+
 #[tokio::test]
 async fn a_file_that_is_an_exact_multiple_of_the_chunk_size_has_no_empty_trailing_chunk() {
     let dir = tempfile::tempdir().unwrap();
@@ -2311,9 +2344,11 @@ async fn a_deleted_client_is_dropped_and_the_session_created_without_it() {
     let (server, _) = flow.start();
     let mut item = recorded_call(dir.path(), 600);
     item.client_id = Some("01DELETEDCLIENT0000000000".into());
+    item.picked_client = item.client_id.clone();
     let (result, persisted) = attempt(&server, &config, &mut item).await;
     assert!(matches!(result, Ok(UploadOutcome::Ready { .. })), "{result:?}");
     assert_eq!(server.requests_to("POST", "/api/sessions").len(), 2, "one retry without the client");
+    assert_eq!(server.requests_to("POST", "/api/sessions")[1].json().get("client_picked"), None, "nobody picked the Inbox");
     assert_eq!(item.client_id, None);
     assert_eq!(persisted.first().map(|p| p.client_id.clone()), Some(None), "the cleared client is stored first");
 }
