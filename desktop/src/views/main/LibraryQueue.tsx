@@ -252,7 +252,8 @@ export function useLibraryQueue(notify: Notify, lang?: Lang) {
 
   const assign = async (item: PendingItem, value: string) => {
     const clientId = value || null;
-    if (clientId === item.clientId) return;
+    // "No project" counts where it is in none already, too: without the word a contact who called or a rule would file it.
+    if (clientId && clientId === item.clientId) return;
     let updated: PendingItem | undefined;
     await perform(item.id, async () => (updated = await api.pendingAssignClient(item.id, clientId)));
     replace(updated);
