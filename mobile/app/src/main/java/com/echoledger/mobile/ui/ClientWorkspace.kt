@@ -422,7 +422,11 @@ private fun OverviewTab(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text("AI notes", style = type.bodyL, color = c.text)
-                        Text("Notes and memory after every call with ${client.name}", style = type.labelM, color = c.textMuted)
+                        Text(
+                            "Notes after every call, and the memory. Off: neither is made by itself in this project. Other things still use the AI, for example titles, translations, some suggested fixes, live help and your questions.",
+                            style = type.labelM,
+                            color = c.textMuted
+                        )
                     }
                     Switch(
                         checked = w.client.aiNotes,

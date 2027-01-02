@@ -981,7 +981,9 @@ folders are listed above the tabs.
 - **Copy for AI** copies the brief, memory and latest call notes, ready to paste into your own ChatGPT or Claude
   project.
 - **Screens** shows what was on the shared screen in the project's meetings (see section 15b, Screen moments).
-- **AI notes** can be switched off per project. The console shows what the AI costs each month; the budget is $5
+- **AI notes** can be switched off per project: then no call notes and no memory lines are made there by
+  themselves. **Write notes** (in the apps **Write call notes**) still makes them for one call, and other things still use
+  the AI, for example titles, translations, some suggested fixes, live help and your questions. The console shows what the AI costs each month; the budget is $5
   unless you change it. Anthropic does not train its models on what EchoLedger sends.
 
 ## 12. Languages

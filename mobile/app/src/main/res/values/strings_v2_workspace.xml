@@ -72,7 +72,7 @@
     <string name="v2_ws_ask_locked">Asking about this project is in plans with AI notes.</string>
     <string name="v2_ws_ask_footer">Answers use only %1$s\'s brief, memory, files and transcripts. Nothing is used to train a model.</string>
     <string name="v2_ws_ai_notes">AI notes</string>
-    <string name="v2_ws_ai_notes_help">EchoLedger writes call notes after each kept recording of %1$s.</string>
+    <string name="v2_ws_ai_notes_help">Notes after every call, and the memory. Off: neither is made by itself in this project. Other things still use the AI, for example titles, translations, some suggested fixes, live help and your questions.</string>
     <string name="v2_ws_budget">AI this month: $%1$s of $%2$s, this project $%3$s</string>
     <string name="v2_ws_ai_not_set">AI isn\'t set up on the server yet: notes, the brief and Ask wait for it.</string>
     <string name="v2_ws_no_ai_plan">AI notes, memory and Ask aren\'t in your plan.</string>

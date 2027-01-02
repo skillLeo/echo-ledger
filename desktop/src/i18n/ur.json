@@ -2701,7 +2701,6 @@
   "Writing the notes…": "نوٹس لکھے جا رہے ہیں…",
   "No notes were written for this call.": "اس کال کے نوٹس نہیں لکھے گئے۔",
   "AI": "اے آئی",
-  "EchoLedger writes call notes after each kept recording of :name.": "EchoLedger :name کی ہر محفوظ کی گئی ریکارڈنگ کے بعد کال نوٹس لکھتا ہے۔",
   "AI this month: :spent of :budget · this project :project": "اس مہینے اے آئی: :budget میں سے :spent · یہ پروجیکٹ :project",
   "AI isn't set up on the server yet: notes, the brief and Ask wait for it. Ask the person who runs the console.": "سرور پر ابھی اے آئی سیٹ اپ نہیں: نوٹس، بریف اور پوچھیں اس کے منتظر ہیں۔ کنسول چلانے والے سے کہیں۔",
   "Call notes, memory and Ask are not in your workspace's plan. The workspace owner can change the plan in the console.": "کال نوٹس، یادداشت اور پوچھیں آپ کے ورک اسپیس کے پلان میں شامل نہیں۔ ورک اسپیس کا مالک کنسول میں پلان بدل سکتا ہے۔",
@@ -4567,5 +4566,6 @@
   "Video": "ویڈیو",
   "This file is too large for the server.": "یہ فائل سرور کے لیے بہت بڑی ہے۔",
   "The server did not accept this.": "سرور نے اسے قبول نہیں کیا۔",
-  "Remember these names for this project": "یہ نام اس پروجیکٹ کے لیے یاد رکھیں"
+  "Remember these names for this project": "یہ نام اس پروجیکٹ کے لیے یاد رکھیں",
+  "Notes after every call, and the memory. Off: neither is made by itself in this project. Other things still use the AI, for example titles, translations, some suggested fixes, live help and your questions.": "ہر کال کے بعد نوٹس، اور یادداشت۔ بند ہو تو اس پروجیکٹ میں ان میں سے کچھ بھی خود بخود نہیں بنتا۔ دوسرے کام پھر بھی اے آئی سے ہوتے ہیں، جیسے عنوان، ترجمے، کچھ تجویز کردہ درستیاں، لائیو مدد اور آپ کے سوالات۔"
 }

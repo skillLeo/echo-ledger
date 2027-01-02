@@ -880,7 +880,6 @@
     "See plans": "پلان دیکھیں",
     ":count day left in your free Pro trial|:count days left in your free Pro trial": "آپ کی مفت پرو آزمائش کا :count دن باقی ہے|آپ کی مفت پرو آزمائش کے :count دن باقی ہیں",
     "AI notes": "اے آئی نوٹس",
-    "Notes after every call, the memory and suggested fixes. Off: nothing from this project is sent to the AI.": "ہر کال کے بعد نوٹس، یادداشت اور تجویز کردہ درستیاں۔ بند ہو تو اس پروجیکٹ سے کچھ بھی اے آئی کو نہیں بھیجا جاتا۔",
     "AI this month: :spent of :budget · this project :project": "اس مہینے اے آئی: :budget میں سے :spent · یہ پروجیکٹ :project",
     "AI budget used this month": "اس مہینے استعمال شدہ اے آئی بجٹ",
     "API Credentials": "\u200fAPI کی اسناد",
@@ -4425,5 +4424,7 @@
     "Who is who?": "کون سی آواز کس کی ہے؟",
     "This is another version of the text, and it may count the voices in another order. Choose the name for each voice.": "یہ متن کا دوسرا ورژن ہے، اور اس میں آوازوں کی ترتیب بدل سکتی ہے۔ ہر آواز کے لیے نام چنیں۔",
     "These names are remembered for this project. Choose the name for each voice.": "یہ نام اس پروجیکٹ کے لیے یاد رکھے گئے ہیں۔ ہر آواز کے لیے نام چنیں۔",
-    "First version, as it was heard": "پہلا ورژن، جیسے سنا گیا"
+    "First version, as it was heard": "پہلا ورژن، جیسے سنا گیا",
+    "Notes after every call, and the memory. Off: neither is made by itself in this project. Other things still use the AI, for example titles, translations, some suggested fixes, live help and your questions.": "ہر کال کے بعد نوٹس، اور یادداشت۔ بند ہو تو اس پروجیکٹ میں ان میں سے کچھ بھی خود بخود نہیں بنتا۔ دوسرے کام پھر بھی اے آئی سے ہوتے ہیں، جیسے عنوان، ترجمے، کچھ تجویز کردہ درستیاں، لائیو مدد اور آپ کے سوالات۔",
+    "AI notes are not in your plan. Other things still use the AI, for example titles.": "اے آئی نوٹس آپ کے پلان میں شامل نہیں۔ دوسرے کام پھر بھی اے آئی سے ہوتے ہیں، جیسے عنوان۔"
 }
