@@ -208,9 +208,9 @@ class RecordingEarTest : AppTest() {
     @Test
     fun `the sound begins at the answer, and a pause is not in it`() {
         arm()
-        // Two rings, then both talk. During the pause this pipe runs empty as fast as it can: so there are five minutes more.
+        // Two rings, then both talk. During the pause this pipe runs empty as fast as it can: so there is an hour more.
         val rang = join(ring(1_000), ShortArray(rate * 3), ring(1_000), ShortArray(rate))
-        helper.more = 300 * rate
+        helper.more = 3_600 * rate
         val ear = Ear(holdMs = 8)
         val talk = stereo(join(ShortArray(rang.size), voice(4_000, 1)), join(rang, voice(4_000, 2)))
         call(talk, ear, during = {
@@ -218,7 +218,11 @@ class RecordingEarTest : AppTest() {
             press(RecordingService.ACTION_PAUSE)
             // The recorder may hold a piece from before the pause. The next one it takes is out of the pause.
             val before = taken()
-            while (taken() == before) Thread.onSpinWait()
+            val end = System.nanoTime() + 20_000_000_000
+            while (taken() == before) {
+                assertTrue("the recorder goes on taking pieces in the pause", System.nanoTime() < end)
+                Thread.onSpinWait()
+            }
             press(RecordingService.ACTION_RESUME)
             Thread.sleep(3_200)
         })
