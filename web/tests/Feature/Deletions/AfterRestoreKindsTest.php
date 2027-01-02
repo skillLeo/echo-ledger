@@ -27,6 +27,7 @@ use App\Services\Projects\FilingRules;
 use App\Services\Projects\ProjectTree;
 use App\Services\Screens\ScreenStore;
 use App\Services\ShareLinks;
+use App\Services\Sharing\LinkYes;
 use App\Services\Sharing\RequestLinks;
 use App\Services\Sharing\RequestSubmissionChanges;
 use App\Services\Sharing\RequestSubmissionView;
@@ -117,6 +118,7 @@ function deletedByThePerson(): array
         'own_key' => fn (DeletionWorld $w) => $change(TranscriptionKeys::class)->forget($w->person),
         'sent_item' => fn (DeletionWorld $w) => $change(Teammates::class)->stopSharing($w->sent),
         'share_link' => fn (DeletionWorld $w) => $change(ShareLinks::class)->revoke($w->shareLink),
+        'link_yes' => fn (DeletionWorld $w) => $change(LinkYes::class)->say($w->project, false),
         'request_link' => fn (DeletionWorld $w) => $change(RequestLinks::class)->revoke($w->requestLink),
         'invite_link' => fn (DeletionWorld $w) => $w->inviteLink->forceFill(['revoked_at' => now()])->save(),
         'agreement_link' => fn (DeletionWorld $w) => $change(AgreementLinks::class)->takeBack($w->agreement->id, (int) $w->project->workspace_id, $w->person->id),
