@@ -289,8 +289,7 @@ final class Alarms
     /** [$key] is over, [$why]. Only somebody who heard that it was broken hears that it is over. */
     private function end(string $key, string $why, bool $send = true): void
     {
-        $can = $this->canTell();
-        $problem = $this->change(function (array &$problems) use ($key, $why, $send, $can): ?array {
+        $problem = $this->change(function (array &$problems) use ($key, $why, $send): ?array {
             $problem = $problems[$key] ?? null;
             if ($problem === null || $problem['over'] !== null) {
                 return null;
@@ -305,7 +304,7 @@ final class Alarms
                 return null;
             }
             $problems[$key]['ending'] = $why;
-            if (! $send || ! $can || ! $this->mayTry($problem)) {
+            if (! $send || ! $this->mayTry($problem)) {
                 return null;
             }
             $problems[$key]['tried'] = $now;

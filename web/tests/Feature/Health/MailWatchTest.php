@@ -596,7 +596,13 @@ describe('the alarms and the mailbox of the .env, which is theirs', function ():
             mailWatchMinutes($this, 1);
             Artisan::call('echoledger:alarms');
         }
-        expect($this->env->heard('CONNECT'))->toBeLessThanOrEqual(5);
+        expect($this->env->heard('CONNECT'))->toBeGreaterThanOrEqual(4)->toBeLessThanOrEqual(5);
+        $this->env->does('takes');
+        foreach (range(1, 36) as $_) {
+            mailWatchMinutes($this, 1);
+            Artisan::call('echoledger:alarms');
+        }
+        expect($this->env->heard('TAKEN'))->toBe(3)->and(mailWatchSince())->not->toBeNull();
     });
 
     it('do not try the same mailbox a second time when it stands in both places', function (bool $known): void {
@@ -645,6 +651,29 @@ describe('the alarms and the mailbox of the .env, which is theirs', function ():
             config(['database.default' => $before]);
         }
         // That one works, and it is not the one that the mails to customers go through.
+        expect(mailWatchSince())->not->toBeNull();
+    });
+
+    it('that go by the .env because the database cannot be read do not say that the mailbox of Admin works again', function (): void {
+        mailWatchEnv($this);
+        $start = config('mail');
+        $this->server->does('busy');
+        mailWatchAccount($this);
+        mailWatchSend();
+        expect(mailWatchSince())->not->toBeNull();
+
+        // Another run of the server begins with the .env, and the database does not say that there is another mailbox.
+        config(['mail' => $start]);
+        app()->forgetInstance(MailSettings::class);
+        app()->forgetInstance('mail.manager');
+        Mail::clearResolvedInstances();
+        $before = config('database.default');
+        config(['database.connections.away' => ['driver' => 'sqlite', 'database' => '/no/such/folder/db.sqlite'], 'database.default' => 'away']);
+        try {
+            expect(mailWatchAlarm())->toBeTrue()->and($this->env->heard('TAKEN'))->toBe(1);
+        } finally {
+            config(['database.default' => $before]);
+        }
         expect(mailWatchSince())->not->toBeNull();
     });
 
