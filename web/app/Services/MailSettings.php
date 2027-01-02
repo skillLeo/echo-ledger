@@ -9,6 +9,8 @@ use App\Support\Brand;
 use Illuminate\Mail\MailManager;
 use Illuminate\Mail\Message;
 use Illuminate\Support\Facades\Mail;
+use Symfony\Component\Mailer\Exception\TransportExceptionInterface;
+use Symfony\Component\Mailer\Transport\Smtp\SmtpTransport;
 use Throwable;
 
 /**
@@ -31,7 +33,7 @@ final class MailSettings
     /** The vault entry of the SMTP password. */
     public const VAULT = ['mail', 'password'];
 
-    /** The mailer of "Send a test email": made from the form's values and forgotten right after. */
+    /** The mailer of "Send a test email" and of a look at the mail server: made for the moment and forgotten right after. */
     public const TEST_MAILER = 'echoledger_test';
 
     /** @var array{default: mixed, smtp: mixed, from: mixed}|null */
@@ -232,6 +234,37 @@ final class MailSettings
         config(['mail.mailers.'.self::TEST_MAILER => $this->original['smtp']]);
         try {
             Mail::mailer(self::TEST_MAILER)->raw($text, fn (Message $mail) => $mail->from((string) $from['address'], $from['name'] ?? null)->to($to)->subject($subject));
+        } finally {
+            Mail::purge(self::TEST_MAILER);
+            config(['mail.mailers.'.self::TEST_MAILER => null]);
+        }
+
+        return true;
+    }
+
+    /**
+     * Signs in at the mail server that the mails of the site go through, and hangs up: no mail is sent. True when it let us in,
+     * false when no SMTP server is set up, null when the database does not say which one it is. What goes wrong is thrown.
+     *
+     * @throws TransportExceptionInterface
+     */
+    public function signIn(int $seconds): ?bool
+    {
+        if ($this->customersHaveTheirOwn() === null) {
+            return null;
+        }
+        $this->apply();
+        $mailer = (array) config('mail.mailers.'.(string) config('mail.default'));
+        if (($mailer['transport'] ?? null) !== 'smtp') {
+            return false;
+        }
+        config(['mail.mailers.'.self::TEST_MAILER => [...$mailer, 'timeout' => $seconds]]);
+        try {
+            $transport = Mail::mailer(self::TEST_MAILER)->getSymfonyTransport();
+            if ($transport instanceof SmtpTransport) {
+                $transport->start();
+                $transport->stop();
+            }
         } finally {
             Mail::purge(self::TEST_MAILER);
             config(['mail.mailers.'.self::TEST_MAILER => null]);

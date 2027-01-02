@@ -342,7 +342,8 @@ final class Alarms
             $sent = ($url = $this->webhook()) !== null && self::postWebhook($url, $title, [...$technical, 'Time: '.now()->utc()->format('Y-m-d H:i:s').' UTC']);
             $text = "What is broken: {$three[0]}\nWhat the customer sees: {$three[1]}\nWhat we do: {$three[2]}\n";
             $from = '['.Brand::name().(app()->environment('production') ? '' : ', test server').'] ';
-            foreach ($this->recipients($kind) as $to) {
+            // While the mail server does not let the site in, a mail would be one more refused sign-in: it waits until it does.
+            foreach (app(MailWatch::class)->letsIn() ? $this->recipients($kind) : [] as $to) {
                 try {
                     // Sent now, not queued, and as plain text: the queue, or the disk that a page is made on, may be what is broken.
                     Mail::raw($text, fn ($message) => $message->to($to)->subject($from.$subject));

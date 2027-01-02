@@ -29,6 +29,7 @@ use App\Services\AuditLog;
 use App\Services\CredentialVault;
 use App\Services\EngineWait;
 use App\Services\Entitlements\UnusualUsage;
+use App\Services\Health\MailWatch;
 use App\Services\Help\SupportMessages;
 use App\Services\MailSettings;
 use App\Services\NumberChecks;
@@ -75,6 +76,7 @@ use Filament\Forms\Components\TextInput;
 use Filament\Forms\Components\Toggle;
 use Filament\Pages\Page;
 use Filament\Schemas\Components\Actions;
+use Filament\Schemas\Components\Callout;
 use Filament\Schemas\Components\EmbeddedSchema;
 use Filament\Schemas\Components\Form;
 use Filament\Schemas\Components\Grid;
@@ -95,6 +97,7 @@ use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use InvalidArgumentException;
 use Livewire\Features\SupportFileUploads\TemporaryUploadedFile;
+use Symfony\Component\Mailer\Exception\TransportExceptionInterface;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 use Throwable;
 use UnitEnum;
@@ -122,6 +125,9 @@ class Settings extends Page
     /** The open group (a key of SettingsSearch::GROUPS); a search jumps to the first group with a match. */
     public string $activeTab = 'general';
 
+    /** A test mail went out with values of the page that are not saved: the page says so until they are (sendTestEmail()). */
+    public bool $testedNotSaved = false;
+
     public static function canAccess(): bool
     {
         return StaffAccess::can('settings.manage');
@@ -145,6 +151,11 @@ class Settings extends Page
     public function mount(SettingsRepository $settings): void
     {
         $this->form->fill([...self::formState($settings->all()), ...self::planState()]);
+        // A link can open a group: ?tab=email, from the red line about the mail.
+        $tab = request()->query('tab');
+        if (is_string($tab) && isset(SettingsSearch::GROUPS[$tab])) {
+            $this->activeTab = $tab;
+        }
     }
 
     /**
@@ -753,6 +764,10 @@ class Settings extends Page
                                         Notification::make()->title('Confirmed')->body('Save within 10 minutes to change the mail server.')->success()->send();
                                     }),
                             ])->key('smtp-actions')->columnSpanFull(),
+                            // Since 2.4.1: a test mail that arrives looks like the end of the work, and the site still has the old values.
+                            Callout::make('This is not saved yet. Click Save settings.')->warning()->icon(Heroicon::OutlinedExclamationTriangle)
+                                ->visible(fn (): bool => $this->testedNotSaved)
+                                ->extraAttributes(['data-mail-not-saved' => true, 'role' => 'status'])->columnSpanFull(),
                         ]),
                 ]),
                 'about' => $this->tab('about', [
@@ -824,7 +839,9 @@ class Settings extends Page
 
     /**
      * Settings → Email → "Send a test email": sent at once through the SMTP values on the page (saved or not), so the
-     * answer says whether they work. The SMTP server's own error is shown, without the password; 5 a minute.
+     * answer says whether they work. The SMTP server's own error is shown, without the password; 5 a minute. When it went out
+     * with others than the saved ones, the page says that they are not saved yet; with the saved ones it is a mail of the site
+     * like any other (MailWatch).
      */
     public function sendTestEmail(string $to): void
     {
@@ -856,12 +873,16 @@ class Settings extends Page
 
             return;
         }
+        $stored = app(CredentialVault::class)->get(...MailSettings::VAULT);
         $password = match (true) {
-            ! $may => app(CredentialVault::class)->get(...MailSettings::VAULT),
+            ! $may => $stored,
             filled($state['mail_password'] ?? null) => (string) $state['mail_password'],
             (bool) ($state['mail_password_forget'] ?? false) => null,
-            default => app(CredentialVault::class)->get(...MailSettings::VAULT),
+            default => $stored,
         };
+        $same = fn (string $key): bool => trim((string) $values[$key]) === trim((string) ($saved[$key] ?? ''));
+        $isSaved = MailSettings::server($values) === MailSettings::server($saved) && $password === $stored && $same('mail.from_address') && $same('mail.from_name');
+        $this->testedNotSaved = false;
         config(['mail.mailers.'.MailSettings::TEST_MAILER => MailSettings::mailerConfig($values, $password)]);
         $from = MailSettings::from($values, app(MailSettings::class)->envFrom());
         $mail = new TestMail($host);
@@ -870,11 +891,15 @@ class Settings extends Page
         }
         try {
             Mail::mailer(MailSettings::TEST_MAILER)->to($to)->send($mail);
+            $isSaved ? app(MailWatch::class)->went() : $this->testedNotSaved = true;
             app(AuditLog::class)->record('test_email_sent', (int) auth()->id(), null, "Test email sent through {$host}", ['host' => $host]);
             Notification::make()->title('Test email sent')
                 ->body("Sent to {$to} through {$host}. If it does not arrive, look in the spam folder and check the DNS records in docs/EMAIL_DNS.md.")
                 ->success()->send();
         } catch (Throwable $e) {
+            if ($isSaved && $e instanceof TransportExceptionInterface) {
+                app(MailWatch::class)->failed($e);
+            }
             $message = $e->getMessage();
             if (filled($password)) {
                 $message = str_replace([$password, base64_encode($password)], '••••', $message);
@@ -1506,7 +1531,12 @@ class Settings extends Page
         $this->saveMailServer($settings, $mail);
         $this->data['mail_password'] = null;
         $this->data['mail_password_forget'] = false;
+        $this->testedNotSaved = false;
         app(MailSettings::class)->apply();
+        if ($mail !== null) {
+            // Also when nothing of it was changed here: the password may have been put right at the provider.
+            app(MailWatch::class)->settingsSaved();
+        }
         // Plan limits live on the plan of the current workspace, not in settings (never exported).
         $gb = $spend['plan_storage_gb'];
         app(PlanLimits::class)->plan((int) CurrentWorkspace::id())->update([

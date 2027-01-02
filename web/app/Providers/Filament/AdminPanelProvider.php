@@ -64,6 +64,8 @@ class AdminPanelProvider extends PanelProvider
             ->brandLogoHeight('1.5rem')
             ->favicon(asset('favicon.svg'))
             ->renderHook(PanelsRenderHook::FOOTER, self::here(fn (): View => view('filament.legal-links')))
+            // Since 2.4.1: a red line on every page while the site cannot send mail (MailWatch), for super admins.
+            ->renderHook(PanelsRenderHook::PAGE_START, self::here(fn (): View => view('filament.admin.mail-problem')))
             ->renderHook(PanelsRenderHook::PAGE_START, self::here(fn (): View => view('filament.announcement')))
             ->renderHook(PanelsRenderHook::BODY_END, self::here(fn (): View => view('filament.offline-banner')))
             // Since v1.6 (P4): the app's frame (sidebar beside the top bar), with this panel's own navigation.

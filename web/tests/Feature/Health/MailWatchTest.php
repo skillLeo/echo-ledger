@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use App\Filament\Admin\Pages\Settings;
+use App\Filament\Admin\Resources\Customers\CustomerResource;
 use App\Mail\EmailCodeMail;
 use App\Mail\VerifyEmailMail;
 use App\Models\StaffRole;
@@ -22,10 +23,12 @@ use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Log\Events\MessageLogged;
 use Illuminate\Notifications\Messages\MailMessage;
 use Illuminate\Notifications\Notification;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
+use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Mail;
 use Livewire\Features\SupportTesting\Testable;
 use Livewire\Livewire;
@@ -491,13 +494,13 @@ describe('the alarms', function (): void {
 
     it('still tell a webhook while no mail goes', function (): void {
         config(['echoledger.alerts.webhook_url' => 'https://hook.example.test/x']);
-        Illuminate\Support\Facades\Http::fake(['hook.example.test/*' => Illuminate\Support\Facades\Http::response('ok')]);
+        Http::fake(['hook.example.test/*' => Http::response('ok')]);
         $this->server->does('refuses');
         mailWatchAccount($this);
         mailWatchSend();
 
         expect(ErrorAlerts::problem('backup', 'The backup did not finish', [], AlarmKind::Backup))->toBeTrue();
-        Illuminate\Support\Facades\Http::assertSentCount(1);
+        Http::assertSentCount(1);
     });
 });
 
@@ -510,13 +513,15 @@ describe('the red line in Admin', function (): void {
     it('stands on every page, in one sentence with the way to the mail settings', function (): void {
         $this->actingAs(Fx::superAdmin(), 'web');
         app(SettingsRepository::class)->set('display.timezone', 'Asia/Karachi');
-        $this->travelTo(Illuminate\Support\Carbon::parse('2026-12-30 16:32:00', 'UTC'));
+        $this->travelTo(Carbon::parse('2026-12-30 16:32:00', 'UTC'));
         mailWatchSend();
         Filament::setCurrentPanel('admin');
         $panel = Filament::getPanel('admin');
+        // Every page that is open to them (some wait behind a flag), and a customer's own.
         $pages = [...array_map(fn (string $page): string => $page::getUrl(panel: 'admin'), array_filter($panel->getPages(), fn (string $page): bool => $page::canAccess())),
-            ...array_map(fn (string $resource): string => $resource::getUrl(panel: 'admin'), array_values($panel->getResources()))];
-        expect(count($pages))->toBeGreaterThan(25);
+            ...array_map(fn (string $resource): string => $resource::getUrl(panel: 'admin'), array_values($panel->getResources())),
+            CustomerResource::getUrl('view', ['record' => Fx::user()], panel: 'admin')];
+        expect(count($pages))->toBeGreaterThan(20);
 
         $without = [];
         foreach ($pages as $page) {
@@ -598,7 +603,8 @@ it('says it in Urdu to who reads the site in Urdu', function (): void {
 
         return $words;
     };
-    expect($words()['title'])->toBe('EchoLedger ای میل نہیں بھیج سکتا')->and($words()['body'])->toMatch('/\p{Arabic}/u');
+    // The name stands in marks that keep its direction.
+    expect($words()['title'])->toContain('EchoLedger')->toEndWith(' ای میل نہیں بھیج سکتا')->and($words()['body'])->toMatch('/\p{Arabic}/u');
 
     $this->server->does('takes');
     mailWatchSend();

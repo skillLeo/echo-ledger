@@ -6,6 +6,7 @@ use App\Models\AiFeedback;
 use App\Models\Device;
 use App\Models\DeviceReport;
 use App\Services\Deletions\DeletionCopies;
+use App\Services\Health\MailWatch;
 use App\Services\Madad\CallNumbers;
 use App\Services\Madad\CheckSwitches;
 use App\Services\Madad\Pack\NameForms;
@@ -68,6 +69,12 @@ Schedule::command('assist:sweep')->everyFiveMinutes()->withoutOverlapping(10);
 Schedule::command('assist:relay-check')->everyMinute()->withoutOverlapping(5);
 // One mail for each problem of the server and one when it is over: sends what waits, ends what is over (Alarms).
 Schedule::command('echoledger:alarms')->everyMinute()->withoutOverlapping(5);
+
+// Whether the mail server lets the site in, every 5 minutes and right after the mail settings were saved; less often while it
+// refuses (MailWatch). In the background: a mail server that does not answer holds up nothing else.
+Schedule::command('echoledger:mail-check')->everyMinute()
+    ->when(static fn (): bool => app(MailWatch::class)->due())
+    ->withoutOverlapping(5)->runInBackground();
 
 Schedule::command('stt:reconcile')->everyFiveMinutes()->withoutOverlapping(10);
 // Since launch (SW-14): the temp-file sweep on its own line too, so a failing reconcile step never skips it.
