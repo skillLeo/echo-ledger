@@ -339,6 +339,7 @@ class V2WordsTest {
         assertEquals("واپس آ گئی", VmMessages.localize(ur, "Restored"))
         assertEquals("ayesha@bilaltraders.pk کے طور پر سائن اِن ہو گیا", VmMessages.localize(ur, "Signed in as ayesha@bilaltraders.pk"))
         assertEquals("3 لوگوں کو بھیج دی گئی", VmMessages.localize(ur, "Sent to 3 people"))
+        assertEquals("یہ تجویز اب کھلی نہیں ہے۔", VmMessages.localize(ur, "That suggestion is no longer open."))
         assertEquals(
             "آپ کی لائبریری میں محفوظ ہو گئی · بغیر ٹرانسکرپٹ والی 2 چھوڑ دی گئیں",
             VmMessages.localize(ur, "Saved to your library · 2 without a transcript left out")

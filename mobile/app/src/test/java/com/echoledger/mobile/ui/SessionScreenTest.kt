@@ -5,6 +5,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.getOrNull
@@ -23,6 +24,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
@@ -127,6 +129,173 @@ class SessionScreenTest : ScreenTest() {
         return clipboard.primaryClip?.getItemAt(0)?.text?.toString()
     }
 
+    // ---- a suggested fix of a version that the recording does not show any more ------------------------------------------
+
+    private val better = "01JTRANSCRIPTBETTER00000000"
+    private val decide = "/api/transcripts/${ServerFixtures.TRANSCRIPT_ID}/suggestions/0"
+
+    /** The other side says [words], with one suggested fix; [roman]: the recording opens in Roman Urdu, and it is written. */
+    private fun withFix(words: String, from: String, to: String, id: String = ServerFixtures.TRANSCRIPT_ID, roman: Boolean = false) =
+        ServerFixtures.transcript(
+            segments = """[{"channel":2,"speaker":"Client","start_ms":12400,"end_ms":15000,"text":"$words","words":[]}]"""
+        ).trimEnd().removeSuffix("}").replace(ServerFixtures.TRANSCRIPT_ID, id) +
+            ""","suggestions":[{"id":0,"index":0,"from":"$from","to":"$to","reason":""}]""" +
+            (if (roman) ""","views":{"available":["roman"],"status":"ready","default":"roman"}}""" else "}")
+
+    private fun before(roman: Boolean = false) = withFix("It is 4,000.", "4,000", "4,500", roman = roman)
+    private fun now(roman: Boolean = false) = withFix("It is 14,000.", "14,000", "14,500", better, roman)
+
+    private fun replacedBy(now: String) =
+        FakeServer.json(409, """{"message":"That suggestion is no longer open.","code":"transcript_replaced","transcript":$now}""")
+
+    private fun serveRoman(id: String, words: String) = server.on(
+        "GET",
+        "/api/transcripts/$id/views",
+        FakeServer.json(200, """{"status":"ready","available":["roman"],"default":"roman","roman":["$words"]}""")
+    )
+
+    private fun accept() = compose.onNodeWithText("Accept").performScrollTo().performClick()
+
+    private fun assertGone(words: String) = compose.onAllNodesWithText(words).assertCountEquals(0)
+
+    @Test
+    fun `a fix of the version before changes nothing, and the newer text shows with its own`() {
+        serve(before())
+        server.on("POST", decide, replacedBy(now()))
+        showSession()
+        awaitText("“4,000” → “4,500”")
+        accept()
+        awaitText("“14,000” → “14,500”")
+        awaitText("It is 14,000.")
+        assertGone("It is 4,000.")
+        assertEquals("That suggestion is no longer open.", vm.message.value)
+    }
+
+    @Test
+    fun `the newer text shows in its own Roman Urdu, never in that of the version before`() {
+        serve(before(roman = true))
+        serveRoman(ServerFixtures.TRANSCRIPT_ID, "4,000 ka hai.")
+        serveRoman(better, "14,000 ka hai.")
+        server.on("POST", decide, replacedBy(now(roman = true)))
+        showSession()
+        awaitText("4,000 ka hai.")
+        accept()
+        awaitText("“14,000” → “14,500”")
+        assertGone("4,000 ka hai.")
+        awaitText("14,000 ka hai.")
+    }
+
+    /** A view costs, so none is ordered by itself: the newer version has none yet and shows as it was said. */
+    @Test
+    fun `the newer text without a view shows its own words`() {
+        serve(before(roman = true))
+        serveRoman(ServerFixtures.TRANSCRIPT_ID, "4,000 ka hai.")
+        server.on("POST", decide, replacedBy(now()))
+        showSession()
+        awaitText("4,000 ka hai.")
+        accept()
+        awaitText("It is 14,000.")
+        assertGone("4,000 ka hai.")
+        // Long enough for a question to go out.
+        repeat(10) {
+            Thread.sleep(30)
+            compose.waitForIdle()
+        }
+        val asked = server.requests.map { it.url.encodedPath }.filter { it.endsWith("/$better/views") }
+        assertEquals("nobody asks for a view of it", emptyList<String>(), asked)
+    }
+
+    @Test
+    fun `a fix that is taken shows in Roman Urdu too, not the words before it`() {
+        serve(before(roman = true))
+        serveRoman(ServerFixtures.TRANSCRIPT_ID, "4,000 ka hai.")
+        server.on("POST", decide) {
+            serveRoman(ServerFixtures.TRANSCRIPT_ID, "4,500 ka hai.")
+            val fixed = before(roman = true).replace("It is 4,000.", "It is 4,500.")
+            FakeServer.json(200, fixed.replace(Regex(""""suggestions":\[.*?]"""), """"suggestions":[]"""))
+        }
+        showSession()
+        awaitText("4,000 ka hai.")
+        accept()
+        awaitText("4,500 ka hai.")
+        assertGone("4,000 ka hai.")
+        assertGone("Suggested fixes")
+    }
+
+    /** A view costs: when the words change under a chosen one, the page looks whether it is made, and only a press orders it. */
+    @Test
+    fun `a chosen view is never ordered again by itself`() {
+        val views = ""","views":{"available":["english"],"status":"ready","default":"original"}}"""
+        val path = "/api/transcripts/${ServerFixtures.TRANSCRIPT_ID}/views"
+        fun english(status: String) =
+            FakeServer.json(200, """{"status":"$status","available":["english"],"default":"original","english":["It costs 4,000."]}""")
+        serve(before().removeSuffix("}") + views)
+        server.on("GET", path, english("ready"))
+        server.on("POST", path, english("making"))
+        server.on("POST", decide) {
+            server.on("GET", path, english("none"))
+            FakeServer.json(200, before().replace("It is 4,000.", "It is 4,500.").removeSuffix("}") + views)
+        }
+        showSession()
+        awaitText("It is 4,000.")
+        compose.onNodeWithText("English").performScrollTo().performClick()
+        awaitText("It costs 4,000.")
+        server.requests.clear()
+        accept()
+        awaitText("It is 4,500.")
+        pumpUntil("the look") { server.requestsTo("GET", path).isNotEmpty() }
+        repeat(10) {
+            Thread.sleep(30)
+            compose.waitForIdle()
+        }
+        assertEquals("nothing is ordered", 0, server.requestsTo("POST", path).size)
+        assertGone("It costs 4,000.")
+        compose.onNodeWithText("English").performScrollTo().performClick()
+        pumpUntil("the order of the press") { server.requestsTo("POST", path).size == 1 }
+    }
+
+    @Test
+    fun `an answer about the version before never brings it back`() {
+        serve(before())
+        server.on("GET", "/api/transcripts/$better", FakeServer.json(200, now()))
+        val answer = server.hold()
+        server.on("POST", decide) {
+            FakeServer.json(200, before().replace("It is 4,000.", "It is 4,500.")).also { answer.await() }
+        }
+        var recording by mutableStateOf(item())
+        show { SessionScreen(vm, recording, onBack = {}) }
+        awaitText("It is 4,000.")
+        accept()
+        pumpUntil("the press") { server.requestsTo("POST", decide).size == 1 }
+        recording = item(finalId = better)
+        awaitText("It is 14,000.")
+        answer.open()
+        repeat(10) {
+            Thread.sleep(30)
+            compose.waitForIdle()
+        }
+        assertGone("It is 4,500.")
+        awaitText("It is 14,000.")
+    }
+
+    @Test
+    fun `a version that is only looked at offers no fixes and shows in its own Roman Urdu`() {
+        serve(before(roman = true))
+        server.on("GET", "/api/transcripts/$better", FakeServer.json(200, now(roman = true)))
+        serveRoman(ServerFixtures.TRANSCRIPT_ID, "4,000 ka hai.")
+        serveRoman(better, "14,000 ka hai.")
+        val both = item(finalId = better).let {
+            it.copy(transcript = it.transcript!!.copy(alternateTranscriptId = ServerFixtures.TRANSCRIPT_ID, alternateStatus = "completed"))
+        }
+        showSession(both)
+        awaitText("14,000 ka hai.")
+        awaitText("Suggested fixes")
+        compose.onNodeWithText("Previous").performScrollTo().performClick()
+        pumpUntil("the version before") { compose.onAllNodesWithText("4,000 ka hai.").fetchSemanticsNodes().isNotEmpty() }
+        assertGone("14,000 ka hai.")
+        assertGone("Suggested fixes")
+    }
+
     // ---- header and transcript ---------------------------------------------------------------------------------------------
 
     /**
@@ -206,6 +375,22 @@ class SessionScreenTest : ScreenTest() {
     }
 
     @Test
+    fun `words that are ready only after Retry are read as ever`() {
+        val detail = "/api/sessions/${ServerFixtures.SESSION_ID}"
+        serve(ServerFixtures.transcript(status = "processing", segments = "[]", text = null))
+        server.on("GET", detail, FakeServer.json(503, "{}"))
+        var recording by mutableStateOf(item(finalStatus = "processing"))
+        show { SessionScreen(vm, recording, onBack = {}) }
+        awaitText("The server had a problem. Try again in a minute.")
+        server.on("GET", detail, FakeServer.json(200, ServerFixtures.sessionDetail(playbackUrl = null)))
+        compose.onNodeWithText("Retry").performClick()
+        awaitText("Only the transcript of this recording was sent to you, not its audio.")
+        server.on("GET", "/api/transcripts/.+", FakeServer.json(200, ServerFixtures.transcript()))
+        recording = item()
+        awaitText("Hi, thanks for calling.")
+    }
+
+    @Test
     fun `a sent recording whose details did not come says why, with Retry`() {
         serve(transcriptStatus = 503, transcriptJson = "{}")
         val detail = "/api/sessions/${ServerFixtures.SESSION_ID}"
@@ -225,6 +410,14 @@ class SessionScreenTest : ScreenTest() {
         compose.onNodeWithText("Retry").performClick()
         awaitText("Hi, thanks for calling.")
         awaitText(problem)
+        // Still without a connection: the words stay, and only the details are asked for.
+        server.on("GET", "/api/transcripts/.+", FakeServer.json(503, "{}"))
+        server.requests.clear()
+        compose.onNodeWithText("Retry").performClick()
+        pumpUntil("the details to be asked for") { server.requestsTo("GET", detail).isNotEmpty() }
+        awaitText(problem)
+        compose.onNodeWithText("Hi, thanks for calling.").assertExists()
+        assertEquals("the words are there", 0, server.requestsTo("GET", "/api/transcripts/.+").size)
         server.on("GET", detail, FakeServer.json(200, ServerFixtures.sessionDetail(playbackUrl = null)))
         compose.onNodeWithText("Retry").performClick()
         awaitText("Only the transcript of this recording was sent to you, not its audio.")
