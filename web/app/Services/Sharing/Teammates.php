@@ -31,6 +31,7 @@ use App\Services\Projects\ProjectTree;
 use App\Services\Screens\ScreenStore;
 use App\Services\Storage\RecordingFiles;
 use App\Services\Storage\StorageMeter;
+use App\Services\TranscriptEditor;
 use App\Services\VoiceNames;
 use App\Services\Workspaces\PlanLimits;
 use App\Services\Workspaces\Workspaces;
@@ -563,8 +564,8 @@ final class Teammates
             'duration_ms' => $original->duration_ms,
             'pauses' => $original->pauses,
             'language_marks' => $original->language_marks,
-            // The names the sender saw, the project's remembered ones included.
-            'speaker_names' => array_merge($project->speaker_names ?? [], $original->speaker_names ?? []) ?: null,
+            // The names the sender saw, their own among them.
+            'speaker_names' => app(TranscriptEditor::class)->speakerNames((clone $original)->setRelation('client', $project)) ?: null,
             // An audio-only recording stays audio only in the copy (no transcript to copy; transcribed when asked).
             'status' => $original->status === SessionStatus::AudioOnly ? SessionStatus::AudioOnly : SessionStatus::Completed,
             'transcribe' => $original->status !== SessionStatus::AudioOnly,

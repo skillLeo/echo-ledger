@@ -288,7 +288,7 @@ export function ReplaceDialog({ transcriptId, segments, onReplaced, onNewer, onC
 }
 
 /**
- * Rename the speakers; for a recording in a project, optionally for that project's next recordings too. The fields and
+ * Rename the speakers; for a recording in a project, optionally remembered for that project too. The fields and
  * Save come once the names are read ([names] is null until then, [failed] when they could not be), so a save never takes
  * away a name that was not shown; it sends only what was changed here.
  */
@@ -352,7 +352,7 @@ export function SpeakersDialog({ sessionId, transcriptId, segments, heard, names
         <TextField key={l} ref={i === 0 ? first : undefined} label={l} placeholder={l} value={typed[l] ?? names[l] ?? ""} maxLength={60} onChange={(e) => setTyped((d) => ({ ...d, [l]: e.target.value }))}
           hint={refused ? says(l) : undefined} />
       ))}
-      {names && hasProject && <Checkbox label={t("Use these names for this project's next recordings")} checked={remember} onChange={(e) => setRemember(e.target.checked)} />}
+      {names && hasProject && <Checkbox label={t("Remember these names for this project")} checked={remember} onChange={(e) => setRemember(e.target.checked)} />}
     </Dialog>
   );
 }

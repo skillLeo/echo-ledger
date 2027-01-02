@@ -10,6 +10,7 @@ use App\Filament\Resources\CaptureSessions\Pages\ViewCaptureSession;
 use App\Filament\Support\ConsoleV2;
 use App\Filament\Support\SettingsContext;
 use App\Models\CaptureSession;
+use App\Models\Client;
 use App\Models\Transcript;
 use App\Models\Workspace;
 use App\Services\InterfaceFlags;
@@ -141,6 +142,62 @@ describe('Rename speakers and Merge speakers', function () {
     ]);
 });
 
+describe('the next recording of a project that remembers names', function () {
+    beforeEach(function () {
+        $this->project = Client::factory()->create(['user_id' => $this->owner->id, 'workspace_id' => $this->session->workspace_id, 'name' => 'Acme', 'speaker_names' => ['Me' => 'Sam', 'Client' => 'Jane', 'Speaker 1' => 'Ahmed']]);
+        $this->session->update(['client_id' => $this->project->id, 'speaker_names' => null]);
+        /** The same recording as a call, with the person's own microphone and the other side. */
+        $this->call = fn () => $this->first->update(['segments' => [['channel' => 1, 'speaker' => 'Me', 'start_ms' => 0, 'end_ms' => 900, 'text' => 'The price for the roof is 4,000.'], ['channel' => 2, 'speaker' => 'Client', 'start_ms' => 1000, 'end_ms' => 1900, 'text' => 'That is too much for us.']]]);
+    });
+
+    it('asks at once who is who, with the names of the project, one press each', function () {
+        expect(($this->shown)())->speaker_names->toBe(['Me' => 'Sam'])->who->toBe(['voices' => [
+            ['label' => 'Speaker 1', 'text' => 'The price for the roof is 4,000.', 'at_ms' => 1000],
+            ['label' => 'Speaker 2', 'text' => 'That is too much for us.', 'at_ms' => 2000],
+        ], 'names' => ['Jane', 'Ahmed', 'Sam'], 'first' => true]);
+
+        $page = ($this->open)();
+        ($this->says)($page, 'Speaker 1', 'Ahmed', $this->first);
+        expect(($this->says)($page, null, null, $this->first))->not->toHaveKeys(['error', 'who'])->speaker_names->toBe(['Me' => 'Sam', 'Speaker 1' => 'Ahmed'])
+            ->and(($this->shown)())->not->toHaveKey('who')->and($this->project->fresh()->speaker_names)->toBe(['Me' => 'Sam', 'Client' => 'Jane', 'Speaker 1' => 'Ahmed']);
+    });
+
+    it('asks about the other side of a call, and "Not sure" ends it there too', function (bool $knows) {
+        ($this->call)();
+        expect(($this->shown)())->speaker_names->toBe(['Me' => 'Sam'])->who->toBe(['voices' => [['label' => 'Client', 'text' => 'That is too much for us.', 'at_ms' => 1000]], 'names' => ['Jane', 'Ahmed'], 'first' => true]);
+
+        $state = ($this->says)(($this->open)(), ...($knows ? ['Client', 'Jane'] : [null, null]), ...[$this->first]);
+
+        expect($state)->not->toHaveKeys(['error', 'who'])->speaker_names->toEqual(['Me' => 'Sam', ...($knows ? ['Client' => 'Jane'] : [])])->and(($this->shown)())->not->toHaveKey('who');
+    })->with(['Jane' => true, 'Not sure' => false]);
+
+    it('takes a field of Rename speakers that was left empty for an answer, and keeps what the project knows', function () {
+        ($this->open)()->mountAction('speakers')->setActionData(['names' => [0 => 'Omar', 1 => ''], 'remember' => true])->callMountedAction()->assertHasNoActionErrors();
+
+        expect(($this->shown)())->not->toHaveKey('who')->speaker_names->toBe(['Me' => 'Sam', 'Speaker 1' => 'Omar'])
+            ->and($this->project->fresh()->speaker_names)->toEqual(['Me' => 'Sam', 'Client' => 'Jane', 'Speaker 1' => 'Omar', 'Ahmed' => 'Ahmed']);
+    });
+
+    it('keeps the other side that the project knows when its field is left empty in a call with somebody else', function () {
+        ($this->call)();
+        ($this->open)()->mountAction('speakers')->setActionData(['names' => [0 => 'Sam', 1 => ''], 'remember' => true])->callMountedAction()->assertHasNoActionErrors();
+
+        expect(($this->shown)())->not->toHaveKey('who')->speaker_names->toBe(['Me' => 'Sam'])->and($this->project->fresh()->speaker_names)->toEqual(['Me' => 'Sam', 'Client' => 'Jane', 'Speaker 1' => 'Ahmed']);
+    });
+
+    it('remembers the names that stand in the fields when only the box is ticked', function () {
+        ($this->call)();
+        $this->session->update(['speaker_names' => ['Me' => 'Samuel', 'Client' => 'Omar']]);
+        ($this->open)()->mountAction('speakers')->setActionData(['remember' => true])->callMountedAction()->assertHasNoActionErrors();
+
+        expect($this->project->fresh()->speaker_names)->toEqual(['Me' => 'Samuel', 'Client' => 'Omar', 'Speaker 1' => 'Ahmed', 'Jane' => 'Jane']);
+    });
+
+    it('says in the box what it does: the names are remembered, not used by themselves', function () {
+        ($this->open)()->mountAction('speakers')->assertMountedActionModalSee('Remember these names for this project')->assertMountedActionModalDontSee('next recordings');
+    });
+});
+
 it('asks nobody who may only read', function () {
     $better = ($this->improve)();
     $viewer = $this->makeAdmin(['name' => 'Reader'], false);
@@ -170,9 +227,16 @@ it('has the question on the page, in the console\'s language', function (string 
 
     expect($this->actingAs($this->owner->fresh(), 'web')->get('/app/sessions/'.$this->session->id)->assertOk()->getContent())->toContain(...$words);
 })->with([
-    'English' => ['en', ['Who is who?', 'This is another version of the text, and it may count the voices in another order. Choose the name for each voice.']],
-    'Urdu' => ['ur', ['کون سی آواز کس کی ہے؟', 'یہ متن کا دوسرا ورژن ہے، اور اس میں آوازوں کی ترتیب بدل سکتی ہے۔ ہر آواز کے لیے نام چنیں۔']],
+    'English' => ['en', ['Who is who?', 'This is another version of the text, and it may count the voices in another order. Choose the name for each voice.', 'These names are remembered for this project. Choose the name for each voice.']],
+    'Urdu' => ['ur', ['کون سی آواز کس کی ہے؟', 'یہ متن کا دوسرا ورژن ہے، اور اس میں آوازوں کی ترتیب بدل سکتی ہے۔ ہر آواز کے لیے نام چنیں۔', 'یہ نام اس پروجیکٹ کے لیے یاد رکھے گئے ہیں۔ ہر آواز کے لیے نام چنیں۔']],
 ]);
+
+it('says why it asks: another version, or only the names that the project remembers', function () {
+    ($this->improve)();
+    $page = (string) $this->get('/app/sessions/'.$this->session->id)->assertOk()->getContent();
+
+    expect($page)->toMatch('/<span x-show="! d\.who\.first">This is another version of the text,/')->toMatch('/<span x-show="d\.who\.first">These names are remembered for this project\./');
+});
 
 it('keeps the lines of the question apart in Urdu, whose letters reach into the line below', function () {
     expect((string) file_get_contents(resource_path('css/v2/console.css')))->toMatch('/^html\[lang=\'ur\'\] \.fi-body :is\([^{]*\.el-voices[,)][^{]*\{\s*line-height: var\(--el-text-urdu-caption-line\);/m');

@@ -432,22 +432,23 @@ describe('speaker names', function () {
             ->assertJsonPath('speaker_names.Me', 'Sam');
     });
 
-    it('remembers names for the client so its next recording uses them', function () {
+    it('remembers names for the client, and puts on its next recording only the person\'s own', function () {
         $client = Client::factory()->create(['user_id' => $this->device->user_id]);
         $this->session->update(['client_id' => $client->id]);
-        $this->putJson("/api/sessions/{$this->session->id}/speakers", ['names' => ['Client' => 'Jane'], 'remember_for_client' => true])->assertOk();
+        $this->putJson("/api/sessions/{$this->session->id}/speakers", ['names' => ['Me' => 'Sam', 'Client' => 'Jane'], 'remember_for_client' => true])->assertOk();
 
+        // Whoever calls next is not Jane because she called before (NamesAProjectRemembersTest).
         $next = CaptureSession::factory()->create(['user_id' => $this->device->user_id, 'device_id' => $this->device->id, 'client_id' => $client->id]);
-        $this->getJson("/api/sessions/{$next->id}")->assertOk()->assertJsonPath('speaker_names.Client', 'Jane');
-        expect($client->fresh()->speaker_names)->toBe(['Client' => 'Jane']);
+        $this->getJson("/api/sessions/{$next->id}")->assertOk()->assertJsonPath('speaker_names', ['Me' => 'Sam']);
+        expect($client->fresh()->speaker_names)->toBe(['Me' => 'Sam', 'Client' => 'Jane']);
     });
 
-    it('lets a session override the client and a blank name remove the rename', function () {
+    it('has the name that was given in the session, and none once a blank one removed it', function () {
         $client = Client::factory()->create(['user_id' => $this->device->user_id, 'speaker_names' => ['Client' => 'Jane']]);
         $this->session->update(['client_id' => $client->id]);
 
         $this->putJson("/api/sessions/{$this->session->id}/speakers", ['names' => ['Client' => 'Omar']])->assertOk()->assertJsonPath('speaker_names.Client', 'Omar');
-        $this->putJson("/api/sessions/{$this->session->id}/speakers", ['names' => ['Client' => '']])->assertOk()->assertJsonPath('speaker_names.Client', 'Jane');
+        $this->putJson("/api/sessions/{$this->session->id}/speakers", ['names' => ['Client' => '']])->assertOk()->assertExactJson(['speaker_names' => []]);
         expect($this->session->fresh()->speaker_names)->toBeNull();
     });
 
@@ -462,17 +463,19 @@ describe('speaker names', function () {
         $answer = $this->call('PUT', "/api/sessions/{$this->session->id}/speakers", server: $this->transformHeadersToServerVars(
             ['Content-Type' => 'application/json', 'Accept' => 'application/json', ...$this->defaultHeaders]), content: $body);
 
-        $answer->assertOk()->assertExactJson(['speaker_names' => array_merge($project, $session)]);
+        // Of the project's names the person's own stands there by itself.
+        $answer->assertOk()->assertExactJson(['speaker_names' => ['Me' => $project['Me'], ...$session]]);
         expect($this->session->fresh()->speaker_names ?? [])->toBe($session)->and($client->fresh()->speaker_names)->toEqual($project);
     })->with([
         'desktop 2.2.0, nothing typed' => ['{"names":{"Me":null,"Client":null},"remember_for_client":false}', ['Client' => 'Omar'], ['Me' => 'Sara', 'Client' => 'Jane']],
         'desktop 2.2.0, nothing typed, kept for the project' => ['{"names":{"Me":null,"Client":null},"remember_for_client":true}', ['Client' => 'Omar'], ['Me' => 'Sara', 'Client' => 'Jane']],
         'desktop 2.2.0, one typed' => ['{"names":{"Me":null,"Client":"Bilal"},"remember_for_client":false}', ['Client' => 'Bilal'], ['Me' => 'Sara', 'Client' => 'Jane']],
-        'desktop 2.2.0, one typed, kept for the project' => ['{"names":{"Me":null,"Client":"Bilal"},"remember_for_client":true}', ['Client' => 'Bilal'], ['Me' => 'Sara', 'Client' => 'Bilal']],
+        'desktop 2.2.0, one typed, kept for the project' => ['{"names":{"Me":null,"Client":"Bilal"},"remember_for_client":true}', ['Client' => 'Bilal'], ['Me' => 'Sara', 'Client' => 'Bilal', 'Jane' => 'Jane']],
         'the phone, one name' => ['{"names":{"Client":"Bilal"}}', ['Client' => 'Bilal'], ['Me' => 'Sara', 'Client' => 'Jane']],
         'desktop from build 31, only what changed' => ['{"names":{"Me":"Ali"},"remember_for_client":false}', ['Client' => 'Omar', 'Me' => 'Ali'], ['Me' => 'Sara', 'Client' => 'Jane']],
-        'desktop from build 31, one cleared' => ['{"names":{"Client":""},"remember_for_client":true}', [], ['Me' => 'Sara']],
-        'one left, one cleared, one new' => ['{"names":{"Me":null,"Client":"  ","Speaker 3":"Zara"},"remember_for_client":true}', ['Speaker 3' => 'Zara'], ['Me' => 'Sara', 'Speaker 3' => 'Zara']],
+        // It is Omar who is taken away here: the project goes on knowing Jane (NamesAProjectRemembersTest).
+        'desktop from build 31, one cleared' => ['{"names":{"Client":""},"remember_for_client":true}', [], ['Me' => 'Sara', 'Client' => 'Jane']],
+        'one left, one cleared, one new' => ['{"names":{"Me":null,"Client":"  ","Speaker 3":"Zara"},"remember_for_client":true}', ['Speaker 3' => 'Zara'], ['Me' => 'Sara', 'Client' => 'Jane', 'Speaker 3' => 'Zara']],
     ]);
 
     it('counts in the log how many names stayed, and never which', function () {

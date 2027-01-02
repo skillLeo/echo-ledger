@@ -421,8 +421,8 @@ final class TranscriptEditor
     }
 
     /**
-     * Speaker names of a session: the client's remembered names, overridden by the session's own, also where that says that a
-     * voice has none (VoiceNames). [$version]: for the lines of this version of its text, which can have names of its own.
+     * Speaker names of a session: its own, and of those that its client remembers the one that is right without asking
+     * (VoiceNames::byItself). [$version]: for the lines of this version of its text, which can have names of its own.
      *
      * @return array<string, string> speaker label (as in the segments) → name
      */
@@ -430,11 +430,11 @@ final class TranscriptEditor
     {
         $own = $version === null ? $session->speaker_names ?? [] : VoiceNames::in($session, $version);
 
-        return array_filter(array_merge($session->client->speaker_names ?? [], $own), static fn (?string $name): bool => $name !== null && $name !== '');
+        return array_filter(array_replace(VoiceNames::byItself($session), $own), static fn (?string $name): bool => $name !== null && $name !== '');
     }
 
     /**
-     * Renames speakers of a session; with [$rememberForClient] the names also become the client's defaults. A blank
+     * Renames speakers of a session; with [$rememberForClient] its client remembers them too (VoiceNames::remembered). A blank
      * name removes the rename. [$version]: the version of the text in front of the person. When the recording shows another one
      * by now, nothing is saved, and the refusal has that one. [$isAnswer]: they were asked about every voice here (VoiceNames), so
      * one that is left blank has no name, and nobody is asked about it again.
@@ -452,7 +452,8 @@ final class TranscriptEditor
             if ($newer !== null && $newer->id !== $version) {
                 throw new ApiError(409, 'transcript_replaced', 'This recording has a newer version of its text now. Nothing was changed.', ['transcript' => new TranscriptResource($newer)]);
             }
-            $current = $now->speaker_names ?? [];
+            $current = $before = $now->speaker_names ?? [];
+            $blank = [];
             foreach ($names as $label => $name) {
                 $label = SessionMarkers::cleanText((string) $label);
                 if ($label === null) {
@@ -461,7 +462,11 @@ final class TranscriptEditor
                 $clean = SessionMarkers::cleanText($name);
                 if ($clean !== null && $clean !== $label) {
                     $current[$label] = mb_substr($clean, 0, self::MAX_SPEAKER_CHARS);
-                } elseif (! VoiceNames::staysWithout($label, $final)) {
+
+                    continue;
+                }
+                $blank[$label] = true;
+                if (! VoiceNames::staysWithout($label, $now, $isAnswer)) {
                     unset($current[$label]);
                 } elseif ($isAnswer || ($current[$label] ?? null) !== null) {
                     $current[$label] = '';
@@ -470,12 +475,9 @@ final class TranscriptEditor
             $now->update(['speaker_names' => $current === [] ? null : $current]);
             $client = $rememberForClient ? $now->client()->lockForUpdate()->first() : null;
             if ($client !== null) {
-                $remembered = array_merge($client->speaker_names ?? [], array_filter($current, filled(...)));
-                foreach ($names as $label => $name) {
-                    if (SessionMarkers::cleanText($name) === null) {
-                        unset($remembered[(string) $label]);
-                    }
-                }
+                $own = VoiceNames::byItself($now->setRelation('client', $client));
+                $stood = array_filter(array_replace($own, $before), filled(...));
+                $remembered = VoiceNames::remembered($now, $stood, array_diff_key(array_filter(array_replace($own, $current), filled(...)), $blank));
                 $client->update(['speaker_names' => $remembered === [] ? null : $remembered]);
             }
         });

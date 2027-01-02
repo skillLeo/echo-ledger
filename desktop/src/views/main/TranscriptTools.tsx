@@ -296,7 +296,7 @@ export function SpeakersPanel({ segments, heard, names, failed, onReload, hasCli
           {refused > 0 && <span id={`${says}-${i}`} className="muted" dir="auto" lang={heard}>{`“${saidBy(segments, label)}”`}</span>}
         </label>
       ))}
-      {names && hasClient && <label className="check small"><input type="checkbox" checked={remember} onChange={(e) => setRemember(e.target.checked)} />Use these names for this project’s next recordings</label>}
+      {names && hasClient && <label className="check small"><input type="checkbox" checked={remember} onChange={(e) => setRemember(e.target.checked)} />Remember these names for this project</label>}
       <div className="row">
         <button type="submit" className="btn" disabled={!names}>Save names</button>
         <button type="button" className="btn ghost" onClick={onClose}>Cancel</button>
