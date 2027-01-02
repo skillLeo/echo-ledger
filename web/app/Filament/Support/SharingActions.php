@@ -64,7 +64,7 @@ final class SharingActions
             ->button()
             ->modalHeading(fn (): string => $target() instanceof Client ? __('Share this project') : __('Share this recording'))
             ->modalDescription(fn (): string => $target() instanceof Client
-                ? __('A view-only page listing the project\'s recordings (its subfolders\' too), each one readable and playable.')
+                ? __('A view-only page listing the project\'s recordings, each one readable and playable. From its subfolders, only those that were put there by hand.')
                 : __('A view-only page with the transcript and a player.'))
             ->schema([
                 Select::make('audience')->label(__('Who can open it'))->required()->default('public')->selectablePlaceholder(false)->live()

@@ -47,31 +47,41 @@ beforeEach(function () {
     $this->page = fn () => Livewire::actingAs($this->owner->fresh())->test(ViewClient::class, ['record' => $this->project->id])->call('setTab', 'members');
 });
 
-it('says how many came in by themselves while a link of its own is open, those of its folders too', function () {
+const IN_FOLDERS_ONE = '1 recording in the folders of this project came in by itself. The project\'s own share links don\'t show it.';
+
+it('says how many came in by themselves while a link of its own is open', function () {
     ($this->came)();
     ($this->came)(byItself: false);
     expect(($this->members)())->not->toContain('data-link-yes');
+    // A link of the folder it is in shows nothing of it, so there is nothing to ask.
+    $above = ($this->link)($this->folder);
+    expect(($this->members)())->toContain('data-member-link')->not->toContain('data-link-yes');
 
     ($this->link)();
     expect(($this->members)())->toContain('data-link-yes="ask"')->toContain(CAME_ONE);
-    ($this->came)(Client::query()->create(['user_id' => $this->owner->id, 'name' => 'Old', 'color' => '#8B5CF6', 'parent_id' => $this->project->id]));
-    expect(($this->members)())->toContain(CAME_TWO)->not->toContain(SHOWN_TOO);
-});
-
-it('leaves the question about a link of the project above to that project, whose yes it is', function () {
     ($this->came)();
-    ($this->link)($this->folder);
-    expect(($this->members)())->toContain('data-member-link')->not->toContain('data-link-yes');
-    $this->project = $this->folder;
-    expect(($this->members)())->toContain('data-link-yes="ask"')->toContain(CAME_ONE);
+    expect(($this->members)())->toContain(CAME_TWO)->not->toContain(SHOWN_TOO)->not->toContain('data-link-yes="folders"');
 });
 
-it('shares the project above and leaves a folder\'s own yes alone', function () {
+it('says what its folders hold in a line of its own, without a button, before and after the yes', function () {
+    ($this->came)();
+    $this->project = $this->folder;
+    expect(($this->members)())->not->toContain('data-link-yes');
+    ($this->link)($this->folder);
+    expect(($this->members)())->toContain(IN_FOLDERS_ONE)->toContain('data-link-yes="folders"')->not->toContain('showWhatComes')->not->toContain('data-link-yes="ask"');
+
+    ($this->came)($this->folder);
+    expect(($this->members)())->toContain(CAME_ONE)->toContain(IN_FOLDERS_ONE);
+    ($this->page)()->mountAction('showWhatComes')->assertMountedActionModalSee('and also the one that is there now.')->callMountedAction();
+    expect(($this->members)())->toContain(SHOWN_TOO)->toContain(IN_FOLDERS_ONE)->not->toContain('data-link-yes="ask"');
+});
+
+it('shares a project without a question about what only its folders hold, and leaves their yes alone', function () {
     $this->project->forceFill(['link_yes_at' => now()])->save();
     ($this->came)();
     $folder = $this->project;
     $this->project = $this->folder;
-    ($this->page)()->mountAction('share')->assertMountedActionModalSee('Every new one, and also the one that is there now.');
+    ($this->page)()->mountAction('share')->assertMountedActionModalDontSee('Also show recordings that come in by themselves');
     linkYesShare($this);
     expect($folder->fresh()->link_yes_at)->not->toBeNull()->and($this->project->fresh()->link_yes_at)->toBeNull();
 });
@@ -178,4 +188,13 @@ it('takes the yes back in the dialog when the switch is turned off', function ()
     $this->project->forceFill(['link_yes_at' => now()])->save();
     linkYesShare($this, ['link_yes' => false]);
     expect($this->project->fresh()->link_yes_at)->toBeNull();
+});
+
+it('shows a yes that stands as a switch that is on, also when nothing waits, and says what comes from folders', function () {
+    $this->project->forceFill(['link_yes_at' => now()])->save();
+    ($this->page)()->mountAction('share')->assertSchemaStateSet(['link_yes' => true], 'mountedActionSchema0')
+        ->assertMountedActionModalSee(['Also show recordings that come in by themselves', 'From its subfolders, only those that were put there by hand.']);
+    $this->project->forceFill(['link_yes_at' => null])->save();
+    ($this->came)();
+    ($this->page)()->mountAction('share')->assertSchemaStateSet(['link_yes' => false], 'mountedActionSchema0');
 });

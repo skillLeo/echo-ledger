@@ -759,7 +759,7 @@
     "Show as…": "بطور دکھائیں…",
     "Share this project": "یہ پروجیکٹ شیئر کریں",
     "Share this recording": "یہ ریکارڈنگ شیئر کریں",
-    "A view-only page listing the project's recordings (its subfolders' too), each one readable and playable.": "صرف دیکھنے کا ایک صفحہ جس میں پروجیکٹ کی ریکارڈنگز (اس کے ذیلی فولڈرز کی بھی) ہوں، ہر ایک پڑھنے اور سننے کے قابل۔",
+    "A view-only page listing the project's recordings, each one readable and playable. From its subfolders, only those that were put there by hand.": "صرف دیکھنے کا ایک صفحہ جس میں پروجیکٹ کی ریکارڈنگز ہوں، ہر ایک پڑھنے اور سننے کے قابل۔ اس کے ذیلی فولڈرز سے صرف وہ جو خود وہاں رکھی گئیں۔",
     "A view-only page with the transcript and a player.": "ٹرانسکرپٹ اور پلیئر کے ساتھ صرف دیکھنے کا ایک صفحہ۔",
     "Anyone with the link and a password": "لنک اور پاس ورڈ والا کوئی بھی",
     "Only people I name (they sign in)": "صرف وہ لوگ جن کے میں نام دوں (وہ سائن اِن کرتے ہیں)",
@@ -4432,5 +4432,6 @@
     "Show recordings that come in by themselves?": "خود بخود آنے والی ریکارڈنگز دکھائیں؟",
     "{0} The project's share links then show every new one.|{1} The project's share links then show every new one, and also the one that is there now.|[2,*] The project's share links then show every new one, and also the :count that are there now.": "{0} پھر پروجیکٹ کے شیئر لنکس ہر نئی ریکارڈنگ دکھائیں گے۔|{1} پھر پروجیکٹ کے شیئر لنکس ہر نئی ریکارڈنگ دکھائیں گے، اور وہ ایک بھی جو ابھی موجود ہے۔|[2,*] پھر پروجیکٹ کے شیئر لنکس ہر نئی ریکارڈنگ دکھائیں گے، اور وہ :count بھی جو ابھی موجود ہیں۔",
     "Also show recordings that come in by themselves": "خود بخود آنے والی ریکارڈنگز بھی دکھائیں",
-    "{0} Every new one.|{1} Every new one, and also the one that is there now.|[2,*] Every new one, and also the :count that are there now.": "{0} ہر نئی ریکارڈنگ۔|{1} ہر نئی ریکارڈنگ، اور وہ ایک بھی جو ابھی موجود ہے۔|[2,*] ہر نئی ریکارڈنگ، اور وہ :count بھی جو ابھی موجود ہیں۔"
+    "{0} Every new one.|{1} Every new one, and also the one that is there now.|[2,*] Every new one, and also the :count that are there now.": "{0} ہر نئی ریکارڈنگ۔|{1} ہر نئی ریکارڈنگ، اور وہ ایک بھی جو ابھی موجود ہے۔|[2,*] ہر نئی ریکارڈنگ، اور وہ :count بھی جو ابھی موجود ہیں۔",
+    ":count recording in the folders of this project came in by itself. The project's own share links don't show it.|:count recordings in the folders of this project came in by themselves. The project's own share links don't show them.": ":count ریکارڈنگ اس پروجیکٹ کے فولڈرز میں خود بخود آئی۔ پروجیکٹ کے اپنے شیئر لنکس اسے نہیں دکھاتے۔|:count ریکارڈنگز اس پروجیکٹ کے فولڈرز میں خود بخود آئیں۔ پروجیکٹ کے اپنے شیئر لنکس انہیں نہیں دکھاتے۔"
 }
