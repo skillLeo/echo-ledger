@@ -174,7 +174,10 @@ it('says which containers it expects in a file that somebody else made, and read
     $before = array_slice($args, 0, (int) array_search('-i', $args, true));
     $after = fn (string $word): ?string => ($at = array_search($word, $before, true)) === false ? null : $before[$at + 1];
 
-    expect($after('-format_whitelist'))->toBe('ogg,flac,wav,mp3,mov,aac,matroska,amr')->and($after('-protocol_whitelist'))->toBe('file');
+    // A recording may be from before its first bytes were looked at, under any name: those are still read.
+    $short = 'ogg,flac,wav,mp3,mov,aac,matroska,amr';
+    expect($after('-format_whitelist'))->toBe(in_array($this->dataName(), ['dataset "one side of a call"', 'dataset "a mono file"'], true) ? $short.',aiff,caf,asf,avi,au,w64,mpegts,mpeg,flv,ac3' : $short)
+        ->and($after('-protocol_whitelist'))->toBe('file');
 })->with(readsForeignFiles());
 
 it('reads a sound, and not a list that names another file', function (Closure $work) {
@@ -196,6 +199,30 @@ it('reads a sound, and not a list that names another file', function (Closure $w
     expect($read('list.bin'))->toBeNull()->and(is_file("{$this->folder}/out"))->toBeFalse();
 })->with(readsForeignFiles())->skip(fn (): bool => realSoundTool() === null, 'This machine has no ffmpeg.');
 
+/** The sound of [$in] by ffmpeg alone, without a word about containers. */
+function plainSound(string $in, string $filter, string $out): string
+{
+    (new Process([(string) realSoundTool(), '-nostdin', '-loglevel', 'error', '-y', '-i', $in, '-af', $filter, '-ac', '1', '-ar', '16000', '-c:a', 'pcm_s16le', '-f', 'wav', $out]))->mustRun();
+
+    return (string) hash_file('sha256', $out);
+}
+
+it('still reads a recording from before the check, whatever it is called, with the same sound', function (string $format, array $codec, string $name) {
+    app(SettingsRepository::class)->set('audio.ffmpeg_path', realSoundTool());
+    $tool = new AudioPrep(app(SettingsRepository::class));
+    $in = "{$this->folder}/{$name}";
+    (new Process([(string) realSoundTool(), '-nostdin', '-loglevel', 'error', '-y', '-f', 'lavfi', '-i', 'sine=frequency=440:duration=2:sample_rate=44100', '-ac', '2', ...$codec, '-f', $format, $in]))->mustRun();
+
+    expect(hash_file('sha256', $tool->extractChannel($in, null, "{$this->folder}/mix")))->toBe(plainSound($in, 'aresample=16000', "{$this->folder}/plain"))
+        ->and(hash_file('sha256', $tool->extractChannel($in, 2, "{$this->folder}/right")))->toBe(plainSound($in, 'pan=mono|c0=c1,aresample=16000', "{$this->folder}/plain"))
+        ->and(AudioPrep::wavSeconds("{$this->folder}/mix"))->toBeGreaterThan(1.8)
+        // What comes in today is looked at first, so a voice note is none of these.
+        ->and(fn () => $tool->voiceNote($in, 60, "{$this->folder}/note"))->toThrow(RuntimeException::class);
+})->with(['AIFF' => ['aiff', ['-c:a', 'pcm_s16be']], 'CAF' => ['caf', ['-c:a', 'pcm_s16le']], 'WMA' => ['asf', ['-c:a', 'wmav2']], 'AVI' => ['avi', ['-c:a', 'pcm_s16le']],
+    'AU' => ['au', ['-c:a', 'pcm_s16be']], 'Wave64' => ['w64', ['-c:a', 'pcm_s16le']], 'MPEG-TS' => ['mpegts', ['-c:a', 'aac']], 'MPEG' => ['mpeg', ['-c:a', 'mp2']],
+    'FLV' => ['flv', ['-c:a', 'aac']], 'AC-3' => ['ac3', ['-c:a', 'ac3']]])
+    ->with(['old.wav', 'old.bin'])->skip(fn (): bool => realSoundTool() === null, 'This machine has no ffmpeg.');
+
 it('still opens every kind of file that is let in, with the same sound as without these words', function (string $format, array $codec) {
     $real = (string) realSoundTool();
     app(SettingsRepository::class)->set('audio.ffmpeg_path', $real);
@@ -208,11 +235,7 @@ it('still opens every kind of file that is let in, with the same sound as withou
         : $ffmpeg(['-f', 'lavfi', '-i', 'sine=frequency=440:duration=2:sample_rate=48000', '-ac', '2', ...$codec, '-f', $format, $in]);
     expect(ConsoleUploads::isMediaHead((string) file_get_contents($in, length: ConsoleUploads::SNIFF_BYTES)))->toBeTrue();
 
-    $plain = function (string $filter) use ($ffmpeg, $in): string {
-        $ffmpeg(['-i', $in, '-af', $filter, '-ac', '1', '-ar', '16000', '-c:a', 'pcm_s16le', '-f', 'wav', "{$this->folder}/plain"]);
-
-        return hash_file('sha256', "{$this->folder}/plain");
-    };
+    $plain = fn (string $filter): string => plainSound($in, $filter, "{$this->folder}/plain");
     $tool = new AudioPrep(app(SettingsRepository::class));
     expect(hash_file('sha256', $tool->extractChannel($in, null, "{$this->folder}/mix")))->toBe($plain('aresample=16000'))
         ->and(hash_file('sha256', $tool->extractChannel($in, 1, "{$this->folder}/left")))->toBe($plain('pan=mono|c0=c0,aresample=16000'));

@@ -31,6 +31,13 @@ class AudioPrep
     /** In front of every file that somebody else made: a sound or video container, read from this disk. */
     private const EXPECTED = ['-format_whitelist', self::SOUND_CONTAINERS, '-protocol_whitelist', 'file'];
 
+    /**
+     * The same for a recording. What the apps sent before 23 December 2026 was kept without a look at its first bytes, so an
+     * old one called .wav can be an AIFF, a WMA, an AVI or one of the others here, and nobody's old recording may become unreadable. Like the
+     * others these are containers of sound, and none is a list that names other files.
+     */
+    private const EXPECTED_OF_RECORDINGS = ['-format_whitelist', self::SOUND_CONTAINERS.',aiff,caf,asf,avi,au,w64,mpegts,mpeg,flv,ac3', '-protocol_whitelist', 'file'];
+
     /** Longest a voice note's decode may run; half an hour of sound decodes in seconds. */
     private const DECODE_TIMEOUT_SECONDS = 60;
 
@@ -79,7 +86,7 @@ class AudioPrep
     {
         $filter = $channel === null ? 'aresample=16000' : 'pan=mono|c0=c'.($channel - 1).',aresample=16000';
         // The container is named: ffmpeg would otherwise guess it from the temp file's .bin extension (a caption format).
-        $this->run(__FUNCTION__, [...self::EXPECTED, '-i', $input, '-af', $filter, '-ac', '1', '-ar', '16000', '-c:a', 'pcm_s16le', '-f', 'wav', '-y', $out]);
+        $this->run(__FUNCTION__, [...self::EXPECTED_OF_RECORDINGS, '-i', $input, '-af', $filter, '-ac', '1', '-ar', '16000', '-c:a', 'pcm_s16le', '-f', 'wav', '-y', $out]);
 
         return $out;
     }
