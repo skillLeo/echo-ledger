@@ -32,7 +32,7 @@ it('serves the final Terms and Privacy Policy, phone-sized, without signing in',
 ]);
 
 it('is for people of 18 and over, in the Terms and in the Privacy Policy', function (string $url, string $sentence) {
-    $page = (string) preg_replace('/\s+/', ' ', (string) $this->get($url)->assertOk()->assertSee('Last changed December 28, 2026')->getContent());
+    $page = (string) preg_replace('/\s+/', ' ', (string) $this->get($url)->assertOk()->assertSee('Last changed January 5, 2027')->getContent());
 
     expect($page)->toContain($sentence)
         ->not->toContain('13 years')->not->toContain('under 18')->not->toContain('guardian')->not->toContain('parent');
@@ -99,7 +99,7 @@ it('says nothing of a call\'s sound on our own server while no call sends it the
         expect(privacyWords())->not->toContain('Calls that are checked')->not->toContain('the call window checks a call')
             ->toContain('the call\'s text, and a screen help picture, on their way to the engines above')
             ->toContain('or the live audio while captions, dictation or '.oldNameNow('Live Assist').' run; the vocabulary you added.')
-            ->toContain('Last changed December 28, 2026');
+            ->toContain('Last changed January 5, 2027');
     }
 });
 
