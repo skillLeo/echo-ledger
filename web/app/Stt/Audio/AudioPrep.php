@@ -5,10 +5,12 @@ declare(strict_types=1);
 namespace App\Stt\Audio;
 
 use App\Services\SettingsRepository;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Sleep;
 use RuntimeException;
 use Symfony\Component\Process\Exception\ProcessTimedOutException;
 use Symfony\Component\Process\Process;
+use Throwable;
 
 /**
  * Audio preparation for engines that work best on short mono pieces (Whisper): each side of the call on its own
@@ -26,8 +28,14 @@ class AudioPrep
     /** ffmpeg's names for the sound and video containers uploads take (ConsoleUploads::isMediaHead), since 2.0.0-cc. */
     private const SOUND_CONTAINERS = 'ogg,flac,wav,mp3,mov,aac,matroska,amr';
 
+    /** In front of every file that somebody else made: a sound or video container, read from this disk. */
+    private const EXPECTED = ['-format_whitelist', self::SOUND_CONTAINERS, '-protocol_whitelist', 'file'];
+
     /** Longest a voice note's decode may run; half an hour of sound decodes in seconds. */
     private const DECODE_TIMEOUT_SECONDS = 60;
+
+    /** How a host says that this account has all the threads and programs it may have. */
+    private const NO_ROOM = 'Resource temporarily unavailable';
 
     /** @var (callable(list<string>): array{0: int, 1: string})|null */
     private $runner;
@@ -71,7 +79,7 @@ class AudioPrep
     {
         $filter = $channel === null ? 'aresample=16000' : 'pan=mono|c0=c'.($channel - 1).',aresample=16000';
         // The container is named: ffmpeg would otherwise guess it from the temp file's .bin extension (a caption format).
-        $this->run(['-i', $input, '-af', $filter, '-ac', '1', '-ar', '16000', '-c:a', 'pcm_s16le', '-f', 'wav', '-y', $out]);
+        $this->run(__FUNCTION__, [...self::EXPECTED, '-i', $input, '-af', $filter, '-ac', '1', '-ar', '16000', '-c:a', 'pcm_s16le', '-f', 'wav', '-y', $out]);
 
         return $out;
     }
@@ -84,7 +92,7 @@ class AudioPrep
     public function silences(string $wav): array
     {
         $db = (float) $this->settings->get('audio.silence_db', -40);
-        [, $log] = $this->run(['-i', $wav, '-af', 'silencedetect=n='.$db.'dB:d='.self::MIN_PAUSE_SECONDS, '-f', 'null', '-']);
+        [, $log] = $this->run(__FUNCTION__, ['-i', $wav, '-af', 'silencedetect=n='.$db.'dB:d='.self::MIN_PAUSE_SECONDS, '-f', 'null', '-']);
 
         return self::parseSilences($log);
     }
@@ -224,7 +232,7 @@ class AudioPrep
     {
         try {
             // Only the containers the upload checks take: a playlist (HLS, concat) could name other files to read.
-            [, $log] = $this->run(['-format_whitelist', self::SOUND_CONTAINERS, '-protocol_whitelist', 'file', '-i', $input,
+            [, $log] = $this->run(__FUNCTION__, [...self::EXPECTED, '-i', $input,
                 '-t', (string) $maxSeconds, '-vn', '-f', 'null', '-'], self::DECODE_TIMEOUT_SECONDS);
         } catch (RuntimeException) {
             return null;
@@ -246,7 +254,7 @@ class AudioPrep
     public function soundUpTo(string $input, float $maxSeconds, string $out): ?float
     {
         try {
-            $this->run(['-format_whitelist', self::SOUND_CONTAINERS, '-protocol_whitelist', 'file', '-i', $input, '-map', '0:a:0', '-af', 'aresample=16000,atrim=end_sample='.(int) ceil($maxSeconds * 16000),
+            $this->run(__FUNCTION__, [...self::EXPECTED, '-i', $input, '-map', '0:a:0', '-af', 'aresample=16000,atrim=end_sample='.(int) ceil($maxSeconds * 16000),
                 '-ac', '1', '-ar', '16000', '-c:a', 'pcm_s16le', '-f', 'wav', '-y', $out], self::DECODE_TIMEOUT_SECONDS);
         } catch (RuntimeException) {
             return null;
@@ -272,7 +280,7 @@ class AudioPrep
     /** One chunk of [$wav] as FLAC (lossless, small enough for a direct upload of ten minutes of speech). */
     public function cut(string $wav, float $startS, float $endS, string $out): string
     {
-        $this->run(['-ss', sprintf('%.3f', $startS), '-to', sprintf('%.3f', $endS), '-i', $wav, '-c:a', 'flac', '-f', 'flac', '-y', $out]);
+        $this->run(__FUNCTION__, ['-ss', sprintf('%.3f', $startS), '-to', sprintf('%.3f', $endS), '-i', $wav, '-c:a', 'flac', '-f', 'flac', '-y', $out]);
 
         return $out;
     }
@@ -280,16 +288,17 @@ class AudioPrep
     /** A voice note as 16 kHz mono WAV in [$out], at most [$maxSeconds] of it, read from local files only. */
     public function voiceNote(string $input, int $maxSeconds, string $out): void
     {
-        $this->run(['-protocol_whitelist', 'file', '-i', $input, '-t', (string) $maxSeconds, '-vn', '-ac', '1', '-ar', '16000', '-c:a', 'pcm_s16le', '-f', 'wav', '-y', $out], self::DECODE_TIMEOUT_SECONDS);
+        $this->run(__FUNCTION__, [...self::EXPECTED, '-i', $input, '-t', (string) $maxSeconds, '-vn', '-ac', '1', '-ar', '16000', '-c:a', 'pcm_s16le', '-f', 'wav', '-y', $out], self::DECODE_TIMEOUT_SECONDS);
     }
 
     /**
      * Every start of ffmpeg, with one input.
      *
+     * @param  string  $work  what it is for, as the log says it
      * @param  list<string>  $args
      * @return array{0: int, 1: string} exit code and stderr (ffmpeg logs there)
      */
-    private function run(array $args, ?int $timeoutSeconds = null): array
+    private function run(string $work, array $args, ?int $timeoutSeconds = null): array
     {
         // Else it takes as many threads as the machine has processors, and a shared host gives one account only some.
         $in = (int) array_search('-i', $args, true);
@@ -299,10 +308,20 @@ class AudioPrep
             return ($this->runner)($args);
         }
         $bin = $this->ffmpeg() ?? throw new RuntimeException('ffmpeg is not installed on this server.');
-        [$code, $log] = $this->start([$bin, ...$args], $timeoutSeconds);
-        if ($code !== 0 && str_contains($log, 'Resource temporarily unavailable')) {
+        $start = fn (): array => $this->start([$bin, ...$args], $timeoutSeconds);
+        try {
+            [$code, $log] = $start();
+        } catch (Throwable $refused) { // the host may refuse the start itself
+            [$code, $log] = str_contains($refused->getMessage(), self::NO_ROOM) ? [1, self::NO_ROOM] : throw $refused;
+        }
+        if ($code !== 0 && str_contains($log, self::NO_ROOM)) {
             Sleep::for(2)->seconds(); // no room for a thread: other work of this moment is over then
-            [$code, $log] = $this->start([$bin, ...$args], $timeoutSeconds);
+            $code = 1;
+            try {
+                [$code, $log] = $start();
+            } finally {
+                Log::warning('ffmpeg had no room for a thread and was tried once more.', ['work' => $work, 'helped' => $code === 0]);
+            }
         }
         if ($code !== 0) {
             throw new RuntimeException('ffmpeg failed: '.mb_substr(trim(substr($log, -400)), 0, 400));
@@ -315,7 +334,7 @@ class AudioPrep
      * @param  list<string>  $command
      * @return array{0: int, 1: string} exit code and stderr
      */
-    private function start(array $command, ?int $timeoutSeconds): array
+    protected function start(array $command, ?int $timeoutSeconds): array
     {
         if ($timeoutSeconds !== null) {
             $process = new Process($command, timeout: $timeoutSeconds);
