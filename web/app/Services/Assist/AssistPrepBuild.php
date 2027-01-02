@@ -6,6 +6,7 @@ namespace App\Services\Assist;
 
 use App\Models\AssistPrep;
 use App\Models\AssistPrepItem;
+use Illuminate\Support\Str;
 
 /**
  * Get ready's preparation (V23-14, docs/API_ASSIST.md "Preps"): what the model is told and given, the shape it answers
@@ -15,6 +16,9 @@ use App\Models\AssistPrepItem;
 final class AssistPrepBuild
 {
     /** The labelled parts the model reads, by section. */
+    /** The most questions of one preparation. */
+    private const QUESTIONS = 12;
+
     public const LABELS = [
         'job' => '[The job post]',
         'cv' => '[My CV]',
@@ -181,7 +185,7 @@ final class AssistPrepBuild
      * The model's answer as it is kept: every field trimmed and capped, contact details taken out, and nothing with a
      * number or a name the person never gave (a prepared answer or a row with one is dropped, a field with one left
      * empty). A name is a capitalised word inside a sentence (in a company's or a person's field, every capitalised
-     * word); it is known when the person's own words hold it. Answers Me wrote stay Me's ("own").
+     * word); it is known when the person's own words hold it. The answers Me wrote come back with withOwnAnswers().
      *
      * @param  array<string, mixed>  $data
      * @param  array<string, mixed>  $input  what the model was given (its parts, Me's name: the known numbers and names)
@@ -218,15 +222,6 @@ final class AssistPrepBuild
             fn (array $row): bool => trim(implode('', $row)) !== '' && array_filter($row, fn (string $field): bool => ! $grounded($field)) === [],
         ), 0, $count));
 
-        $own = [];
-        foreach ($ownAnswers as $answer) {
-            $own[mb_strtolower(trim($answer['q']))] = $answer['answer'];
-        }
-        $questions = [];
-        foreach ($rows($data['questions'] ?? [], 12, ['q', 'why', 'answer', 'type'], 900) as $question) {
-            $mine = $own[mb_strtolower($question['q'])] ?? null;
-            $questions[] = $mine !== null ? [...$question, 'answer' => $mine, 'own' => true] : [...$question, 'own' => false];
-        }
         $opening = self::cutAtSentence($spoken($data['opening'] ?? '', 600), 60);
 
         return [
@@ -241,7 +236,7 @@ final class AssistPrepBuild
             'out_of_scope' => $list($data['out_of_scope'] ?? [], 8, 200),
             'strengths' => $rows($data['strengths'] ?? [], 8, ['text', 'evidence'], 400),
             'gaps' => $list($data['gaps'] ?? [], 6, 300),
-            'questions' => $questions,
+            'questions' => array_map(static fn (array $question): array => [...$question, 'own' => false], $rows($data['questions'] ?? [], self::QUESTIONS, ['q', 'why', 'answer', 'type'], 900)),
             'stories' => $rows($data['stories'] ?? [], 4, ['title', 'situation', 'action', 'result'], 600),
             'intro' => $spoken($data['intro'] ?? '', 1200),
             'opening' => $opening,
@@ -251,6 +246,35 @@ final class AssistPrepBuild
             'ask_them' => $list($data['ask_them'] ?? [], 3, 300),
             'missing_info' => $rows($data['missing_info'] ?? [], 3, ['key', 'question'], 200),
         ];
+    }
+
+    /**
+     * [$result] with each answer that the person wrote, as written: [$was] has the questions that stood there until now. It stands behind its
+     * question, or behind the one that our AI gave these words to. Else its own question comes back in front of the others, and the last
+     * ones of our AI go when there are too many.
+     *
+     * @param  array<string, mixed>  $result  as clean() gives it
+     * @param  list<array<string, mixed>>  $was
+     * @return array<string, mixed>
+     */
+    public static function withOwnAnswers(array $result, array $was): array
+    {
+        $is = static fn (mixed $one, mixed $other): bool => mb_strtolower(Str::squish((string) $one)) === mb_strtolower(Str::squish((string) $other));
+        [$questions, $back] = [$result['questions'], []];
+        foreach (array_filter($was, static fn (array $question): bool => ($question['own'] ?? false) === true) as $mine) {
+            $at = array_find_key($questions, static fn (array $question): bool => $is($question['q'], $mine['q']))
+                ?? array_find_key($questions, static fn (array $question): bool => ! $question['own'] && $is($question['answer'], $mine['answer']));
+            if ($at === null) {
+                $back[] = $mine;
+            } else {
+                $questions[$at] = [...$questions[$at], 'answer' => $mine['answer'], 'own' => true];
+            }
+        }
+        while (count($back) + count($questions) > self::QUESTIONS && ($last = array_find_key(array_reverse($questions, true), static fn (array $question): bool => ! $question['own'])) !== null) {
+            unset($questions[$last]);
+        }
+
+        return [...$result, 'questions' => [...$back, ...array_values($questions)]];
     }
 
     /**

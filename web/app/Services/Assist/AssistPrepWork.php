@@ -340,6 +340,8 @@ final class AssistPrepWork
         PrepUsage::record($prep->workspace_id, $prep->user_id, $prep->id, $kind, $tier, $answer, latency: $waited);
         $result = AssistPrepBuild::clean($answer['data'], $input, $own, $correcting ? (string) $correction : '');
         $this->finish($prep->id, $build, function (AssistPrep $fresh) use ($result, $answer, $items, $version): void {
+            // As they are now: one may have been saved while the model wrote.
+            $result = AssistPrepBuild::withOwnAnswers($result, $fresh->prep_result['questions'] ?? []);
             AssistPrepBuild::writeBack($fresh, $result);
             $fresh->forceFill([
                 'prep_status' => 'ready', 'prep_result' => $result, 'prep_pack' => AssistPrepBuild::pack($fresh, $result), 'prep_model' => $answer['model'],
