@@ -54,9 +54,12 @@ describe("the lines of the call notes", () => {
     expect(onSeek).toHaveBeenCalledWith(90_000);
     expect(screen.getByRole("button", { name: "Added: Insurance by the buyer · Play from 0:42" })).toBeEnabled();
     expect(screen.getByRole("button", { name: "Changed: Delivery moved to the 25th · Play from 0:31" })).toBeEnabled();
-    // A line without its moment can't play, but says it all the same.
+    // A line without its moment can't play, but says it all the same: as words to read and to copy, not as a button that does nothing.
     expect(lineOf("Export packing")).toHaveTextContent(/^Removed\s*Export packing$/);
-    expect(within(lineOf("Export packing")).getByRole("button")).toBeDisabled();
+    expect(within(lineOf("Export packing")).queryByRole("button")).toBeNull();
+    expect(lineOf("Export packing").querySelector(".el-notes__line")).toHaveAttribute("data-ptr", "text");
+    fireEvent.click(within(lineOf("Export packing")).getByText("Export packing"));
+    expect(onSeek).toHaveBeenCalledTimes(1);
     // What was asked for is no change: its line and its name are as they were.
     expect(screen.getByRole("button", { name: "40,000 metres of cotton lawn · Play from 1:05" })).toBeEnabled();
     expect(lineOf("40,000 metres of cotton lawn")).toHaveTextContent(/^1:0540,000 metres of cotton lawn$/);

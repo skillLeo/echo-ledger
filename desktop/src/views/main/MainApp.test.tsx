@@ -372,12 +372,12 @@ describe("MainApp sidebar and keys", () => {
     const edge = screen.getByRole("separator", { name: "Resize the sidebar" });
     fireEvent.pointerDown(edge, { clientX: 240, button: 0 });
     act(() => {
-      window.dispatchEvent(new PointerEvent("pointermove", { clientX: 290 }));
+      window.dispatchEvent(new PointerEvent("pointermove", { clientX: 290, buttons: 1 }));
     });
     expect(document.querySelector(".app")).toHaveStyle({ "--sidebar-w": "290px" });
     expect(window.localStorage.getItem("echoledger-sidebar-width")).toBeNull();
     act(() => {
-      window.dispatchEvent(new PointerEvent("pointermove", { clientX: 900 }));
+      window.dispatchEvent(new PointerEvent("pointermove", { clientX: 900, buttons: 1 }));
     });
     expect(document.querySelector(".app")).toHaveStyle({ "--sidebar-w": "320px" });
     act(() => {

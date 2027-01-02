@@ -3530,8 +3530,9 @@ body.dragging-views .el-nav-row--end { display: block; min-block-size: var(--el-
 :root[data-theme="dark"] { --el-rec-last-mix: 9%; --el-rec-last-hover-mix: 12%; }
 .el-rec__hit { position: absolute; inset: 0; border: 0; padding: 0; background: transparent; border-radius: inherit; }
 .el-rec__hit:focus-visible { outline-offset: calc(var(--el-focus-offset) * -1); }
-/* The box: on hover and keyboard focus, always while selecting; it takes no room otherwise. */
-.el-rec__pick { position: relative; display: none; flex: none; }
+/* The box: on hover and keyboard focus, always while selecting. It stands in the mark's place and takes its width, so the row's
+   words stay where they are when the mouse comes. */
+.el-rec__pick { position: relative; display: none; flex: none; inline-size: var(--el-space-32); justify-content: center; }
 /* Just arrived in an open list: a short tint that fades, the row in its place (no slide, no jump). */
 .el-rec--fresh { animation: el-rec-fresh 1.6s ease-out; }
 @keyframes el-rec-fresh { from { background: var(--el-role-accent-soft); } to { background: transparent; } }
