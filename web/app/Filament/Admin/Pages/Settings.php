@@ -883,7 +883,8 @@ class Settings extends Page
         $same = fn (string $key): bool => trim((string) $values[$key]) === trim((string) ($saved[$key] ?? ''));
         $isSaved = MailSettings::server($values) === MailSettings::server($saved) && $password === $stored && $same('mail.from_address') && $same('mail.from_name');
         $this->testedNotSaved = false;
-        config(['mail.mailers.'.MailSettings::TEST_MAILER => MailSettings::mailerConfig($values, $password)]);
+        $mailer = (array) MailSettings::mailerConfig($values, $password);
+        config(['mail.mailers.'.MailSettings::TEST_MAILER => $mailer]);
         $from = MailSettings::from($values, app(MailSettings::class)->envFrom());
         $mail = new TestMail($host);
         if (filled($from['address'])) {
@@ -891,14 +892,14 @@ class Settings extends Page
         }
         try {
             Mail::mailer(MailSettings::TEST_MAILER)->to($to)->send($mail);
-            $isSaved ? app(MailWatch::class)->went() : $this->testedNotSaved = true;
+            $isSaved ? app(MailWatch::class)->went(MailSettings::mailbox($mailer)) : $this->testedNotSaved = true;
             app(AuditLog::class)->record('test_email_sent', (int) auth()->id(), null, "Test email sent through {$host}", ['host' => $host]);
             Notification::make()->title('Test email sent')
                 ->body("Sent to {$to} through {$host}. If it does not arrive, look in the spam folder and check the DNS records in docs/EMAIL_DNS.md.")
                 ->success()->send();
         } catch (Throwable $e) {
             if ($isSaved && $e instanceof TransportExceptionInterface) {
-                app(MailWatch::class)->failed($e);
+                app(MailWatch::class)->failed($e, MailSettings::mailbox($mailer));
             }
             $message = $e->getMessage();
             if (filled($password)) {

@@ -25,7 +25,8 @@ use Symfony\Component\Mailer\Transport\Smtp\Stream\SocketStream;
  */
 final class WatchedSmtpTransport extends EsmtpTransport
 {
-    public function __construct(EsmtpTransport $made, private readonly MailWatch $watch)
+    /** @param  string  $mailbox  which one it signs in to (MailSettings::mailbox()) */
+    public function __construct(EsmtpTransport $made, private readonly MailWatch $watch, private readonly string $mailbox)
     {
         $stream = $made->getStream();
         if (! $stream instanceof SocketStream) {
@@ -47,7 +48,7 @@ final class WatchedSmtpTransport extends EsmtpTransport
                 throw new LogicException('The framework made no SMTP transport.');
             }
 
-            return ($config['name'] ?? null) === MailSettings::TEST_MAILER ? $made : new self($made, app(MailWatch::class));
+            return ($config['name'] ?? null) === MailSettings::TEST_MAILER ? $made : new self($made, app(MailWatch::class), MailSettings::mailbox($config));
         });
     }
 
@@ -56,11 +57,11 @@ final class WatchedSmtpTransport extends EsmtpTransport
         try {
             parent::doSend($message);
         } catch (TransportExceptionInterface $e) {
-            $this->watch->failed($e);
+            $this->watch->failed($e, $this->mailbox);
 
             throw self::withoutItsWords($e);
         }
-        $this->watch->went();
+        $this->watch->went($this->mailbox);
     }
 
     /** The same kind of error, which the transport needs to know whether it can go on with this connection. */

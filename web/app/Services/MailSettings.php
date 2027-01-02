@@ -36,6 +36,15 @@ final class MailSettings
     /** The mailer of "Send a test email" and of a look at the mail server: made for the moment and forgotten right after. */
     public const TEST_MAILER = 'echoledger_test';
 
+    /** The mailbox that every mail of the site goes through (mailboxes()). */
+    public const SITE = 'site';
+
+    /** The mailbox of the .env file while Settings → Email has another one: only the alarms of the server go through it. */
+    public const ENV = 'env';
+
+    /** How long a mail waits for each answer of its mail server, in seconds. */
+    private const TIMEOUT = 15;
+
     /** @var array{default: mixed, smtp: mixed, from: mixed}|null */
     private ?array $original = null;
 
@@ -131,7 +140,7 @@ final class MailSettings
             'password' => $username !== '' ? $password : null,
             'require_tls' => $encryption === 'tls',
             'auto_tls' => $encryption !== 'none',
-            'timeout' => 15,
+            'timeout' => self::TIMEOUT,
             'local_domain' => parse_url((string) config('app.url'), PHP_URL_HOST) ?: null,
         ];
     }
@@ -227,11 +236,13 @@ final class MailSettings
     public function sendByEnv(string $to, string $subject, string $text): bool
     {
         $this->apply(); // from here on the .env configuration is remembered
-        if (($this->original['default'] ?? null) !== 'smtp') {
+        if (! $this->envSends()) {
             return false;
         }
         $from = $this->envFrom();
-        config(['mail.mailers.'.self::TEST_MAILER => $this->original['smtp']]);
+        $smtp = (array) ($this->original['smtp'] ?? []);
+        // Whoever meets a problem may wait for this mail: no longer than for one of the site.
+        config(['mail.mailers.'.self::TEST_MAILER => [...$smtp, 'timeout' => $smtp['timeout'] ?? self::TIMEOUT]]);
         try {
             Mail::mailer(self::TEST_MAILER)->raw($text, fn (Message $mail) => $mail->from((string) $from['address'], $from['name'] ?? null)->to($to)->subject($subject));
         } finally {
@@ -240,6 +251,45 @@ final class MailSettings
         }
 
         return true;
+    }
+
+    /** Whether the .env has a mail account of its own (sendByEnv()). Known once the settings were applied. */
+    public function envSends(): bool
+    {
+        return ($this->original['default'] ?? null) === 'smtp';
+    }
+
+    /**
+     * The mailboxes that an alarm can go through, as they stand now: SITE, and ENV where that is another one. Each by what
+     * mailbox() makes of it.
+     *
+     * @return array{site: string, env?: string}
+     */
+    public function mailboxes(): array
+    {
+        $site = self::mailbox((array) config('mail.mailers.'.(string) config('mail.default')));
+        $env = $this->envSends() ? self::mailbox((array) ($this->original['smtp'] ?? [])) : $site;
+
+        return $env === $site ? [self::SITE => $site] : [self::SITE => $site, self::ENV => $env];
+    }
+
+    /**
+     * What tells the mailbox of [$mailer] from any other: its server, port, user and encryption. It can be written down: nobody
+     * reads an address out of it.
+     *
+     * @param  array<string, mixed>  $mailer
+     */
+    public static function mailbox(array $mailer): string
+    {
+        $port = (int) ($mailer['port'] ?? 0);
+        // As the framework reads it: without a scheme, port 465 is TLS from the first byte.
+        $encryption = match (true) {
+            ($mailer['scheme'] ?? ($port === 465 ? 'smtps' : 'smtp')) === 'smtps' => 'ssl',
+            ($mailer['auto_tls'] ?? true) === false => 'none',
+            default => 'tls',
+        };
+
+        return hash_hmac('sha256', (string) json_encode([strtolower(trim((string) ($mailer['host'] ?? ''))), $port, trim((string) ($mailer['username'] ?? '')), $encryption]), (string) config('app.key'));
     }
 
     /**

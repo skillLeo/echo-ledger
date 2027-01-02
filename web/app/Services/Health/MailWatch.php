@@ -30,10 +30,13 @@ use Throwable;
  * It is over with a mail that went out, and with a good sign-in. But when the server let us in and refused our sender, a good
  * sign-in says nothing: then it is over with a mail that went out, or with a good sign-in after the settings were saved.
  *
+ * What is known is about one mailbox. The alarms of the server have a second one, of the .env file: ways() says which of the
+ * two an alarm can use.
+ *
  * It is kept with the alarms (ReservedFileStore), so a deploy does not forget it. It sends no mail and calls no alarm. What
  * the senders of mail and the pages call never throws: a mail that fails is never made worse by this.
  *
- * @phpstan-type Known array{since: int|null, let_in: bool, refused: int, looked: int, asked: bool, told: bool}
+ * @phpstan-type Known array{since: int|null, mailbox: string, let_in: bool, refused: int, looked: int, asked: bool, told: bool, shut: array<string, int>}
  */
 final class MailWatch
 {
@@ -46,6 +49,9 @@ final class MailWatch
     /** … only every so many: a wrong password tried all day long could make the provider lock the mailbox. */
     public const SELDOM = 30;
 
+    /** A mailbox that refused our sign-in counts as shut for so long: a look comes before, and the alarms' own is tried again then. */
+    private const SHUT_SECONDS = (self::SELDOM + self::EVERY) * 60;
+
     /** How long a look waits for each answer of the mail server. */
     public const SECONDS = 10;
 
@@ -57,12 +63,13 @@ final class MailWatch
     private const LOCK = 'alarms:mail-lock';
 
     /**
-     * since: when it began, null while mail goes. let_in: the server took the sign-in and refused the mail. refused: how many
-     * looks in a row were refused. looked: when the last look was. asked: look with the next minute. told: the bell says it.
+     * since: when it began, null while mail goes. mailbox: which one it is about (MailSettings::mailbox()). let_in: that one took
+     * the sign-in and refused the mail. refused: how many looks in a row were refused. looked: when the last look was. asked: look
+     * with the next minute. told: the bell says it. shut: the mailboxes that refused our sign-in, and when last.
      *
      * @var Known
      */
-    private const NOTHING = ['since' => null, 'let_in' => false, 'refused' => 0, 'looked' => 0, 'asked' => false, 'told' => false];
+    private const NOTHING = ['since' => null, 'mailbox' => '', 'let_in' => false, 'refused' => 0, 'looked' => 0, 'asked' => false, 'told' => false, 'shut' => []];
 
     public function __construct(private readonly MailSettings $mail, private readonly ActivityFeed $feed) {}
 
@@ -76,32 +83,59 @@ final class MailWatch
         });
     }
 
-    /** False while the mail server does not let the site in: a mail sent now is only one more refused sign-in. */
-    public function letsIn(): bool
+    /**
+     * Through which mailboxes an alarm can go now, in this order (MailSettings::SITE, ENV). None while each of them is shut: a
+     * mail would be one more wrong try.
+     *
+     * @return list<string>
+     */
+    public function ways(): array
     {
-        return self::safely(function (): bool {
+        return self::safely(function (): array {
+            $shut = self::stillShut($this->known()['shut']);
+            if ($shut !== []) {
+                $this->mail->apply(); // the settings as they are now: what is known of one mailbox holds back no other
+                if ($this->mail->customersHaveTheirOwn() === null) {
+                    // The database does not say what is saved: nothing is held back, and it goes by the .env.
+                    return [$this->mail->envSends() ? MailSettings::ENV : MailSettings::SITE];
+                }
+            }
+
+            return array_keys(array_diff($this->mail->mailboxes(), array_keys($shut)));
+        }) ?? [MailSettings::SITE, MailSettings::ENV];
+    }
+
+    /** [$mailbox] did not take a mail of the site. */
+    public function failed(TransportExceptionInterface $e, string $mailbox): void
+    {
+        self::safely(fn () => self::isOurs($e) ? $this->began($e, $mailbox) : null);
+    }
+
+    /** The mailbox of the .env did not take an alarm. That says nothing about the mails of the site. */
+    public function envFailed(TransportExceptionInterface $e): void
+    {
+        self::safely(function () use ($e): void {
+            $mailboxes = $this->mail->mailboxes();
+            $env = $mailboxes[MailSettings::ENV] ?? $mailboxes[MailSettings::SITE];
+            $this->change(static fn (array $known): array => [...$known, 'shut' => self::stillShut($known['shut'], $e, $env)]);
+        });
+    }
+
+    /** A mail of the site went out through [$mailbox]. */
+    public function went(string $mailbox): void
+    {
+        self::safely(function () use ($mailbox): void {
             $known = $this->known();
-
-            return $known['since'] === null || $known['let_in'];
-        }) ?? true;
-    }
-
-    /** The mail server did not take a mail of the site. */
-    public function failed(TransportExceptionInterface $e): void
-    {
-        self::safely(fn () => self::isOurs($e) ? $this->began($e) : null);
-    }
-
-    /** A mail of the site went out. */
-    public function went(): void
-    {
-        self::safely(fn () => $this->known()['since'] !== null ? $this->ended() : null);
+            if ($known['since'] !== null && $known['mailbox'] === $mailbox) {
+                $this->ended($mailbox);
+            }
+        });
     }
 
     /** The mail settings were saved: looked at with the next minute. What was refused before says nothing about them. */
     public function settingsSaved(): void
     {
-        self::safely(fn () => $this->change(static fn (array $known): array => [...$known, 'asked' => true, 'let_in' => false, 'refused' => 0]));
+        self::safely(fn () => $this->change(static fn (array $known): array => [...$known, 'asked' => true, 'let_in' => false, 'refused' => 0, 'shut' => []]));
     }
 
     /** Whether this minute has something to do: a look, or something to say in the bell. */
@@ -134,11 +168,11 @@ final class MailWatch
             try {
                 $in = $this->mail->signIn($seconds);
                 if ($in !== null) {
-                    $this->ended(bySignIn: $in);
+                    $this->ended($this->mail->mailboxes()[MailSettings::SITE], bySignIn: $in);
                 }
             } catch (TransportExceptionInterface $e) {
                 $in = false;
-                $this->began($e, looking: true);
+                $this->began($e, $this->mail->mailboxes()[MailSettings::SITE], looking: true);
             }
             $this->tell();
 
@@ -177,33 +211,53 @@ final class MailWatch
         return $e instanceof UnexpectedResponseException && in_array(self::lastWord($e), ['MAIL', 'RCPT', 'DATA', '.'], true);
     }
 
-    /** The site cannot send mail, for [$e]: now, or still. */
-    private function began(TransportExceptionInterface $e, bool $looking = false): void
+    /** Whether our sign-in was refused. No connection at all is no refusal: it locks no mailbox. */
+    private static function wasRefused(TransportExceptionInterface $e): bool
+    {
+        return $e->getCode() > 0 && ! $e instanceof UnexpectedResponseException;
+    }
+
+    /**
+     * Those of [$shut] that still count, and [$mailbox] when [$e] says that it refused our sign-in.
+     *
+     * @param  array<string, int>  $shut
+     * @return array<string, int>
+     */
+    private static function stillShut(array $shut, ?TransportExceptionInterface $e = null, string $mailbox = ''): array
+    {
+        $now = now()->getTimestamp();
+        $still = array_filter($shut, static fn (int $at): bool => $now - $at < self::SHUT_SECONDS);
+
+        return $e !== null && self::wasRefused($e) ? [...$still, $mailbox => $now] : $still;
+    }
+
+    /** The site cannot send mail through [$mailbox], for [$e]: now, or still. */
+    private function began(TransportExceptionInterface $e, string $mailbox, bool $looking = false): void
     {
         $new = false;
-        $this->change(function (array $known) use ($e, $looking, &$new): array {
+        $this->change(function (array $known) use ($e, $mailbox, $looking, &$new): array {
             $new = $known['since'] === null;
-            // No connection at all is no refusal: it locks no mailbox.
-            $refused = $looking && $e->getCode() > 0 && ! $e instanceof UnexpectedResponseException;
 
-            return [...$known, 'since' => $known['since'] ?? now()->getTimestamp(), 'let_in' => self::wasLetIn($e), 'refused' => $known['refused'] + ($refused ? 1 : 0)];
+            return [...$known, 'since' => $known['since'] ?? now()->getTimestamp(), 'mailbox' => $mailbox, 'let_in' => self::wasLetIn($e),
+                'refused' => $known['refused'] + ($looking && self::wasRefused($e) ? 1 : 0), 'shut' => self::stillShut($known['shut'], $e, $mailbox)];
         });
         if ($new) {
             Log::error('The site cannot send mail.', ['error' => class_basename($e), 'answer' => $e->getCode()]);
         }
     }
 
-    /** Mail goes again, or [$bySignIn] the server only let us in. */
-    private function ended(bool $bySignIn = false): void
+    /** [$mailbox], the one of the site, takes our mails again, or [$bySignIn] it only let us in. */
+    private function ended(string $mailbox, bool $bySignIn = false): void
     {
         $over = false;
-        $this->change(function (array $known) use ($bySignIn, &$over): array {
+        $this->change(function (array $known) use ($mailbox, $bySignIn, &$over): array {
+            $known = [...$known, 'refused' => 0, 'shut' => array_diff_key($known['shut'], [$mailbox => true])];
             if ($bySignIn && $known['let_in']) {
-                return [...$known, 'refused' => 0];
+                return $known;
             }
             $over = $known['since'] !== null;
 
-            return [...$known, 'since' => null, 'let_in' => false, 'refused' => 0];
+            return [...$known, 'since' => null, 'let_in' => false];
         });
         if ($over) {
             // A warning, because the live server writes nothing below that.

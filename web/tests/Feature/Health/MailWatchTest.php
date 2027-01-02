@@ -21,6 +21,7 @@ use Filament\Facades\Filament;
 use Illuminate\Console\Scheduling\Event as ScheduledEvent;
 use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Log\Events\MessageLogged;
+use Illuminate\Mail\Events\MessageSent;
 use Illuminate\Notifications\Messages\MailMessage;
 use Illuminate\Notifications\Notification;
 use Illuminate\Support\Carbon;
@@ -52,9 +53,13 @@ const MAIL_WATCH_PASSWORD = 'Right-pass-8821';
 beforeEach(function (): void {
     $this->travelTo(now()->startOfMinute());
     $this->server = new PretendMailServer;
+    $this->env = null;
 });
 
-afterEach(fn () => $this->server->stop());
+afterEach(function (): void {
+    $this->server->stop();
+    $this->env?->stop();
+});
 
 /**
  * The mail account of Settings → Email, at the pretended server.
@@ -67,6 +72,28 @@ function mailWatchAccount(object $test, array $other = [], string $password = MA
     app(SettingsRepository::class)->setMany(['mail.host' => '127.0.0.1', 'mail.port' => $test->server->port, 'mail.encryption' => 'none',
         'mail.username' => PretendMailServer::USER, 'mail.from_address' => 'codes@pretend.internal', ...$other]);
     app(MailSettings::class)->apply();
+}
+
+/**
+ * The mailbox of the .env, which is the alarms' own, at a second pretended server, or at [$port]. To be called before
+ * mailWatchAccount(), as the .env is there before anybody saves anything.
+ *
+ * @param  array<string, mixed>  $other
+ */
+function mailWatchEnv(object $test, string $does = 'takes', ?int $port = null, array $other = []): void
+{
+    $test->env = $port === null ? new PretendMailServer($does) : null;
+    config(['mail.default' => 'smtp', 'mail.from' => ['address' => 'alarms@pretend.internal', 'name' => 'Alarms'], 'mail.mailers.smtp' => ['transport' => 'smtp', 'scheme' => null, 'url' => null,
+        'host' => '127.0.0.1', 'port' => $port ?? $test->env->port, 'username' => 'alarms@pretend.internal', 'password' => 'Alarm-pass-5', 'timeout' => null, 'local_domain' => 'echoledger.test', ...$other]]);
+    app()->forgetInstance(MailSettings::class);
+    app()->forgetInstance('mail.manager');
+    Mail::clearResolvedInstances();
+}
+
+/** A problem of the server that an alarm is to tell of. Whether somebody was told. */
+function mailWatchAlarm(string $key = 'backup'): bool
+{
+    return ErrorAlerts::problem($key, 'Something did not finish', [], AlarmKind::Backup);
 }
 
 /** One mail of the site, sent at once. Whether it went. */
@@ -165,7 +192,7 @@ describe('a mail that could not be sent', function (): void {
         $e = new UnexpectedResponseException("Expected response code \"250\" but got code \"{$number}\", with message \"{$said}\".", $number);
         $e->appendDebug("[2027-01-02T07:00:00.000000Z] > MAIL FROM:<codes@pretend.internal>\n[2027-01-02T07:00:00.000000Z] < 250 Ok\n[2027-01-02T07:00:00.000000Z] > {$asked}\n[2027-01-02T07:00:00.000000Z] < {$said}\n");
 
-        app(MailWatch::class)->failed($e);
+        app(MailWatch::class)->failed($e, MailSettings::mailbox((array) config('mail.mailers.smtp')));
 
         expect(mailWatchSince() !== null)->toBe($ours);
     })->with([
@@ -502,6 +529,208 @@ describe('the alarms', function (): void {
 
         expect(ErrorAlerts::problem('backup', 'The backup did not finish', [], AlarmKind::Backup))->toBeTrue();
         Http::assertSentCount(1);
+    });
+});
+
+describe('the alarms and the mailbox of the .env, which is theirs', function (): void {
+    beforeEach(fn () => config(['echoledger.alerts.email' => 'owner@mailbox.internal']));
+
+    it('go through it when the mailbox of Admin refuses, and nothing else does', function (bool $known): void {
+        mailWatchEnv($this);
+        $this->server->does('refuses');
+        mailWatchAccount($this);
+        if ($known) {
+            mailWatchMinutes($this, 1);
+            $this->server->forget();
+        }
+        $said = [];
+        Event::listen(MessageLogged::class, function (MessageLogged $line) use (&$said): void {
+            $said[] = $line->message;
+        });
+        $went = [];
+        Event::listen(MessageSent::class, function (MessageSent $event) use (&$went): void {
+            $went[] = $event->message->getFrom()[0]->getAddress().' to '.$event->message->getTo()[0]->getAddress().', waits '.config('mail.mailers.'.MailSettings::TEST_MAILER.'.timeout');
+        });
+
+        expect(mailWatchAlarm())->toBeTrue()->and($this->env->heard('TAKEN'))->toBe(1)
+            ->and($this->server->heard('CONNECT'))->toBe($known ? 0 : 1)
+            ->and($said)->not->toContain('The mail about a problem of the server could not be sent.');
+
+        // A mail to a customer never goes there, whichever way it is sent, and for them the line in Admin stays. That one failed
+        // for good is an alarm again.
+        expect(mailWatchSend())->toBeFalse()->and($this->env->heard('TAKEN'))->toBe(1);
+        try {
+            Mail::to('person@mailbox.internal')->queue(new VerifyEmailMail('https://ledger.test/verify/1'));
+        } catch (TransportExceptionInterface) {
+        }
+        expect($went)->toBe(array_fill(0, 2, 'alarms@pretend.internal to owner@mailbox.internal, waits 15'))
+            ->and($this->env->heard('TAKEN'))->toBe(2)->and(mailWatchSince())->not->toBeNull();
+    })->with(['known before' => [true], 'found out by the alarm itself' => [false]]);
+
+    it('go through it too when the other one is away or does not take our sender', function (string $does): void {
+        mailWatchEnv($this);
+        $this->server->does($does);
+        mailWatchAccount($this);
+
+        expect(mailWatchAlarm())->toBeTrue()->and($this->env->heard('TAKEN'))->toBe(1)->and(mailWatchSince())->not->toBeNull();
+    })->with(['busy', 'sender']);
+
+    it('are held back while both refuse, and nobody tries a wrong password again', function (): void {
+        mailWatchEnv($this, 'refuses');
+        $this->server->does('refuses');
+        mailWatchAccount($this);
+        mailWatchMinutes($this, 1);
+
+        expect(mailWatchAlarm())->toBeFalse()->and(mailWatchAlarm('another'))->toBeFalse()->and(mailWatchAlarm('a third'))->toBeFalse()
+            ->and($this->env->heard('CONNECT'))->toBe(1);
+        $looks = 0;
+        foreach (range(1, 30) as $_) {
+            $looks += mailWatchLine()->filtersPass(app()) ? 1 : 0;
+            mailWatchMinutes($this, 1);
+            Artisan::call('echoledger:alarms');
+        }
+        expect($this->env->heard('CONNECT'))->toBe(1)->and($this->server->heard('CONNECT'))->toBeLessThanOrEqual(4);
+
+        // Somebody has to find out that it works again: one try about every half hour, for all of them together.
+        foreach (range(1, 120) as $_) {
+            mailWatchMinutes($this, 1);
+            Artisan::call('echoledger:alarms');
+        }
+        expect($this->env->heard('CONNECT'))->toBeLessThanOrEqual(5);
+    });
+
+    it('do not try the same mailbox a second time when it stands in both places', function (bool $known): void {
+        mailWatchEnv($this, port: $this->server->port, other: ['username' => PretendMailServer::USER, 'auto_tls' => false]);
+        $this->server->does('refuses');
+        mailWatchAccount($this);
+        if ($known) {
+            mailWatchMinutes($this, 1);
+        }
+        $this->server->forget();
+
+        expect(mailWatchAlarm())->toBeFalse()->and($this->server->heard('CONNECT'))->toBe($known ? 0 : 1);
+    })->with(['known before' => [true], 'found out by the alarm itself' => [false]]);
+
+    it('know the same mailbox however it is written down, and any other one', function (): void {
+        $admin = fn (array $other = []): string => MailSettings::mailbox((array) MailSettings::mailerConfig(['mail.host' => 'mail.pretend.internal', 'mail.port' => 465, 'mail.encryption' => 'ssl',
+            'mail.username' => PretendMailServer::USER, ...$other], 'one password'));
+        $env = fn (array $other = []): string => MailSettings::mailbox(['transport' => 'smtp', 'scheme' => null, 'host' => 'Mail.pretend.internal', 'port' => '465', 'username' => PretendMailServer::USER, 'password' => 'another', ...$other]);
+
+        expect($env())->toBe($admin())->and($env(['port' => 587]))->toBe($admin(['mail.port' => 587, 'mail.encryption' => 'tls']))
+            ->and($env(['scheme' => 'smtps', 'port' => 2465]))->toBe($admin(['mail.port' => 2465]))
+            ->and(array_unique([$env(), $env(['port' => 587]), $env(['host' => 'other.pretend.internal']), $env(['username' => 'alarms@pretend.internal']), $env(['port' => 587, 'auto_tls' => false]), $env(['port' => 587, 'scheme' => 'smtps'])]))->toHaveCount(6)
+            ->and($env())->toMatch('/^[0-9a-f]{64}$/');
+    });
+
+    it('are not held back by an old note when the database cannot be read: then they go by the .env', function (): void {
+        mailWatchEnv($this);
+        $this->server->does('refuses');
+        mailWatchAccount($this);
+        mailWatchMinutes($this, 1);
+        $this->server->forget();
+        $before = config('database.default');
+        config(['database.connections.away' => ['driver' => 'sqlite', 'database' => '/no/such/folder/db.sqlite'], 'database.default' => 'away']);
+        try {
+            expect(ErrorAlerts::problem('database', 'The database does not answer', [], AlarmKind::Database))->toBeTrue()
+                ->and($this->env->heard('TAKEN'))->toBe(1)->and($this->server->asked())->toBe([]);
+            // Also when that one was refused a moment ago: nothing is held back now.
+            $this->env->does('refuses');
+            Mail::purge('smtp'); // as another run of the server does: no connection that is signed in already
+            expect(mailWatchAlarm('one'))->toBeFalse();
+            $this->env->does('takes');
+            $this->travel(11)->minutes();
+            Artisan::call('echoledger:alarms');
+            expect($this->env->heard('TAKEN'))->toBe(2);
+        } finally {
+            config(['database.default' => $before]);
+        }
+        // That one works, and it is not the one that the mails to customers go through.
+        expect(mailWatchSince())->not->toBeNull();
+    });
+
+    it('are not held back by a note about another mailbox once the settings are others', function (Closure $change): void {
+        $this->env = new PretendMailServer('takes');
+        $this->server->does('refuses');
+        mailWatchAccount($this);
+        mailWatchMinutes($this, 1);
+        expect(mailWatchAlarm())->toBeFalse();
+        $this->server->forget();
+
+        $change($this);
+        Artisan::call('echoledger:alarms');
+        expect($this->env->heard('TAKEN') + $this->server->heard('TAKEN'))->toBe(1);
+    })->with([
+        'another server' => [fn (object $test) => app(SettingsRepository::class)->set('mail.port', $test->env->port)],
+        'another user' => [function (object $test): void {
+            $test->server->does('takes');
+            app(SettingsRepository::class)->set('mail.username', 'other@pretend.internal');
+        }],
+        'another password, saved on the page' => [function (object $test): void {
+            $test->server->does('takes');
+            $test->actingAs(Fx::superAdmin(), 'web');
+            WebProof::remember();
+            mailWatchPage()->fillForm(['mail_password' => MAIL_WATCH_PASSWORD])->call('save')->assertHasNoFormErrors();
+            // The page itself writes to the super admins about the change, with what was saved before.
+            $test->server->forget();
+        }],
+    ]);
+
+    it('that were held back go with the first good sign-in, and have not used up their place in the hour', function (): void {
+        config(['echoledger.alerts.per_hour' => 1]);
+        $this->travelTo(now()->startOfHour());
+        $this->server->does('refuses');
+        mailWatchAccount($this);
+        mailWatchMinutes($this, 2);
+        expect(mailWatchAlarm())->toBeFalse();
+        foreach (range(1, 20) as $_) {
+            mailWatchMinutes($this, 1);
+            Artisan::call('echoledger:alarms');
+        }
+        $this->server->does('takes');
+        app(MailWatch::class)->look();
+        Artisan::call('echoledger:alarms');
+        expect($this->server->heard('TAKEN'))->toBe(1);
+    });
+
+    it('that found out themselves that they are refused do not wait for their next try either', function (): void {
+        $this->server->does('refuses');
+        mailWatchAccount($this);
+        expect(mailWatchAlarm())->toBeFalse();
+        $this->travel(2)->minutes();
+
+        $this->server->does('takes');
+        app(MailWatch::class)->look();
+        Artisan::call('echoledger:alarms');
+        expect($this->server->heard('TAKEN'))->toBe(1);
+    });
+
+    it('that it is over is held back and sent in the same way', function (): void {
+        mailWatchAccount($this);
+        expect(mailWatchAlarm())->toBeTrue();
+        $this->server->does('refuses');
+        mailWatchMinutes($this, 6);
+        $this->server->forget();
+        ErrorAlerts::over('backup');
+        Artisan::call('echoledger:alarms');
+        expect($this->server->asked())->toBe([])->and(ErrorAlerts::isOpen('backup'))->toBeTrue();
+
+        $this->server->does('takes');
+        app(MailWatch::class)->look();
+        Artisan::call('echoledger:alarms');
+        expect($this->server->heard('TAKEN'))->toBe(1)->and(ErrorAlerts::isOpen('backup'))->toBeFalse();
+    });
+
+    it('leave a note that names no mailbox', function (): void {
+        mailWatchEnv($this, 'refuses');
+        $this->server->does('refuses');
+        mailWatchAccount($this);
+        mailWatchAlarm();
+
+        $note = (string) json_encode(Cache::store('array')->get('alarms:mail'));
+        expect(substr_count($note, '":'))->toBeGreaterThan(5);
+        foreach (['pretend', 'the-mailbox', 'alarms@', '127.0.0.1', (string) $this->server->port, (string) $this->env->port] as $name) {
+            expect($note)->not->toContain($name);
+        }
     });
 });
 
