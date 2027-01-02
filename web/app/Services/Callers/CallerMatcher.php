@@ -136,8 +136,9 @@ final class CallerMatcher
      * it the contact's language (when the recording has none).
      *
      * @param  array<string, mixed>|null  $caller  the validated `caller` object of a create or finish body
+     * @param  bool  $files  false: a person picked no project for it, so it stays in none; who called is stored all the same
      */
-    public function apply(CaptureSession $session, ?array $caller): void
+    public function apply(CaptureSession $session, ?array $caller, bool $files = true): void
     {
         if ($caller === null) {
             return;
@@ -153,7 +154,7 @@ final class CallerMatcher
             'caller_number' => $number,
             'caller_source' => is_string($caller['source'] ?? null) && in_array($caller['source'], self::SOURCES, true) ? $caller['source'] : null,
         ]);
-        if ($session->client_id === null && $match['client'] !== null) {
+        if ($files && $session->client_id === null && $match['client'] !== null) {
             $session->client_id = $match['client']->id;
             $session->filed_by = CaptureSession::FILED_BY_CONTACT;
         }

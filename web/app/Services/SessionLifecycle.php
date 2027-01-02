@@ -78,7 +78,9 @@ final class SessionLifecycle
             }
             $this->annotate($session, $data);
             // Since v1.5: a recording that ends without a project is filed by the title and app rules.
-            app(FilingRules::class)->apply($session);
+            if (! self::isPickedForNone($data)) {
+                app(FilingRules::class)->apply($session);
+            }
 
             return $session;
         });
@@ -151,9 +153,12 @@ final class SessionLifecycle
             }
             $locked->update($attributes);
             $this->annotate($locked, $data);
-            app(CallerMatcher::class)->apply($locked, is_array($data['caller'] ?? null) ? $data['caller'] : null);
+            $isForNone = self::isPickedForNone($data);
+            app(CallerMatcher::class)->apply($locked, is_array($data['caller'] ?? null) ? $data['caller'] : null, files: ! $isForNone);
             // Since v1.5: after the contact match, the title and app rules file a recording still in no project.
-            app(FilingRules::class)->apply($locked);
+            if (! $isForNone) {
+                app(FilingRules::class)->apply($locked);
+            }
 
             return $locked;
         });
@@ -264,6 +269,18 @@ final class SessionLifecycle
             : ! empty($data['skip_duplicate']) && $device->platform->sourceDevice() === SourceDevice::Desktop;
     }
 
+    /**
+     * Whether a person picked "No project" for it (`client_id: null` with `client_picked: true`, since 2.0.0-dv): then no caller
+     * and no rule files it. Null alone is not that: the computer app sends it with every recording that is in none. Nothing files
+     * a recording later, so this is not stored.
+     *
+     * @param  array<string, mixed>  $data
+     */
+    private static function isPickedForNone(array $data): bool
+    {
+        return array_key_exists('client_id', $data) && in_array($data['client_id'], [null, ''], true) && (bool) ($data['client_picked'] ?? false);
+    }
+
     /** Any ISO-8601 instant (any offset) as the UTC instant it names. */
     public static function utc(mixed $value): ?Carbon
     {
@@ -314,7 +331,7 @@ final class SessionLifecycle
             ]))->provider->value,
         ]);
         // Caller names (since v1.2): who the recording is with, matched to a client contact.
-        app(CallerMatcher::class)->apply($session, is_array($data['caller'] ?? null) ? $data['caller'] : null);
+        app(CallerMatcher::class)->apply($session, is_array($data['caller'] ?? null) ? $data['caller'] : null, files: ! self::isPickedForNone($data));
 
         return $session;
     }

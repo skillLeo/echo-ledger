@@ -6,6 +6,7 @@ use App\Enums\SessionStatus;
 use App\Enums\TranscriptKind;
 use App\Enums\TranscriptStatus;
 use App\Enums\WorkspaceRole;
+use App\Jobs\MakeAutoTitleJob;
 use App\Models\CaptureSession;
 use App\Models\Client;
 use App\Models\FilingRule;
@@ -15,8 +16,11 @@ use App\Services\ConsoleUploads;
 use App\Services\InterfaceFlags;
 use App\Services\SettingsRepository;
 use App\Services\ShareLinks;
+use App\Services\TranscriptStore;
 use App\Services\Workspaces\Workspaces;
 use App\Stt\Audio\AudioPrep;
+use App\Stt\Data\NormalizedTranscript;
+use App\Stt\Data\Segment;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Str;
@@ -344,3 +348,100 @@ it('knows everybody who says that a person picked the project, and every query t
         'Services/Projects/ProjectTree.php: client_id' => ['to the Inbox, without the mark'],
     ]));
 });
+
+/** The ways a recording is over, with "No project" picked on its card: what goes out beside the rest. */
+dataset('over', [
+    'the end of one whose captions put it into the project' => [fn (object $t, array $with): string => noProjectFinish($t, $t->asToken($t->token)->openSession(['client_id' => $t->project->id, 'source_app' => 'zoom']), $with)],
+    'the end of one that was in no project' => [fn (object $t, array $with): string => noProjectFinish($t, $t->asToken($t->token)->openSession(['source_app' => 'zoom']), $with)],
+    'one that is made when it is over' => [fn (object $t, array $with): string => ($t->send)(['source_app' => 'zoom', ...$with])],
+    'one that is made again, for its answer got lost' => [function (object $t, array $with): string {
+        $id = $t->asToken($t->token)->openSession(['client_ref' => 'lost-answer', 'client_id' => $t->project->id, 'source_app' => 'zoom']);
+        $t->asToken($t->token)->createSession(random_bytes(600), ['client_ref' => 'lost-answer', 'source_app' => 'zoom', ...$with])->assertOk()->assertJsonPath('session.id', $id);
+
+        return $id;
+    }],
+]);
+
+/** What would file it into the project by itself. */
+dataset('filers', [
+    'its caller is a contact' => [function (object $t): array {
+        $t->project->contacts()->create(['name' => 'Sara', 'phone' => '+923001234567', 'language' => 'ur']);
+
+        return ['caller' => ['name' => 'Sara', 'number' => '0300 1234567', 'source' => 'phone']];
+    }],
+    'its caller has the project\'s name' => [fn (object $t): array => ['caller' => ['name' => 'Acme', 'source' => 'whatsapp_notification']]],
+    'a rule for its title' => [fn (object $t): array => noProjectRule($t, 'title', 'weekly') + ['title' => 'Weekly call']],
+    'a rule for its app' => [fn (object $t): array => noProjectRule($t, 'app', 'zoom')],
+]);
+
+/** @param  array<string, mixed>  $with */
+function noProjectFinish(object $test, string $id, array $with): string
+{
+    $test->asToken($test->token)->postJson("/api/sessions/{$id}/finish", ['ended_at' => now()->toIso8601String(), 'duration_ms' => 60000, 'artifacts' => [Fixtures::artifact(random_bytes(600))], ...$with])->assertOk();
+
+    return $id;
+}
+
+/** @return array<string, mixed> */
+function noProjectRule(object $test, string $kind, string $value): array
+{
+    FilingRule::query()->create([...$test->mine, 'client_id' => $test->project->id, 'kind' => $kind, 'value' => $value, 'match_value' => $value]);
+
+    return [];
+}
+
+it('leaves it in no project when a person picked none, whoever called and whatever rule fits', function (Closure $over, Closure $filer) {
+    $with = $filer($this);
+    ($this->yes)($this->project)->assertOk();
+    $link = ($this->link)($this->project);
+
+    $id = $over($this, ['client_id' => null, 'client_picked' => true, ...$with]);
+
+    $session = CaptureSession::acrossPeople()->find($id);
+    expect([$session->client_id, $session->filed_by, $session->link_waits])->toBe([null, null, false])
+        // Who called is kept all the same.
+        ->and($session->caller_name)->toBe($with['caller']['name'] ?? null)
+        ->and($session->caller_number)->toBe($with['caller']['number'] ?? null)
+        ->and($session->speaker_names['Client'] ?? null)->toBe($with['caller']['name'] ?? null)
+        ->and($session->language)->toBe(isset($with['caller']['number']) ? 'ur' : null)
+        ->and(linkShows($this, $link, linkReady($this, $id)))->toBe(LINK_IS_SHUT);
+})->with('over')->with('filers');
+
+it('files it as before when nobody says that a person picked no project', function (array $says, Closure $filer) {
+    $with = $filer($this);
+    $id = ($this->send)([...$with, 'source_app' => 'zoom', ...$says]);
+    expect(CaptureSession::acrossPeople()->find($id)->client_id)->toBe($this->project->id);
+
+    $id = noProjectFinish($this, $this->asToken($this->token)->openSession(['source_app' => 'zoom']), [...$with, ...$says]);
+    expect(CaptureSession::acrossPeople()->find($id)->client_id)->toBe($this->project->id);
+})->with([
+    'only null, as the computer app always sends it' => [['client_id' => null]],
+    'null, and not picked' => [['client_id' => null, 'client_picked' => false]],
+    'an import that says nothing more' => [['client_id' => null, 'skip_duplicate' => true]],
+])->with('filers');
+
+it('says nothing with the mark alone: the recording stays where its captions put it, or is filed as before', function () {
+    noProjectRule($this, 'app', 'zoom');
+    foreach ([$this->top->id => $this->top->id, $this->project->id => null] as $is => $was) {
+        $id = noProjectFinish($this, $this->asToken($this->token)->openSession(['client_id' => $was, 'source_app' => 'zoom']), ['client_picked' => true]);
+        expect(CaptureSession::acrossPeople()->find($id)->client_id)->toBe($is);
+    }
+});
+
+/* Nothing files a recording later, so the choice needs no column of its own. Red here? Something files one later now. */
+it('stays in no project when its end is sent again and its transcript is made', function (Closure $filer) {
+    $says = ['client_id' => null, 'client_picked' => true, ...$filer($this)];
+    $id = noProjectFinish($this, $this->asToken($this->token)->openSession(['client_id' => $this->project->id, 'source_app' => 'zoom']), $says);
+    noProjectFinish($this, $id, ['client_id' => null, ...array_diff_key($says, ['client_picked' => true])]);
+
+    $session = CaptureSession::acrossPeople()->find($id);
+    $session->recordings()->delete();
+    $this->makeReadyRecording($session, Fixtures::audio(1000));
+    $session->update(['status' => SessionStatus::Processing]);
+    $transcript = $session->transcripts()->create(['kind' => TranscriptKind::Final, 'provider' => 'groq', 'status' => TranscriptStatus::Pending, 'language' => 'en']);
+    app(TranscriptStore::class)->complete($transcript, new NormalizedTranscript('The weekly call with Acme.', [new Segment(1, 'Client', 0, 3000, 'The weekly call with Acme.')], 'en'));
+    app()->call([new MakeAutoTitleJob($id), 'handle']);
+
+    expect($session->refresh()->status)->toBe(SessionStatus::Completed)
+        ->and([$session->client_id, $session->filed_by])->toBe([null, null]);
+})->with('filers');
