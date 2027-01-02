@@ -3,8 +3,8 @@
     Help & shortcuts (?), Settings and Collapse sidebar ([). 240 px, 200–320 by dragging its edge (double-click: 240),
     a 64 px icon rail with "[" or the button; Light, Dark or Soft grey (Settings › Appearance). Remembered per person.
     It keeps Filament's sidebar contract (filamentSidebar, $store.sidebar), so on phones it is the drawer "More" opens.
-    In the admin panel that Settings is the panel's own (since 2.4.1), for staff who may open it; one's own settings are
-    "My settings" under the round picture.
+    In the admin panel that Settings is the panel's own (since 2.4.1), for staff who may open it: a plain link, as the list
+    above has the same page and marks it. One's own settings are "My settings" under the round picture.
 --}}
 @php
     use App\Filament\Support\Shell;
@@ -214,7 +214,7 @@
                     <span class="el-sb-label">{{ __('Help & shortcuts') }}</span>
                     <kbd class="el-kbd el-sb-kbd" aria-hidden="true">?</kbd>
                 </button>
-                @php($onAccount = $adminSettings ? request()->routeIs('filament.admin.pages.settings') : request()->routeIs('filament.app.auth.profile', 'filament.app.pages.upgrade*', 'filament.app.pages.security'))
+                @php($onAccount = ! $adminSettings && request()->routeIs('filament.app.auth.profile', 'filament.app.pages.upgrade*', 'filament.app.pages.security'))
                 <a href="{{ $settingsUrl }}" @class(['el-sb-item', 'el-on' => $onAccount]) @if ($onAccount) aria-current="page" @endif x-bind:title="rail() ? @js(__('Settings')) : null">
                     @svg($onAccount ? 'heroicon-s-cog-6-tooth' : 'heroicon-o-cog-6-tooth', ['class' => 'el-sb-icon', 'aria-hidden' => 'true'])
                     <span class="el-sb-label">{{ __('Settings') }}</span>

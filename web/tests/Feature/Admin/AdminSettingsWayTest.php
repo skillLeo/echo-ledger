@@ -50,7 +50,9 @@ it('opens the settings of the admin panel from the bottom of its menu, for every
     $settings = Settings::getUrl(panel: 'admin');
 
     expect(settingsWayFooter($this, '/admin'))->toBe(['href' => $settings, 'here' => false])
-        ->and(settingsWayFooter($this, $settings))->toBe(['href' => $settings, 'here' => true]);
+        // While one is there, the entry in the list above is the one that is marked.
+        ->and(settingsWayFooter($this, $settings))->toBe(['href' => $settings, 'here' => false]);
+    expect(preg_match_all('/<a href="'.preg_quote($settings, '/').'"[^>]*aria-current="page"/', (string) $this->get($settings)->getContent()))->toBe(1);
 })->with(['a super admin' => [null], 'staff who manage settings' => [['settings.manage']]]);
 
 it('keeps the person\'s own settings there for staff who may not open those', function () {
