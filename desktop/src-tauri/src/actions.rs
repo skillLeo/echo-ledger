@@ -305,7 +305,6 @@ pub(crate) async fn ensure_server_session(app: &AppHandle, info: &crate::audio::
     };
     let (response, cleared) = crate::net::api::with_client_fallback(info.client_id.clone(), |client| {
         let (api, mut request) = (api.clone(), request.clone());
-        request.client_picked &= client.is_some();
         request.client_id = client;
         async move { api.open_session(&request).await }
     })
@@ -6613,6 +6612,9 @@ mod record_here_tests {
         assert_eq!(take_once_or(&once, default), Some(IntoProject { id: "acme".into(), is_picked: true }));
         assert_eq!(take_once_or(&once, default), Some(IntoProject { id: "default".into(), is_picked: false }));
         assert!(body(code(), "pub(crate) fn recording_project(").contains("state.settings().client_id.clone().map(IntoProject::by_itself)"));
+        // A picked project that is gone when the session is opened: the person's choice all the same (2.0.0-dv).
+        let opens = body(code(), "pub(crate) async fn ensure_server_session(");
+        assert!(opens.contains("request.client_id = client;") && !opens.contains("client_picked &="), "{opens}");
         // Nothing else says so: every other way that sets a project for the next start hands on what it was told.
         for (file, sets) in [("app_life/goes_on.rs", "clone_from(&was.project)"), ("said_yes/gate.rs", "= wants.project;")] {
             let other = std::fs::read_to_string(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src").join(file)).unwrap();

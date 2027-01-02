@@ -1208,7 +1208,17 @@ fn a_project_picked_for_a_waiting_recording_goes_to_the_server_as_picked_and_its
     files.assign_client("m", Some("JAMES".into()), Some("James".into())).unwrap();
     assert_eq!((upload(&files).client_id.as_deref(), upload(&files).picked_client.as_deref()), (Some("JAMES"), Some("JAMES")));
     files.assign_client("m", None, None).unwrap();
-    assert_eq!((upload(&files).client_id, upload(&files).picked_client), (None, None));
+    assert_eq!((upload(&files).client_id, upload(&files).picked_client, upload(&files).picked_none), (None, None, true), "No project is a choice");
+    files.assign_client("m", Some("JAMES".into()), Some("James".into())).unwrap();
+    assert!(!upload(&files).picked_none);
+    // A picked project that is deleted on the server while it waits: still nobody else's to file.
+    files.forget_client("JAMES").unwrap();
+    assert_eq!((upload(&files).client_id, upload(&files).picked_client.as_deref()), (None, Some("JAMES")));
+    // One from before: nobody knows.
+    let mut older = serde_json::to_value(files.load().find("m").unwrap()).unwrap();
+    older.as_object_mut().unwrap().retain(|key, _| !key.starts_with("picked"));
+    let older = serde_json::from_value::<PendingDecision>(older).unwrap();
+    assert_eq!((older.picked_client, older.picked_none), (None, false));
 }
 
 #[test]

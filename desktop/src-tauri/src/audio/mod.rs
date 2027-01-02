@@ -90,9 +90,10 @@ impl IntoProject {
     }
 }
 
-/// Whether a person picked the project a recording is in: `picked` is the one they picked, and it can lie in another one since.
+/// Whether a person picked the place a recording is in: `picked` is the project they picked, and it can lie in another one since.
+/// In none although one was picked: that one is gone, and no caller and no rule may pick another (contract 2.0.0-dv).
 pub fn is_picked(client_id: Option<&str>, picked: Option<&str>) -> bool {
-    client_id.is_some() && client_id == picked
+    client_id.map_or(picked.is_some(), |id| picked == Some(id))
 }
 
 #[derive(Clone, Debug, Serialize)]

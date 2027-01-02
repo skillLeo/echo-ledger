@@ -138,6 +138,9 @@ pub struct PendingDecision {
     /// The project a person picked for it (`PendingUpload::picked_client`).
     #[serde(default)]
     pub picked_client: Option<String>,
+    /// A person picked "No project" for it (`PendingUpload::picked_none`).
+    #[serde(default)]
+    pub picked_none: bool,
     #[serde(default)]
     pub client_name: Option<String>,
     pub started_at: String,
@@ -215,6 +218,7 @@ impl PendingDecision {
             title: None,
             client_id: info.client_id.clone(),
             picked_client: info.picked_client.clone(),
+            picked_none: false,
             client_name: input.client_name.filter(|_| info.client_id.is_some()),
             started_at: info.started_at.to_rfc3339(),
             ended_at: finished.ended_at.to_rfc3339(),
@@ -329,6 +333,7 @@ impl PendingDecision {
             title: Some(RECOVERED_TITLE.into()),
             client_id: None,
             picked_client: None,
+            picked_none: false,
             client_name: None,
             started_at: started_at.to_rfc3339(),
             ended_at: ended_at.to_rfc3339(),
@@ -419,6 +424,7 @@ impl PendingDecision {
             source_app: self.source_app.clone(),
             client_id: self.client_id.clone(),
             picked_client: self.picked_client.clone(),
+            picked_none: self.picked_none,
             started_at: self.started_at.clone(),
             ended_at: self.ended_at.clone(),
             duration_ms: self.duration_ms,
@@ -663,6 +669,7 @@ impl DecisionFiles {
         self.update(id, |d| {
             d.client_name = client_name.filter(|_| client_id.is_some());
             d.picked_client.clone_from(&client_id);
+            d.picked_none = client_id.is_none();
             d.client_id = client_id;
         })
     }
