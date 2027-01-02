@@ -4737,6 +4737,11 @@ html[lang='ur'] .v2-library .v2-row-length {
         display: none;
     }
 
+    /* The tall strokes of the Urdu title end under the page's top bar, which would cut them off. */
+    html[lang='ur'] .v2-lib-crumbs {
+        padding-block-start: var(--el-space-8);
+    }
+
     /* Nothing that is said here ends in "…": a sentence goes on in the next line, and a time that has no room beside its
        word stands under it. */
     .v2-way-row:not(.is-ready) .v2-way-says {
@@ -4837,6 +4842,11 @@ html[lang='ur'] .v2-library .v2-row-length {
 .v2-status.is-way {
     min-width: 0;
     font-variant-numeric: tabular-nums;
+}
+
+/* Files on their way stand over the list and count in its tab: the list's own "Showing …" would say another number. */
+.v2-library:has([data-importing-over]) .fi-pagination-overview {
+    display: none;
 }
 
 /* A file's name gets shorter in its middle: its end, the time and "(1)", tells it from the next one. */

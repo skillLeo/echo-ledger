@@ -234,5 +234,23 @@
         return cut ? [all.slice(0, cut).join(''), all.slice(cut).join('')] : [name, ''];
     }
 
-    return { halves, restOf, median, nextPace, secondsLeft, perMinute, secondsToReady, isLong, nextSaid, nextStep, knownOf, lineFor, FEW, folded, isFilm, QUIET_S, unfinished };
+    /**
+     * The files of a page in the order they stand: those chosen while an upload that stopped stood here ([front]: in which
+     * turn) directly under the bar that uploads them, the newest turn first and each turn in its own order; then, after the
+     * person's others, the rest as they were chosen.
+     */
+    function inOrder(files) {
+        return { first: files.filter((f) => f.front).sort((a, b) => b.front - a.front), rest: files.filter((f) => ! f.front) };
+    }
+
+    /**
+     * Whether the server threw a file away that this page had sent in full ([sentAt], 0: not yet): over 20 MB it answers at
+     * once and puts the file together later, and what is damaged or no sound goes then. [item] is its newest word of the
+     * upload. One from before the file was sent (an earlier try had failed) counts for nothing; it writes whole seconds.
+     */
+    function thrownAway(item, sentAt) {
+        return !! item && item.step === 'upload' && !! item.stopped && sentAt > 0 && item.at - item.quiet * 1000 >= sentAt - 1000;
+    }
+
+    return { thrownAway, inOrder, halves, restOf, median, nextPace, secondsLeft, perMinute, secondsToReady, isLong, nextSaid, nextStep, knownOf, lineFor, FEW, folded, isFilm, QUIET_S, unfinished };
 });

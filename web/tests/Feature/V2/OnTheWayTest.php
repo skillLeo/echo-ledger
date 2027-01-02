@@ -22,6 +22,7 @@ use App\Models\Recording;
 use App\Models\SessionOpen;
 use App\Models\User;
 use App\Models\Workspace;
+use App\Services\ChunkedUploadService;
 use App\Services\ConsoleUploads;
 use App\Services\CredentialVault;
 use App\Services\InterfaceFlags;
@@ -145,6 +146,20 @@ it('says how long nothing new came of an upload, and when the server puts it tog
         ->and($items[2])->toMatchArray(['there' => false, 'percent' => 0]);
 });
 
+it('says that a big file did not arrive when the server threw it away after all of it was sent', function () {
+    // Over 20 MB the browser hears 202 and the file is put together later; damaged or no sound, it is thrown away then.
+    $up = wayUpload($this->owner, 'Long meeting.mp4', 10, [], ['upload_status' => UploadStatus::Assembling]);
+    $good = wayUpload($this->owner, 'Other meeting.mp4', 10, [], ['upload_status' => UploadStatus::Assembling]);
+    expect(array_column(wayFeed(Livewire::test(ListCaptureSessions::class)->html())['items'], 'stopped'))->toBe([false, false]);
+
+    Carbon::setTestNow(now()->addSeconds(40));
+    app(ChunkedUploadService::class)->discard($up->recordings()->first(), ChunkedUploadService::VERIFICATION_FAILED);
+    [$lost, $there] = wayFeed(Livewire::test(ListCaptureSessions::class)->html())['items'];
+    // What the page that sent it goes by (on-the-way-core.cjs thrownAway): it stopped, and just now.
+    expect($lost)->toMatchArray(['id' => (string) $up->id, 'step' => 'upload', 'stopped' => true, 'there' => false, 'percent' => 0, 'quiet' => 0])
+        ->and($there)->toMatchArray(['id' => (string) $good->id, 'stopped' => false, 'there' => true]);
+});
+
 it('knows a person\'s first file, and a search that finds nothing from a Library with nothing in it', function () {
     wayUpload($this->owner, 'First.ogg', 4);
     $page = Livewire::test(ListCaptureSessions::class);
@@ -195,6 +210,9 @@ it('counts an upload that stopped under Needs you, and its list shows it', funct
     expect(wayBadges())->toBe(['needs' => 2, 'unread' => 0, 'rail' => 2]);
     $html = Livewire::withQueryParams(['tab' => 'needs_you'])->test(ListCaptureSessions::class)->html();
     expect(array_column(wayFeed($html)['items'], 'id'))->toBe([(string) $stopped->id, (string) $damaged->id]);
+    // The tab counts them; the list's own "Showing …" under it would say another number, so it goes while they stand there.
+    expect($html)->toContain('data-importing-over');
+    expect(Livewire::withQueryParams(['tab' => 'unread'])->test(ListCaptureSessions::class)->html())->not->toContain('data-importing-over');
     // Under them it never says that there is nothing (the group hides it, data-first).
     expect(wayFeed($html)['first'])->toBeTrue();
     expect(array_column(Livewire::withQueryParams(['tab' => 'needs_you'])->test(ListCaptureSessions::class)->instance()->libraryTabs(), 'count', 'key')['all'])->toBe(2);
@@ -442,7 +460,7 @@ it('says on its page which tab has to stay open, and shows nothing that is not t
     $session = wayUpload($this->owner, 'Site visit.mp4', 4);
     $html = fn (): string => html_entity_decode(Livewire::test(ViewCaptureSession::class, ['record' => $session->id])->html(), ENT_QUOTES);
     // Leaving the page that sends a file stops it, so this page is always another tab than that one.
-    expect($html())->toContain('It is uploaded in another tab. Keep that tab open.')->not->toContain('You can close this tab')
+    expect($html())->toContain('It is still uploading in another tab. Keep that tab open.')->not->toContain('You can close this tab')
         ->not->toContain('Share links')->toContain('<p class="el-meta-line" x-show="d.segments.length">')->toMatch('~v2-steps-row.*?</ol>\s*(?:<!--.*?-->\s*)*<span class="v2-steps-when" data-ready-in>~s');
 
     wayTranscript($session, TranscriptStatus::Processing);

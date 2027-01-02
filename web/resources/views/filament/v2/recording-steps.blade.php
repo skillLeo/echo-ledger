@@ -50,7 +50,7 @@
             @if ($waits !== null)
                 <span>{{ $waits }}</span>
             @elseif ($upload !== null)
-                <span data-steps-tab>{{ __('It is uploaded in another tab. Keep that tab open.') }}</span>
+                <span data-steps-tab>{{ __('It is still uploading in another tab. Keep that tab open.') }}</span>
             @elseif ($way !== null && $way['step'] !== 'upload')
                 <span data-steps-tab>{{ __('You can close this tab. The rest goes on by itself.') }}</span>
             @endif

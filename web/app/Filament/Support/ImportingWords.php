@@ -45,6 +45,7 @@ final class ImportingWords
             'remove' => __('Remove'),
             'again' => __('Try again'),
             'choose' => __('Choose file'),
+            'different' => __(':size · A different file, so it is uploaded as a new one.'),
             'all' => __('Show all'),
             'less' => __('Show less'),
             'upload' => __('Upload :files'),

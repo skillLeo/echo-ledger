@@ -65,6 +65,10 @@
             swap: null,
             /** The uploads the person took out, by their recordings, until the server has forgotten them. */
             taken: [],
+            /** The recordings whose sound this page sent in full and the server threw away afterwards. */
+            lost: [],
+            /** How often files were chosen while an upload that stopped stood here (core.inOrder). */
+            turns: 0,
             /** When Upload was pressed last. */
             begun: 0,
             /** The time an upload of another browser is looked at again. */
@@ -87,6 +91,7 @@
             },
             destroy() {
                 clearInterval(this.timer);
+                clearTimeout(this.lookTimer);
                 (this.off || []).forEach((off) => typeof off === 'function' && off());
             },
 
@@ -98,12 +103,12 @@
                 if (now !== null && (this.held === null || now.join() !== this.held.join())) this.held = now;
                 this.tell();
             },
-            /** The tab of an upload begun in this browser is closed: the server hears it once, so Needs you counts it at once. */
+            /** The tab of an upload begun in this browser is closed: the server hears it once, so Needs you counts it at once. Never one this page sends or has sent. */
             tell() {
                 if (this.held === null || ! group || ! group.$wire) return;
                 const mine = uploads.mine();
                 this.held.forEach((id) => this.told.delete(id));
-                const ended = this.asks.filter((id) => mine.includes(id) && ! this.held.includes(id) && ! this.told.has(id) && ! this.files.some((f) => f.session === id && this.going(f)));
+                const ended = this.asks.filter((id) => mine.includes(id) && ! this.held.includes(id) && ! this.told.has(id) && ! this.files.some((f) => f.session === id && (this.going(f) || f.state === 'done')));
                 if (ended.length === 0) return;
                 ended.forEach((id) => this.told.add(id));
                 group.$wire.wayStopped(ended);
@@ -120,7 +125,12 @@
                 this.tell();
                 // The Upload page has no list: what becomes of a file is the Library's to say. Only what stopped stands there.
                 if (! feed.items) {
-                    this.items = feed.unfinished.map((i) => ({ ...i, at: now })).filter((i) => this.unfinished(i) === 'stopped' || this.files.some((f) => f.session === i.id));
+                    const all = feed.unfinished.map((i) => ({ ...i, at: now }));
+                    this.handOver(all);
+                    // Nothing asks by itself on that page: while a big file is put together it looks again, as that can still fail.
+                    clearTimeout(this.lookTimer);
+                    if (this.files.some((f) => f.state === 'done' && all.some((i) => i.id === f.session && i.there))) this.lookTimer = setTimeout(() => group.$wire.$refresh(), 5000);
+                    this.items = all.filter((i) => this.unfinished(i) === 'stopped' || this.files.some((f) => f.session === i.id));
                     return;
                 }
                 way.heard();
@@ -142,6 +152,7 @@
                     if (ended.get(f.session)?.ready && ! f.gone) list.push(ready({ id: f.session, name: this.bare(f.name) }));
                     else if (ended.has(f.session) || now - f.doneAt > 10000) f.gone = true;
                 }
+                this.handOver(list);
                 feed.items.forEach((i) => way.hear(i.id, i.step ? i : null, now));
                 const before = this.before;
                 const moved = list.length < this.items.length;
@@ -150,6 +161,19 @@
                 this.hold();
                 this.look();
                 if (before && moved) drawn().then(() => this.glide(before));
+            },
+            /** A file this page sent in full and the server threw away: its row is the server's again, as after a reload. */
+            handOver(items) {
+                const gone = this.files.filter((f) => f.state === 'done' && core.thrownAway(items.find((i) => i.id === f.session), f.sentAt));
+                if (gone.length === 0) return;
+                for (const f of gone) {
+                    this.letGo(f);
+                    this.held = (this.held || []).filter((id) => id !== f.session);
+                    this.lost = [...this.lost.filter((id) => id !== f.session), f.session];
+                    const item = items.find((i) => i.id === f.session);
+                    this.say(item.name, this.lineOf({ f: null, item }));
+                }
+                this.files = this.files.filter((f) => ! gone.includes(f));
             },
             /** Each second: how fast a file goes up, what its row's end says, and which uploads are sent from this browser. */
             tick() {
@@ -203,14 +227,17 @@
 
             // ---- The rows ----------------------------------------------------------------------------------------------
 
-            /** The files of this page in the order they were chosen, after the person's others. None stands twice. */
+            /** The files of this page in the order they were chosen, after the person's others; those chosen beside one that stopped, over them. None stands twice. */
             get rows() {
                 const files = this.files.filter((f) => f.state !== 'cancelled' && ! f.gone);
                 const here = new Map(files.filter((f) => f.session).map((f) => [f.session, f]));
                 const items = new Map(this.items.map((i) => [i.id, i]));
+                const own = core.inOrder(files);
+                const rowOf = (f) => same('f' + f.key, f.session || null, f, (f.session && items.get(f.session)) || null);
                 return [
+                    ...own.first.map(rowOf),
                     ...this.items.filter((i) => ! here.has(i.id) && ! this.taken.includes(i.id)).map((item) => same('s' + item.id, item.id, null, item)),
-                    ...files.map((f) => same('f' + f.key, f.session || null, f, (f.session && items.get(f.session)) || null)),
+                    ...own.rest.map(rowOf),
                 ];
             },
             /** Where a row is: chosen, waiting, up, stopped, server. */
@@ -244,7 +271,8 @@
             get note() {
                 if (this.files.some((f) => this.going(f))) return this.w.keepOpen;
                 const sent = this.files.filter((f) => f.state === 'done' && ! f.gone);
-                return sent.length && ! this.files.some((f) => ['waiting', 'failed'].includes(f.state) || this.halted(f)) && ! sent.every((f) => this.items.some((i) => i.id === f.session && i.ready)) ? this.w.mayClose : '';
+                return sent.length && ! this.files.some((f) => ['waiting', 'failed'].includes(f.state) || this.halted(f)) && ! sent.every((f) => this.items.some((i) => i.id === f.session && i.ready))
+                    && ! this.items.some((i) => this.lost.includes(i.id) && i.step === 'upload' && ! sent.some((f) => f.session === i.id)) ? this.w.mayClose : '';
             },
             fill: way.fill,
             /** A file's name as the server makes its title of it (ConsoleUploads::titleFromFileName). */
@@ -271,7 +299,7 @@
                 if (f) {
                     const percent = this.percent(f) + '%';
                     switch (f.state) {
-                        case 'waiting': return this.size(f.size);
+                        case 'waiting': return f.other ? this.fill(w.different, { size: this.size(f.size) }) : this.size(f.size);
                         case 'queued': return w.queued;
                         case 'hashing': return f.hashed === null ? w.hashing : this.fill(w.hashingPart, { percent: this.percent(f) });
                         case 'starting': return w.starting;
@@ -424,6 +452,9 @@
 
             add(list) {
                 const known = new Set(this.files.map((f) => f.key));
+                // One that left this list (it is its day's, or not in the view that is open) can be chosen again.
+                this.files = this.files.filter((f) => ! f.gone);
+                const turn = this.rows.some((row) => this.at(row) === 'stopped') ? ++this.turns : 0;
                 base.add.call(this, list);
                 const added = this.files.filter((f) => ! known.has(f.key));
                 const wants = this.wants;
@@ -431,12 +462,15 @@
                 this.wants = this.swap = null;
                 if (swap && added.length) this.dismiss(swap);
                 for (const f of added) {
-                    Object.assign(f, { session: null, pace: null, doneAt: 0, told: '', gone: false, unreadable: false, maybe: null, waits: false });
+                    Object.assign(f, { session: null, pace: null, doneAt: 0, told: '', gone: false, unreadable: false, maybe: null, waits: false, front: 0, asked: !! wants, other: false, sentAt: 0 });
                     if (f.state !== 'waiting') continue;
+                    f.front = turn;
                     // It may be the rest of an upload that stopped: of the one whose row asked for it, or of one with its name and
                     // size. Only its hash says so (open): until then it is looked at, and nothing of it is sent.
                     const row = [wants, ...this.items].find((i) => i && i.step === 'upload' && i.size === f.size && (i === wants || i.file === f.name) && ! this.taken.includes(i.id) && this.unfinished(i) !== 'up');
                     if (row && ! this.files.some((o) => o !== f && [o.session, o.maybe].includes(row.id))) Object.assign(f, { maybe: row.id, session: row === wants ? row.id : null, state: 'queued', message: '' });
+                    // Asked for by a stopped upload's Choose file, and not even as large: another file.
+                    else if (! row) f.other = f.asked;
                 }
                 this.pump();
             },
@@ -447,6 +481,7 @@
                     const is = upload ? core.restOf(upload, { sha: f.sha, project: this.clientId, language: this.language }) : 'other';
                     Object.assign(f, { maybe: null, session: is === 'other' ? null : upload.id, clientId: this.clientId || null, language: this.language || null });
                     if (is !== 'goes') {
+                        f.other = is === 'other' && f.asked;
                         f.waits = true;
                         throw new Error('');
                     }
@@ -455,6 +490,8 @@
             },
             async run(f) {
                 await base.run.call(this, f);
+                // What the server says of it from now on counts (handOver).
+                if (f.state === 'done') f.sentAt = Date.now();
                 // Another file, or meant for somewhere else now: it is ready to upload, as every file that was just chosen.
                 if (f.waits) Object.assign(f, { waits: false, state: 'waiting', message: '' });
             },

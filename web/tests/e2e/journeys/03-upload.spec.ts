@@ -83,6 +83,8 @@ test('says what is true when the tab of an upload is closed, and goes on with th
         await needs.goto('/app/sessions?tab=needs_you');
         await expect(needs.locator('[data-way="stopped"]').filter({ hasText: title })).toBeVisible({ timeout: 3_000 });
     }).toPass({ timeout: 20_000 });
+    // One number for all that stands there, the tab's: none under the list that counts only the list.
+    await expect(needs.locator('.fi-pagination-overview:visible')).toHaveCount(0);
     await needs.close();
 
     const heading = await other.locator('#v2-way-title span').first().innerText();
@@ -98,6 +100,11 @@ test('says what is true when the tab of an upload is closed, and goes on with th
     await choose(another);
     await expect(row.and(other.locator('[data-way="chosen"]'))).toHaveCount(1);
     await expect(row.and(other.locator('[data-way="stopped"]'))).toHaveCount(1);
+    // Directly under the bar that uploads it, and it says why it does not go on by itself.
+    await expect(other.locator('.v2-way-row').first()).toHaveAttribute('data-way', 'chosen');
+    const why = await other.evaluate(() => (window as any).Alpine.$data(document.querySelector('[data-uploader]')).w.different.split(' · ')[1] as string);
+    expect(why).toBeTruthy();
+    await expect(other.locator('.v2-way-row').first().locator('.v2-way-says')).toContainText(why);
     expect(sent).toEqual([]);
     // Nothing is on its way, so the heading doesn't say so (the same words as over the stopped one alone).
     await expect(other.locator('#v2-way-title span').first()).toHaveText(heading);
@@ -109,4 +116,47 @@ test('says what is true when the tab of an upload is closed, and goes on with th
     await expect(row).toHaveCount(1);
     await expect(row).not.toHaveAttribute('data-way', 'stopped');
     await expect(row.or(other.locator('.v2-lib-row').filter({ hasText: title })).first()).toBeVisible();
+});
+
+test('takes "Uploaded" back when the server throws a big file away afterwards, and the same file can be sent again', async ({ page }, testInfo) => {
+    const [lost, good] = ['Thrown away', 'Well arrived'].map((name) => `${name} ${testInfo.project.name} ${Date.now()}`);
+    // Two sounds of their own in every run: the server knows a file it has had.
+    const pitch = 1_000 + Math.floor(Math.random() * 3_000);
+    const file = (title: string, hertz: number) => ({ name: `${title}.wav`, mimeType: 'audio/wav', buffer: toneWav(3, 16_000, hertz) });
+    const thrown = file(lost, pitch);
+    // As for a file over 20 MB: all of it is there, and it is put together later.
+    await page.route('**/admin-upload/recordings/*/complete', (route) => route.fulfill({ status: 202, contentType: 'application/json', body: JSON.stringify({ status: 'assembling' }) }));
+    await page.goto('/app/sessions');
+    await page.locator('[data-uploader] input[type=file]').first().setInputFiles([thrown, file(good, pitch + 3_500)]);
+    await page.locator('[data-way-start]').click();
+    const row = (title: string) => page.locator('[data-way]').filter({ hasText: title });
+    // With what other tests left behind they are more than three, and fold into one line.
+    await page.evaluate(() => { (window as any).Alpine.$data(document.querySelector('[data-uploader]')).unfolded = true; });
+    await expect(row(lost)).toHaveAttribute('data-way', 'server');
+    await expect(row(good)).toHaveAttribute('data-way', 'server');
+    await expect(page.locator('[data-way-note]')).toBeVisible();
+
+    // From here on the server's word is this test's: it has thrown the one away and still has the other.
+    await expect.poll(() => page.evaluate(() => document.querySelector<HTMLElement>('[data-importing-feed]')!.dataset.importingFeed), { timeout: 20_000 }).toContain(lost);
+    await expect.poll(() => page.evaluate(() => document.querySelector<HTMLElement>('[data-importing-feed]')!.dataset.importingFeed), { timeout: 20_000 }).toContain(good);
+    await page.route(/livewire.*update/, () => new Promise(() => {}));
+    await page.waitForTimeout(1_500);
+    await page.evaluate((title) => {
+        const feed = document.querySelector<HTMLElement>('[data-importing-feed]')!;
+        const data = JSON.parse(feed.dataset.importingFeed!);
+        for (const item of data.items) Object.assign(item, item.name === title ? { stopped: true, there: false, percent: 0, quiet: 0 } : { there: true, quiet: 1 });
+        feed.dataset.importingFeed = JSON.stringify(data);
+        (window as any).Alpine.$data(document.querySelector('[data-uploader]')).read();
+    }, lost);
+    await expect(row(lost)).toHaveCount(1);
+    await expect(row(lost)).toHaveAttribute('data-way', 'stopped');
+    await expect(row(lost).locator('[data-way-again]')).toBeVisible();
+    await expect(page.locator('[data-way-note]')).toBeHidden();
+    await expect(row(good)).toHaveAttribute('data-way', 'server');
+
+    // Its button asks for the file, and the same one goes up again: it is not "already in this list".
+    const [picker] = await Promise.all([page.waitForEvent('filechooser'), row(lost).locator('[data-way-again]').click()]);
+    await picker.setFiles(thrown);
+    await expect(row(lost)).toHaveCount(1);
+    await expect(row(lost)).toHaveAttribute('data-way', 'server');
 });

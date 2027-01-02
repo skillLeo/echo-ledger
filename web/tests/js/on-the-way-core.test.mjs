@@ -174,3 +174,28 @@ test('a long file name keeps its end, which tells it from the next one', () => {
         ['میٹنگ' + 'ا'.repeat(30), 'میٹنگ' + 'ا'.repeat(30), ''],
     ]) assert.deepEqual(core.halves(name), [head, tail]);
 });
+
+test('a file chosen while another stopped stands over it, the newest first, and keeps its place', () => {
+    const file = (key, front) => ({ key, front });
+    // In the order they were chosen: two before anything stopped, then two at once, then one.
+    const files = [file('a', 0), file('b', 0), file('c', 1), file('d', 1), file('e', 2)];
+    assert.deepEqual(core.inOrder(files).first.map((f) => f.key), ['e', 'c', 'd']);
+    assert.deepEqual(core.inOrder(files).rest.map((f) => f.key), ['a', 'b']);
+});
+
+test('a file that was sent in full and that the server threw away afterwards is not uploaded any more', () => {
+    const sentAt = 1_000_000;
+    // [at]: when the page read it, [quiet]: the seconds since the server last wrote of it then.
+    const word = (more) => ({ step: 'upload', stopped: true, at: sentAt + 30_000, quiet: 5, ...more });
+    assert.equal(core.thrownAway(word(), sentAt), true);
+    // An hour later it still is, and in the same second (the server writes whole seconds).
+    assert.equal(core.thrownAway(word({ at: sentAt + 3_600_000, quiet: 3_595 }), sentAt), true);
+    assert.equal(core.thrownAway(word({ at: sentAt + 400, quiet: 1 }), sentAt), true);
+    // What was said before it was sent counts for nothing: an earlier try had failed, and that answer came late.
+    assert.equal(core.thrownAway(word({ at: sentAt + 300, quiet: 20 }), sentAt), false);
+    // It is put together, or transcribed, or this page is still sending it.
+    assert.equal(core.thrownAway(word({ stopped: false }), sentAt), false);
+    assert.equal(core.thrownAway(word({ step: 'words' }), sentAt), false);
+    assert.equal(core.thrownAway(word(), 0), false);
+    assert.equal(core.thrownAway(null, sentAt), false);
+});
