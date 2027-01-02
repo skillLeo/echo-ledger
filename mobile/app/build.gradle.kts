@@ -32,8 +32,8 @@ android {
         applicationId = "com.echoledger.mobile"
         minSdk = 29
         targetSdk = 37
-        versionCode = 49
-        versionName = "2.4.0"
+        versionCode = 50
+        versionName = "2.4.1"
         // The capture helper runs as a Shizuku daemon that is only replaced when this number changes, so every build
         // gets its own (minutes since 2026-01-01): an updated app never keeps talking to an old helper.
         buildConfigField("int", "HELPER_BUILD", ((System.currentTimeMillis() / 60_000L) - 29_446_560L).toString())
