@@ -8,10 +8,10 @@
 # any audio.
 #
 # Runs by hand, or by a push to a release's own branch that changes the trial:
-# gh workflow run desktop-update-trial.yml --ref <branch> -f commit=<full sha>
+# gh workflow run desktop-update-trial.yml --ref <branch> -f commit=<full sha> -f from=2.4.0      (or 2.3.4)
 name: Desktop (update trial)
 # Several files are tried at the same time: each run says which one it is.
-run-name: ${{ inputs.ref && format('Update trial, {0}, {1}', inputs.parts, inputs.ref) || '' }}
+run-name: ${{ inputs.ref && format('Update trial, {0}, {1}, from {2}', inputs.parts, inputs.ref, inputs.from) || '' }}
 
 on:
   workflow_dispatch:
@@ -25,6 +25,11 @@ on:
       ref:
         description: Only builds of this branch or tag (empty is any)
         default: ''
+      from:
+        description: The public version that is installed first
+        type: choice
+        options: ['2.4.0', '2.3.4']
+        default: '2.4.0'
   push:
     branches: ['fix/LA-03']
     paths:
@@ -39,11 +44,12 @@ permissions:
 
 # One start never ends another: each file is tried as soon as it is built.
 concurrency:
-  group: desktop-update-trial-${{ github.sha }}-${{ inputs.commit }}-${{ inputs.parts }}
+  group: desktop-update-trial-${{ github.sha }}-${{ inputs.commit }}-${{ inputs.parts }}-${{ inputs.from }}
   cancel-in-progress: true
 
 env:
-  OLD_FILES: https://github.com/${{ github.repository }}/releases/download/v2.3.4
+  FROM: ${{ inputs.from || '2.4.0' }}
+  OLD_FILES: https://github.com/${{ github.repository }}/releases/download/v${{ inputs.from || '2.4.0' }}
 
 jobs:
   builds:
@@ -53,6 +59,7 @@ jobs:
     outputs:
       windows: ${{ steps.find.outputs.windows }}
       macs: ${{ steps.find.outputs.macs }}
+      setup_sum: ${{ steps.find.outputs.setup_sum }}
     steps:
       - name: Find the newest good Desktop build of each file of the commit
         id: find
@@ -63,11 +70,21 @@ jobs:
           COMMIT: ${{ inputs.commit }}
           PARTS: ${{ inputs.parts || 'windows apple' }}
           # A tag's files are the ones people get. Other builds of the same commit can lie beside them, some without our signature.
-          REF: ${{ github.event_name == 'push' && 'v2.4.0' || inputs.ref }}
+          REF: ${{ inputs.ref }}
         run: |
           case "$COMMIT" in
             *[!0-9a-f]*|'') echo "::error::commit must be a full sha"; exit 1 ;;
           esac
+          # The public files of each old version, by their SHA-256: Windows setup, Mac with Apple silicon, Mac with Intel.
+          case "$FROM" in
+            2.4.0) setup=3799830dead14bcc3b8a1b595021cdeb18deb35c170b2b6cb60c360600cfdd06 apple_sum=0f3cf3806dc371f2a60408f82187db4a237fd583115cddb039ead5cd48d342e7 intel_sum=d411dc42230693a74e12c40bb34587ef797aecda21f29892ddd53060d21875cb ;;
+            2.3.4) setup=bbd12780482d81d7a57af77d944faea12716e9417d344dcba7ab1c5f800e3fff apple_sum=22e90810285cfd367812e5ac789cd5dc02559bb4b0a0d2e2558fc0f8ce7de683 intel_sum=fef029eea7d0e2700d409adc1b953a08b62873f889f7a0400b982c81df1da138 ;;
+            *) echo "::error::from is 2.4.0 or 2.3.4"; exit 1 ;;
+          esac
+          for sum in "$setup" "$apple_sum" "$intel_sum"; do
+            case "$sum" in *[!0-9a-f]*|'') echo "::error::the SHA-256 of a public file of $FROM is missing"; exit 1 ;; esac
+          done
+          echo "setup_sum=$setup" >> "$GITHUB_OUTPUT"
           # Only a run of this repository's own branch, pushed or started by hand: never a pull request's. A run by hand can
           # hold the one Mac file and not the other, so each file is looked for by its name. The run is green, or, for a
           # Mac file, the one job that built this file and tried it ($3): the run's other jobs may still run or have failed.
@@ -101,14 +118,14 @@ jobs:
           done
           echo "windows=$windows" >> "$GITHUB_OUTPUT"
           # The old file of each Mac, with its SHA-256, and the run that holds the new one.
-          macs=$(jq -cn --arg apple "$apple" --arg intel "$intel" '[
+          macs=$(jq -cn --arg apple "$apple" --arg intel "$intel" --arg apple_sum "$apple_sum" --arg intel_sum "$intel_sum" '[
             {runner: "macos-15", label: "macOS 15 (Apple silicon)", artifact: "EchoLedger-mac-apple-silicon", run: $apple,
-             old: "EchoLedger-Mac-AppleSilicon.dmg", sum: "22e90810285cfd367812e5ac789cd5dc02559bb4b0a0d2e2558fc0f8ce7de683"},
+             old: "EchoLedger-Mac-AppleSilicon.dmg", sum: $apple_sum},
             {runner: "macos-15-intel", label: "macOS 15 (Intel)", artifact: "EchoLedger-mac-intel", run: $intel,
-             old: "EchoLedger-Mac-Intel.dmg", sum: "fef029eea7d0e2700d409adc1b953a08b62873f889f7a0400b982c81df1da138"}
+             old: "EchoLedger-Mac-Intel.dmg", sum: $intel_sum}
           ] | map(select(.run != ""))')
           echo "macs=$macs" >> "$GITHUB_OUTPUT"
-          echo "Commit $COMMIT${REF:+ of $REF}, runs: Windows ${windows:-not tried}, Mac Apple silicon ${apple:-not tried}, Mac Intel ${intel:-not tried}." | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "From $FROM. Commit $COMMIT${REF:+ of $REF}, runs: Windows ${windows:-not tried}, Mac Apple silicon ${apple:-not tried}, Mac Intel ${intel:-not tried}." | tee -a "$GITHUB_STEP_SUMMARY"
 
   windows:
     name: Update trial, ${{ matrix.label }}
@@ -145,10 +162,12 @@ jobs:
 
       - name: The public version, checked
         shell: pwsh
+        env:
+          SUM: ${{ needs.builds.outputs.setup_sum }}
         run: |
           Invoke-WebRequest -Uri "$env:OLD_FILES/EchoLedger-Windows-Setup.exe" -OutFile old-setup.exe
           $sum = (Get-FileHash old-setup.exe -Algorithm SHA256).Hash
-          if ($sum -ne 'bbd12780482d81d7a57af77d944faea12716e9417d344dcba7ab1c5f800e3fff') { throw "Not the released file: $sum" }
+          if ($sum -ne $env:SUM) { throw "Not the released file: $sum" }
 
       - name: A virtual sound card (VB-Cable)
         id: sound
@@ -166,7 +185,7 @@ jobs:
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
         with:
-          name: trial-${{ matrix.runner }}
+          name: trial-${{ matrix.runner }}-from-${{ env.FROM }}
           path: ${{ runner.temp }}/trial
           if-no-files-found: warn
           retention-days: 14
@@ -229,7 +248,7 @@ jobs:
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
         with:
-          name: trial-${{ matrix.runner }}
+          name: trial-${{ matrix.runner }}-from-${{ env.FROM }}
           path: ${{ runner.temp }}/trial
           if-no-files-found: warn
           retention-days: 14

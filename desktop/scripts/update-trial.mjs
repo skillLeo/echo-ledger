@@ -14,9 +14,13 @@
 //   6. Recording C, --minutes long, with the new version: uploaded, whole, the right length.
 //   7. The old version over the new one: it starts, is signed in, and says nothing of a broken file.
 //
+// The stored sign-in is looked at point by point, each with its own line in the result: the new version is still signed in;
+// a Mac's keychain did not ask for the password, neither the new version nor the old one put back, when both have the same
+// signature; and the old version put back reads the sign-in that the new one left. Each that is not so fails the trial.
+//
 // The sound card is virtual (VB-Cable or BlackHole) and plays soak-audio.mjs's made-up voices. A Mac: the first start of
-// a new build asks once for the password of the keychain the sign-in is kept in (net/secrets.rs); the trial notes
-// whether it was asked and gives the person's "Always Allow" with the `security` tool.
+// a build with another signature asks once for the password of the keychain the sign-in is kept in (net/secrets.rs). When
+// that happens, the trial says so and gives the person's "Always Allow" with the `security` tool, to see what comes after it.
 // Only on a GitHub runner: it changes the app's sign-in, settings and data, permissions and sound devices. Never any
 // audio in --out.
 //   node desktop/scripts/update-trial.mjs --old <setup.exe|.dmg> --new <setup.exe|.dmg> [--minutes 2] [--out dir]
@@ -144,6 +148,16 @@ async function quit() {
   if (windows) return kill();
   tryRun("osascript", ["-e", `tell application id "${identifier}" to quit`], { timeout: 20000 });
   if (!(await until(30, () => !alive()))) { note("Quit did not end the app within 30 s: it was ended."); await kill(); }
+}
+/** A Mac: the person's "Always Allow" for the app that stands there now, and its next start. */
+async function allowAlways(picture) {
+  tryRun("screencapture", ["-x", join(out, picture)]);
+  await kill();
+  const cdhash = spawnSync("codesign", ["-dvvv", macApp], { encoding: "utf8" }).stderr.match(/^CDHash=(\w+)/m)?.[1];
+  for (const account of ["app-secrets", "device-token"]) {
+    tryRun("security", ["set-generic-password-partition-list", "-s", identifier, "-a", account, "-S", `apple-tool:,apple:,cdhash:${cdhash}`, "-k", keychainPassword, keychain]);
+  }
+  await start();
 }
 /** Start or stop recording: Ctrl+Alt+Shift+R, on a Mac Control+Option+Command+R. */
 function shortcut() {
@@ -292,18 +306,16 @@ try {
   let hello = await until(150, () => greeted(next, since));
   if (!hello && !windows) {
     facts.askedForPassword = true;
-    note(`${next} waits for the Mac's keychain password at its first start (once for a new version). Now "Always Allow" is given.`);
-    tryRun("screencapture", ["-x", join(out, "first-start.png")]);
-    await kill();
-    const cdhash = spawnSync("codesign", ["-dvvv", macApp], { encoding: "utf8" }).stderr.match(/^CDHash=(\w+)/m)?.[1];
-    for (const account of ["app-secrets", "device-token"]) {
-      tryRun("security", ["set-generic-password-partition-list", "-s", identifier, "-a", account, "-S", `apple-tool:,apple:,cdhash:${cdhash}`, "-k", keychainPassword, keychain]);
-    }
+    note(`${next} did not sign in by itself within 150 s of its first start with internet. Now "Always Allow" is given, to see whether it only waited for the keychain's question.`);
     since = new Date().toISOString();
-    await start();
+    await allowAlways("first-start.png");
     hello = await until(150, () => greeted(next, since));
   }
   check(hello, `${next} is still signed in, nobody had to sign in again`, `${next} is not signed in after the update.`);
+  if (!windows && facts.sameSignature) {
+    check(!facts.askedForPassword, `macOS did not ask for the keychain password: ${next} read the sign-in of ${old} by itself`,
+      `${next} did not read the sign-in of ${old} by itself, although both have the same signature: ${hello ? "macOS asked for the keychain password" : "also not after the person's Always Allow"}.`);
+  }
   const now = settings();
   const lost = Object.keys(kept).filter((k) => JSON.stringify(kept[k]) !== JSON.stringify(now[k]));
   check(lost.length === 0, `all ${Object.keys(kept).length} settings are as before`, `Settings changed by the update: ${lost.map((k) => `${k} ${JSON.stringify(kept[k])} -> ${JSON.stringify(now[k])}`).join("; ")}`);
@@ -348,9 +360,17 @@ try {
   since = new Date().toISOString();
   await start();
   let again = await until(90, () => greeted(back, since));
+  const byItself = Boolean(again);
   if (!again && !windows) {
-    note(`${back}, put back, waits for the keychain password too.`);
-  } else check(again, `${back} put back over ${next} starts and is signed in`, `${back} put back over ${next} is not signed in.`);
+    note(`${back}, put back, did not sign in by itself within 90 s. Now "Always Allow" is given, to see whether it only waited for the keychain's question.`);
+    since = new Date().toISOString();
+    await allowAlways("way-back.png");
+    again = await until(150, () => greeted(back, since));
+  }
+  check(again, `${back} put back over ${next} starts and is signed in`, `${back} put back over ${next} is not signed in: it does not read the sign-in that ${next} left.`);
+  if (!windows && facts.sameSignature && again) {
+    check(byItself, `macOS did not ask ${back} for the keychain password when it was put back`, `macOS asked for the keychain password when ${back} was put back, although it has the signature of ${next}.`);
+  }
   check(alive(), `${back} runs after the way back`, `${back} stopped after the way back.`);
 } catch (error) {
   fail(error?.message ?? String(error));
