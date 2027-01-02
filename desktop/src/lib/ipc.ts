@@ -62,6 +62,8 @@ export interface RecordingInfo {
   mode: "call" | "voice_note" | "mic_note";
   sourceApp: string;
   clientId: string | null;
+  /** The project a person picked for this recording; the one under Custom words is nobody's pick. */
+  pickedClient?: string | null;
   startedAt: string;
   backend: "process_loopback" | "endpoint_loopback" | "core_audio_tap" | "mock";
 }
@@ -1451,6 +1453,8 @@ export interface ClientFolder {
   session_count?: number;
   /** Claude writes call notes after each kept recording of this client (since v1.4, default on). */
   ai_notes?: boolean;
+  /** Its share links also show what came into it by itself (since 2.0.0-dt); missing on an older server. */
+  link_yes?: boolean;
   /** The project it sits in (since v1.5); null = the top level. */
   parent_id?: string | null;
   /** Its ancestors from the top (since v1.5), empty at the top. */
@@ -1985,6 +1989,12 @@ export interface ProjectMembers {
   people: { name: string | null; email: string | null; avatar_url: string | null; avatar_version: number | null; avatar_color: number | null; ways: MemberWay[] }[];
   /** The open links that open it, newest first, the projects' it sits in included. */
   links: (ShareLink & { project: { id: string; name: string } | null })[];
+  /** Since 2.0.0-dt (lib/linkYes.ts), missing on an older server: its links also show what came in by itself. */
+  link_yes?: boolean;
+  /** How many recordings right in it wait for that yes; 0 once it is said. */
+  link_waits?: number;
+  /** One waits, or a caller, a rule or a request link may bring one. */
+  link_asks?: boolean;
 }
 
 export interface TranscriptRevision {
@@ -3094,7 +3104,7 @@ export const api = {
       ? invoke<{ data: ClientFolder }>("client_create", { name, color, avatar, parentId, looks })
       : invoke<{ data: ClientFolder }>("client_create", { name, color, avatar, parentId }),
   /** `parent_id` moves a project into another one, null to the top level (since v1.5). */
-  updateClient: (id: string, patch: Partial<Pick<ClientFolder, "name" | "color" | "avatar" | "pinned" | "language" | "ai_notes" | "parent_id" | "screens" | "keep_forever" | "icon" | "color_token" | "description">>) => invoke<{ data: ClientFolder }>("client_update", { id, patch }),
+  updateClient: (id: string, patch: Partial<Pick<ClientFolder, "name" | "color" | "avatar" | "pinned" | "language" | "ai_notes" | "parent_id" | "screens" | "keep_forever" | "icon" | "color_token" | "description" | "link_yes">>) => invoke<{ data: ClientFolder }>("client_update", { id, patch }),
   // Projects, smart folders, filing rules, sharing and links (since v1.5).
   /** Its recordings go to the Inbox and its subfolders up a level. */
   deleteClient: (id: string) => invoke<{ moved_sessions?: number; moved_projects?: number }>("client_delete", { id }),

@@ -520,6 +520,7 @@ async fn an_open_session_is_a_session_request_without_artifacts() {
         client_ref: "3f2b6c1e-8d4a-4d3e-9a51-2c7f0e9b1a22".into(),
         source_app: "google_meet".into(),
         client_id: None,
+        client_picked: false,
         title: None,
         started_at: "2026-10-24T09:00:00Z".into(),
         language: None,
@@ -549,6 +550,7 @@ fn finish_request(client_id: Option<Option<String>>) -> FinishSessionRequest {
         duration_ms: 2_530_000,
         title: Some("Budget review".into()),
         client_id,
+        client_picked: false,
         language: Some("ar".into()),
         artifacts: vec![ArtifactDto {
             role: "primary".into(),
@@ -817,6 +819,7 @@ async fn create_session_posts_the_request_as_json() {
         client_ref: "ref-1".into(),
         source_app: "zoom".into(),
         client_id: None,
+        client_picked: false,
         title: None,
         started_at: "2026-10-24T09:00:00+00:00".into(),
         ended_at: Some("2026-10-24T09:10:00+00:00".into()),

@@ -20,6 +20,7 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
@@ -53,8 +54,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
+import com.echoledger.mobile.R
 import com.echoledger.mobile.core.SourceApp
 import com.echoledger.mobile.data.ClientDto
 import com.echoledger.mobile.data.FilingRuleDto
@@ -702,6 +705,9 @@ internal fun ShareSheet(vm: MainViewModel, sessionId: String?, clientId: String?
             scope.launch { if (vm.stopSharing(item.id)) reload++ }
         }, onDismiss = { stopping = null })
     }
+    val question = rememberLinkQuestion(vm)
+    val byItself = rememberByItselfSwitch(vm, clientId, question)
+    ClassicLinkQuestion(question)
     val ready = when (audience) {
         "password" -> password.length >= 6
         "people" -> LinkExpiry.emails(people).isNotEmpty()
@@ -744,6 +750,20 @@ internal fun ShareSheet(vm: MainViewModel, sessionId: String?, clientId: String?
             Row(Modifier.fillMaxWidth().padding(vertical = Space.s2), verticalAlignment = Alignment.CenterVertically) {
                 Text("Allow downloads (audio and transcript)", style = type.body, color = Brand.Text, modifier = Modifier.weight(1f))
                 Switch(checked = download, onCheckedChange = { download = it })
+            }
+            byItself?.let {
+                Row(
+                    Modifier.fillMaxWidth()
+                        .toggleable(value = it.isOn, role = Role.Switch, onValueChange = it.turn)
+                        .padding(vertical = Space.s2),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text(stringResource(R.string.v2_by_itself_switch), style = type.body, color = Brand.Text)
+                        Text(byItselfHint(it.waits), style = type.caption, color = Brand.Muted)
+                    }
+                    Switch(checked = it.isOn, onCheckedChange = null)
+                }
             }
             Text("Link works for", style = type.labelM, color = Brand.Muted)
             Row(horizontalArrangement = Arrangement.spacedBy(Space.s2)) {
@@ -806,6 +826,19 @@ internal fun ShareSheet(vm: MainViewModel, sessionId: String?, clientId: String?
             }
         }
     }
+}
+
+/** The classic design's question before a project's links show what comes in by itself ([LinkQuestion]), while it is asked. */
+@Composable
+internal fun ClassicLinkQuestion(question: LinkQuestion) {
+    val asked = question.asked ?: return
+    AlertDialog(
+        onDismissRequest = { question.answer(false) },
+        title = { Text(stringResource(R.string.v2_by_itself_title)) },
+        text = { Text(linkQuestionBody(asked.waits)) },
+        confirmButton = { TextButton(onClick = { question.answer(true) }) { Text(stringResource(R.string.v2_by_itself_show)) } },
+        dismissButton = { TextButton(onClick = { question.answer(false) }) { Text(stringResource(R.string.v2_cancel)) } }
+    )
 }
 
 internal object ShareText {

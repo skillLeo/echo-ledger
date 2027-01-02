@@ -68,6 +68,7 @@ class FileImportTest : AppTest() {
         assertEquals(listOf("Invoice call", "kickoff"), stored.map { it.title })
         assertEquals(listOf("audio/ogg", "audio/mpeg"), stored.map { it.mime })
         assertTrue(stored.all { it.clientId == "01JCLIENT" && it.language == "ur" && it.skipDuplicate && it.state == "queued" })
+        assertTrue("picked for these files in the sheet", stored.all { it.pickedClient == "01JCLIENT" })
         assertTrue(stored.all { it.sourceApp == "voice_note" })
         assertEquals(2, app.graph.recordings.all().size)
         summary.imported.forEach { id ->

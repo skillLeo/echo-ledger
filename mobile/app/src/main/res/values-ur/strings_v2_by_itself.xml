@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- What comes into a project by itself and its share links (by_itself). values/ is English, values-ur/ Urdu: keep the keys the same. -->
+<resources>
+    <string name="v2_tr_new_go">اس فون کی نئی ریکارڈنگز، اور وہ وائس نوٹس جو آپ ایپ میں شیئر کرتے ہیں، یہاں چنے ہوئے پروجیکٹ میں جاتے ہیں۔ اس کے شیئر لنکس انہیں صرف تب دکھاتے ہیں جب آپ اجازت دیں، یہاں یا پروجیکٹ میں “شیئر” کے تحت۔</string>
+    <string name="v2_tr_new_go_open">اس فون کی نئی ریکارڈنگز، اور وہ وائس نوٹس جو آپ ایپ میں شیئر کرتے ہیں، یہاں چنے ہوئے پروجیکٹ میں جاتے ہیں، اور جو کوئی اس کا شیئر لنک کھول سکتا ہے، وہ انہیں بھی کھول سکتا ہے۔</string>
+    <string name="v2_by_itself_title">خود بخود آنے والی ریکارڈنگز دکھائیں؟</string>
+    <string name="v2_by_itself_new">پھر پروجیکٹ کے شیئر لنکس ہر نئی ریکارڈنگ دکھائیں گے۔</string>
+    <plurals name="v2_by_itself_new_and">
+        <item quantity="one">پھر پروجیکٹ کے شیئر لنکس ہر نئی ریکارڈنگ دکھائیں گے، اور وہ ایک بھی جو ابھی موجود ہے۔</item>
+        <item quantity="other">پھر پروجیکٹ کے شیئر لنکس ہر نئی ریکارڈنگ دکھائیں گے، اور وہ %d بھی جو ابھی موجود ہیں۔</item>
+    </plurals>
+    <string name="v2_by_itself_show">انہیں دکھائیں</string>
+    <string name="v2_by_itself_switch">خود بخود آنے والی ریکارڈنگز بھی دکھائیں</string>
+    <string name="v2_by_itself_hint">ہر نئی ریکارڈنگ۔</string>
+    <plurals name="v2_by_itself_hint_and">
+        <item quantity="one">ہر نئی ریکارڈنگ، اور وہ ایک بھی جو ابھی موجود ہے۔</item>
+        <item quantity="other">ہر نئی ریکارڈنگ، اور وہ %d بھی جو ابھی موجود ہیں۔</item>
+    </plurals>
+</resources>

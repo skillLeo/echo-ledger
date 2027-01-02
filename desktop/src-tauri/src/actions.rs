@@ -9,7 +9,7 @@ use tauri::{AppHandle, Emitter, Manager};
 use tauri_plugin_clipboard_manager::ClipboardExt;
 
 use crate::after_call::{AfterCallState, Before, CallChoice, CallDone, CallGroup, Outcome, OutcomeInput};
-use crate::audio::{FinishedRecording, RecordingMode};
+use crate::audio::{FinishedRecording, IntoProject, RecordingMode};
 use crate::error::{AppError, AppResult};
 use crate::net::models::{OpenSessionRequest, UsageReport};
 use crate::pending::{self, Attach, DecisionFiles, DecisionInput, PendingDecision, Press};
@@ -298,12 +298,14 @@ pub(crate) async fn ensure_server_session(app: &AppHandle, info: &crate::audio::
         source_app: info.source_app.clone(),
         recording_mode: crate::call_guard::recording_mode(info.mode, &info.source_app).map(Into::into),
         client_id: info.client_id.clone(),
+        client_picked: crate::audio::is_picked(info.client_id.as_deref(), info.picked_client.as_deref()),
         title: None,
         started_at: info.started_at.to_rfc3339(),
         language: state.recording_language(&info.client_ref),
     };
     let (response, cleared) = crate::net::api::with_client_fallback(info.client_id.clone(), |client| {
         let (api, mut request) = (api.clone(), request.clone());
+        request.client_picked &= client.is_some();
         request.client_id = client;
         async move { api.open_session(&request).await }
     })
@@ -793,13 +795,14 @@ pub(crate) fn start_microphone_or_sound(app: &AppHandle, mode: RecordingMode, so
 /// capture (both sides), anything else is the people in the room through the microphone, several speakers (REC-02: a
 /// recording, not a voice note). It counts as started by hand: it is never skipped as a short automatic call, and pressing
 /// again stops it.
-/// The project a recording that starts now goes into: Record here's, once, else the default one (Settings).
-pub(crate) fn recording_project(state: &crate::AppState) -> Option<String> {
-    take_once_or(&state.record_into, || state.settings().client_id.clone())
+/// The project a recording that starts now goes into: Record here's, once, which the person picked for it, else the default
+/// one (Settings), which takes all of them by itself.
+pub(crate) fn recording_project(state: &crate::AppState) -> Option<IntoProject> {
+    take_once_or(&state.record_into, || state.settings().client_id.clone().map(IntoProject::by_itself))
 }
 
 /// What `once` holds, taken (so it is used once), else `default`.
-fn take_once_or(once: &std::sync::Mutex<Option<String>>, default: impl FnOnce() -> Option<String>) -> Option<String> {
+fn take_once_or<T>(once: &std::sync::Mutex<Option<T>>, default: impl FnOnce() -> Option<T>) -> Option<T> {
     once.lock().unwrap_or_else(|p| p.into_inner()).take().or_else(default)
 }
 
@@ -811,7 +814,7 @@ pub async fn record_into(app: &AppHandle, client_id: String) -> AppResult<()> {
     if in_sight(&state).is_some() {
         return Err(AppError::msg("A recording is already running."));
     }
-    *state.record_into.lock().unwrap_or_else(|p| p.into_inner()) = Some(client_id);
+    *state.record_into.lock().unwrap_or_else(|p| p.into_inner()) = Some(IntoProject::picked(client_id));
     let started = record_now(app).await;
     state.record_into.lock().unwrap_or_else(|p| p.into_inner()).take();
     started
@@ -3688,6 +3691,8 @@ pub fn import_voice_note(app: &AppHandle, source: &std::path::Path, client_id: O
     let item = PendingUpload {
         client_ref,
         source_app: "voice_note".into(),
+        // Every import asks for its project in its own window.
+        picked_client: client_id.clone(),
         client_id,
         started_at: now.clone(),
         ended_at: now,
@@ -6580,7 +6585,7 @@ mod missing_sound_tests {
 
 #[cfg(test)]
 mod record_here_tests {
-    use super::take_once_or;
+    use super::{IntoProject, take_once_or};
     use std::sync::Mutex;
 
     fn code() -> &'static str {
@@ -6601,6 +6606,21 @@ mod record_here_tests {
     }
 
     #[test]
+    fn only_record_here_s_project_counts_as_picked_the_default_one_never_does() {
+        // Who has the share link of a project sees a picked recording at once (contract 2.0.0-dt).
+        let once = Mutex::new(Some(IntoProject::picked("acme".into())));
+        let default = || Some(IntoProject::by_itself("default".into()));
+        assert_eq!(take_once_or(&once, default), Some(IntoProject { id: "acme".into(), is_picked: true }));
+        assert_eq!(take_once_or(&once, default), Some(IntoProject { id: "default".into(), is_picked: false }));
+        assert!(body(code(), "pub(crate) fn recording_project(").contains("state.settings().client_id.clone().map(IntoProject::by_itself)"));
+        // Nothing else says so: every other way that sets a project for the next start hands on what it was told.
+        for (file, sets) in [("app_life/goes_on.rs", "clone_from(&was.project)"), ("said_yes/gate.rs", "= wants.project;")] {
+            let other = std::fs::read_to_string(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src").join(file)).unwrap();
+            assert!(other.contains(sets) && !other.contains("IntoProject::picked("), "{file}");
+        }
+    }
+
+    #[test]
     fn both_ways_a_recording_starts_take_record_here_s_project() {
         // A call (a meeting's app) and a recording in the room both start through Record now; each files the recording
         // into Record here's project when there is one, else the default one.
@@ -6616,7 +6636,7 @@ mod record_here_tests {
     fn record_here_never_stops_a_recording_and_forgets_its_project_after_the_start() {
         let into = body(code(), "pub async fn record_into(");
         let refuse = into.find("if in_sight(&state).is_some() {").expect("refused while the person sees one");
-        let set = into.find("= Some(client_id);").expect("the project for the next start");
+        let set = into.find("= Some(IntoProject::picked(client_id));").expect("the project for the next start");
         let start = into.find("let started = record_now(app).await;").expect("Record now's start");
         let forget = into.rfind(".take();").expect("forgotten after");
         assert!(refuse < set && set < start && start < forget, "{into}");

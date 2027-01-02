@@ -245,6 +245,7 @@ class ShareImportActivityTest : AppTest() {
         share(single(register("7", sampleBytes(100)), "audio/ogg"))
 
         assertEquals("01JCLIENT0000000000000000A", app.graph.recordings.all().single().clientId)
+        assertNull("it is the project of Custom words: nobody picked it for this note", app.graph.recordings.all().single().pickedClient)
     }
 
     @Test

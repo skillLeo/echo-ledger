@@ -935,7 +935,7 @@ fn goes_through(with: &With, change: impl Fn(u64, &mut AudioChunk)) -> Result<Le
         (first, last)
     };
     let mut info = None;
-    let began = press("the start", &mut || info = Some(capture.start_on(&root, RecordingMode::Call, "Zoom", Some("client-1".into()), devices).unwrap()));
+    let began = press("the start", &mut || info = Some(capture.start_on(&root, RecordingMode::Call, "Zoom", Some(IntoProject::by_itself("client-1".into())), devices).unwrap()));
     let info = info.unwrap();
     let mut watch = Watch { since: Some(began), before: (Duration::ZERO, Duration::ZERO) };
     let mut stage = Stage { with, capture: capture.clone(), recording: info.client_ref.clone(), ears, kept: None, port, captions: None, are_off: false, record, held: Vec::new(), seen: seen.clone() };

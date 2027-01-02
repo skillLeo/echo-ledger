@@ -1727,6 +1727,20 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         (workspaceCall("The setting could not be saved.") { it.setProjectKeepForever(id, on) }?.keepForever == on)
             .also { if (it) reloadClients() }
 
+    /** What the server says of what comes into a project by itself; null, and no word, without an answer or from an older server. */
+    suspend fun linkYes(clientId: String): LinkYes? = withContext(Dispatchers.IO) {
+        runCatching { graph.api()?.projectMembers(clientId) }.getOrNull()?.let { now ->
+            val isOpen = now.links.any { it.project == null }
+            now.linkYes?.let { LinkYes(yes = it, waits = now.linkWaits, asks = now.linkAsks, isOpen = isOpen) }
+        }
+    }
+
+    /** The yes to it, or the yes taken back; true once the server has it, also when the page it was said on is gone by then. */
+    suspend fun sayLinkYes(id: String, yes: Boolean): Boolean = viewModelScope.async {
+        (workspaceCall("The setting could not be saved.") { it.setProjectLinkYes(id, yes) }?.linkYes == yes)
+            .also { if (it) reloadClients() }
+    }.await()
+
     /** Moves a project into [parentId], or to the top level when it is null. */
     suspend fun moveProject(id: String, parentId: String?): Boolean =
         (workspaceCall("The project could not be moved.") { it.updateProject(id, parentId = parentId, toTop = parentId == null) } != null)
@@ -2765,7 +2779,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     /** The client chosen on a waiting call's card (null = no client). */
     fun setPendingClient(id: String, clientId: String?) = viewModelScope.launch(Dispatchers.IO) {
-        changeWords(id) { it.copy(clientId = clientId, pickedFile = null) } ?: return@launch
+        changeWords(id) {
+            it.copy(clientId = clientId, pickedClient = clientId, pickedNoClient = clientId == null, pickedFile = null)
+        } ?: return@launch
         reloadLocal()
     }
 

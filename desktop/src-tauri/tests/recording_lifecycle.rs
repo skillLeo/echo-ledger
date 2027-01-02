@@ -1106,6 +1106,7 @@ fn finished_recording(root: &Path, name: &str) -> FinishedRecording {
             mode: RecordingMode::Call,
             source_app: "whatsapp".into(),
             client_id: Some("01ARZ3NDEKTSV4RRFFQ69G5FAV".into()),
+            picked_client: None,
             started_at,
             backend: desktop_lib::audio::types::BackendKind::Mock,
         },
@@ -1186,6 +1187,28 @@ fn keep_creates_only_the_recording_in_the_room_in_person() {
         assert_eq!(kept.recording_mode, None, "{name}");
         assert_eq!(desktop_lib::net::uploader::UploadItem::from(&kept).recording_mode, None, "{name}");
     }
+}
+
+#[test]
+fn a_project_picked_for_a_waiting_recording_goes_to_the_server_as_picked_and_its_own_one_as_it_came() {
+    // Contract 2.0.0-dt: the project this computer puts all recordings in is nobody's pick for this one.
+    let root = tempfile::tempdir().unwrap();
+    let files = DecisionFiles::in_dir(root.path());
+    let now = Utc::now();
+    let mut here = finished_recording(root.path(), "here");
+    here.info.picked_client = here.info.client_id.clone();
+    let here = PendingDecision::from_recording(&here, DecisionInput {
+        auto: false, client_name: Some("Acme".into()), live_segments: vec![], live_provider: None, server_session_id: None, created_at: now, language: None,
+        language_marks: vec![], caller: None,
+    }).to_upload();
+    assert!(here.client_id.is_some() && here.picked_client == here.client_id, "Record here");
+    files.add(decision(root.path(), "m", None, now)).unwrap();
+    let upload = |files: &DecisionFiles| files.load().find("m").unwrap().to_upload();
+    assert_eq!((upload(&files).client_id.is_some(), upload(&files).picked_client), (true, None));
+    files.assign_client("m", Some("JAMES".into()), Some("James".into())).unwrap();
+    assert_eq!((upload(&files).client_id.as_deref(), upload(&files).picked_client.as_deref()), (Some("JAMES"), Some("JAMES")));
+    files.assign_client("m", None, None).unwrap();
+    assert_eq!((upload(&files).client_id, upload(&files).picked_client), (None, None));
 }
 
 #[test]

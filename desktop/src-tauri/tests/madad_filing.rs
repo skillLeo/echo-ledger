@@ -64,6 +64,7 @@ async fn a_file_nobody_else_can_see_gets_the_call_without_a_question_and_again_a
     let data = tempfile::tempdir().unwrap();
     let mut item = recording(data.path(), "alone");
     item.client_id = Some("usual".into());
+    item.picked_client = Some("usual".into());
     // Another one first, then the one that counts.
     filing::keep(data.path(), "alone", Some("sara"));
     filing::keep(data.path(), "alone", Some("james"));
@@ -79,6 +80,8 @@ async fn a_file_nobody_else_can_see_gets_the_call_without_a_question_and_again_a
     let (done, stored) = file(&api(&server), &mut item).await;
     assert!(done.is_ok() && stored == 1);
     assert_eq!(item.client_id.as_deref(), Some("james"));
+    let picked = desktop_lib::audio::is_picked(item.client_id.as_deref(), item.picked_client.as_deref());
+    assert!(!picked, "filed by itself, not picked on its card: its share links wait for the yes");
     assert_eq!(filing::ask_of("alone"), None);
     // It is on the server: nothing is looked up any more.
     item.created_session_id = Some("S1".into());

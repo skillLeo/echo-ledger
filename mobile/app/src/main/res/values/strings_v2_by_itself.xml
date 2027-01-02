@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- What comes into a project by itself and its share links (by_itself). values/ is English, values-ur/ Urdu: keep the keys the same. -->
+<resources>
+    <string name="v2_tr_new_go">New recordings on this phone, and voice notes you share into the app, go into the project you choose here. Its share links show them only if you say so, here or under Share in the project.</string>
+    <string name="v2_tr_new_go_open">New recordings on this phone, and voice notes you share into the app, go into the project you choose here, and whoever can open its share link can open them too.</string>
+    <string name="v2_by_itself_title">Show recordings that come in by themselves?</string>
+    <string name="v2_by_itself_new">The project\'s share links then show every new one.</string>
+    <plurals name="v2_by_itself_new_and">
+        <item quantity="one">The project\'s share links then show every new one, and also the one that is there now.</item>
+        <item quantity="other">The project\'s share links then show every new one, and also the %d that are there now.</item>
+    </plurals>
+    <string name="v2_by_itself_show">Show them</string>
+    <string name="v2_by_itself_switch">Also show recordings that come in by themselves</string>
+    <string name="v2_by_itself_hint">Every new one.</string>
+    <plurals name="v2_by_itself_hint_and">
+        <item quantity="one">Every new one, and also the one that is there now.</item>
+        <item quantity="other">Every new one, and also the %d that are there now.</item>
+    </plurals>
+</resources>

@@ -27,6 +27,8 @@ import com.echoledger.mobile.data.DeviceTranscript
 import com.echoledger.mobile.data.FinishSessionRequest
 import com.echoledger.mobile.data.LocalRecording
 import com.echoledger.mobile.data.RecordingUpload
+import com.echoledger.mobile.data.isPicked
+import com.echoledger.mobile.data.isTakenOut
 import com.echoledger.mobile.madad.call.Whose
 import com.echoledger.mobile.recording.RecordingOwner
 import com.echoledger.mobile.widget.WidgetStateStore
@@ -333,23 +335,24 @@ class UploadWorker(context: Context, params: WorkerParameters) : CoroutineWorker
     private suspend fun sessionFor(api: ApiClient, rec: LocalRecording, again: Boolean = true): CreateSessionResponse = try {
         createOrFinish(api, rec)
     } catch (e: ApiException) {
-        val other = leaveProject(rec, e)
-        sessionFor(api, rec.copy(clientId = other.takeIf { again }), again = false)
+        val kept = leaveProject(rec, e)
+        val other = kept.clientId?.takeIf { again && it != rec.clientId }
+        sessionFor(api, rec.copy(clientId = other, pickedClient = kept.pickedClient), again = false)
     }
 
     /**
      * Takes the project that is gone off [rec] on the phone, and off new recordings if it is the one chosen for them. The
-     * other project [rec] has by then, or null. Every other refusal goes on as [e], and so does this one when nobody can say
-     * whose the recording is ([Owner.sure], also after a sign-in during this run): it stays on the phone, in its project.
-     * One that has left the phone by then (a Discard) is not asked for again either.
+     * recording as the phone has it by then, in its other project or in none. Every other refusal goes on as [e], and so does
+     * this one when nobody can say whose the recording is ([Owner.sure], also after a sign-in during this run): it stays on the
+     * phone, in its project. One that has left the phone by then (a Discard) is not asked for again either.
      */
-    private suspend fun leaveProject(rec: LocalRecording, e: ApiException): String? {
+    private suspend fun leaveProject(rec: LocalRecording, e: ApiException): LocalRecording {
         val gone = rec.clientId?.takeIf { e.code == PROJECT_GONE } ?: throw e
         val kept = keep(rec.id) { if (it.clientId == gone && Owner.sure(it.owner)) it.copy(clientId = null) else it }
         if (kept == null || !Owner.sure(kept.owner)) throw e
         val settings = (applicationContext as EchoLedgerApp).graph.settings
         settings.update { if (it.clientId == gone) it.copy(clientId = null) else it }
-        return kept.clientId?.takeIf { it != gone }
+        return kept
     }
 
     /** A recording that opened a server session for captions finishes it; otherwise one call creates the session. */
@@ -365,6 +368,7 @@ class UploadWorker(context: Context, params: WorkerParameters) : CoroutineWorker
                         rec.durationMs,
                         rec.clientId,
                         artifacts,
+                        clientPicked = rec.isPicked,
                         language = rec.language.orEmpty(),
                         title = rec.title,
                         markers = rec.markers,
@@ -372,22 +376,24 @@ class UploadWorker(context: Context, params: WorkerParameters) : CoroutineWorker
                         languageMarks = rec.languageMarks,
                         caller = callerOf(rec),
                         transcribe = rec.transcribe
-                    )
+                    ),
+                    takenOut = rec.isTakenOut
                 )
             } catch (e: ApiException) {
                 // The open session was swept or deleted meanwhile: create a fresh one with a new reference. A project that is
                 // gone says nothing about the session: that one is still finished ([sessionFor]).
                 if (e.status != 404 || (e.code == PROJECT_GONE && rec.clientId != null)) throw e
-                return api.createSession(oneShot(rec, UUID.randomUUID().toString(), artifacts))
+                return api.createSession(oneShot(rec, UUID.randomUUID().toString(), artifacts), rec.isTakenOut)
             }
         }
-        return api.createSession(oneShot(rec, rec.clientRef ?: rec.id, artifacts))
+        return api.createSession(oneShot(rec, rec.clientRef ?: rec.id, artifacts), rec.isTakenOut)
     }
 
     private fun oneShot(rec: LocalRecording, clientRef: String, artifacts: List<ArtifactDto>) = CreateSessionRequest(
         clientRef = clientRef,
         sourceApp = rec.sourceApp,
         clientId = rec.clientId,
+        clientPicked = rec.isPicked,
         title = rec.title,
         startedAt = rec.startedAt,
         endedAt = rec.endedAt,

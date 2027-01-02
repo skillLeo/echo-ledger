@@ -239,7 +239,7 @@ pub struct AppState {
     pub recording_missing: Mutex<Vec<permissions::Missing>>,
     /// Record here (a project's page, projects_v2): the project the next recording to start goes into, in place of the
     /// default one, once; [`actions::recording_project`] takes it.
-    pub record_into: Mutex<Option<String>>,
+    pub record_into: Mutex<Option<audio::IntoProject>>,
     /// Which permissions were granted last time, and what the person has not been told is gone yet (Phase 1B).
     pub permission_memory: Mutex<permissions::Memory>,
     /// Whether the running call recording records the other side (`actions::check_system_side`).
