@@ -153,9 +153,9 @@ final class VoiceNames
     /**
      * What the project of [$session] remembers once somebody kept the names of this recording for it: everybody who stands in it.
      * A name that is new here takes its label, and whoever had that in another recording stays beside it, because two people can
-     * both have been "Speaker 1". One that was there before is only added, it can be old. One that was corrected or taken away
-     * here goes again, unless another recording has it. At a track of a file ([hasOwnTracks]) everybody is just somebody the
-     * project knows, and never the person's own name.
+     * both have been "Speaker 1". One that was there before is only added, it can be old; when no name was changed, the box alone
+     * was meant, and all of them take their labels. One that was corrected or taken away here goes again, unless another recording
+     * has it. At a track of a file ([hasOwnTracks]) everybody is just somebody the project knows, and never the person's own name.
      *
      * @param  array<string, string>  $stood  the names that stood in this recording
      * @param  array<string, string>  $stands  those that stand in it now
@@ -166,6 +166,7 @@ final class VoiceNames
         $known = self::known($session);
         $isPlace = static fn (int|string $label): bool => self::hasOwnTracks($session) || ! self::isTrack((string) $label);
         $isMine = static fn (int|string $label): bool => $label === self::me() && $isPlace($label);
+        $isUnchanged = array_diff_assoc($stood, $stands) === [] && array_diff_assoc($stands, $stood) === [];
         foreach (array_diff_assoc($stood, $stands) as $label => $gone) {
             if (! $isMine($label) && self::isInAnother($gone, $session)) {
                 continue;
@@ -179,7 +180,7 @@ final class VoiceNames
         foreach ($stands as $label => $name) {
             $last = $known[$label] ?? null;
             $beside = $name;
-            if ($isPlace($label) && ($last === null || ($stood[$label] ?? null) !== $name)) {
+            if ($isPlace($label) && ($last === null || $isUnchanged || ($stood[$label] ?? null) !== $name)) {
                 $known[$label] = $name;
                 $beside = $last;
             }

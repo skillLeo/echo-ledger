@@ -3282,7 +3282,8 @@ the recording shows by now, nothing is saved, not for the client either, and it 
 `remember_for_client` the session's client remembers everybody who stands in it: the name for `"Me"` stands in its next calls by
 itself, the others are offered when the website asks "Who is who?" there. Since 2.0.0-ds two people who were named at the same
 label in two sessions are both remembered. A name that is corrected or taken away goes again, unless another session of the
-client has it, and one that stood in this session before takes no label from a newer one.
+client has it. One that stood in this session before takes no label from a newer one, unless the request changes no name at all:
+then these names were meant, and each takes its label.
 
 ### `GET /api/transcripts/{id}/export` — `library:read` (since v1.1)
 `format` = `txt` | `md` | `srt` | `vtt` | `json` | `docx` | `html`, `timestamps` (default `1`) and `speakers`

@@ -185,6 +185,14 @@ describe('the next recording of a project that remembers names', function () {
         expect(($this->shown)())->not->toHaveKey('who')->speaker_names->toBe(['Me' => 'Sam'])->and($this->project->fresh()->speaker_names)->toEqual(['Me' => 'Sam', 'Client' => 'Jane', 'Speaker 1' => 'Ahmed']);
     });
 
+    it('remembers the names that stand in the fields when only the box is ticked', function () {
+        ($this->call)();
+        $this->session->update(['speaker_names' => ['Me' => 'Samuel', 'Client' => 'Omar']]);
+        ($this->open)()->mountAction('speakers')->setActionData(['remember' => true])->callMountedAction()->assertHasNoActionErrors();
+
+        expect($this->project->fresh()->speaker_names)->toEqual(['Me' => 'Samuel', 'Client' => 'Omar', 'Speaker 1' => 'Ahmed', 'Jane' => 'Jane']);
+    });
+
     it('says in the box what it does: the names are remembered, not used by themselves', function () {
         ($this->open)()->mountAction('speakers')->assertMountedActionModalSee('Remember these names for this project')->assertMountedActionModalDontSee('next recordings');
     });

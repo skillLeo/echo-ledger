@@ -381,6 +381,28 @@ describe('the people of a project', function () {
             ->and(($this->names)(($this->recording)($this->call)))->toBe(['Me' => 'Samuel']);
     })->with(['an app sends what was typed' => [['Speaker 1' => 'Lina']], 'a page sends every field' => [['Me' => 'Sam', 'Client' => 'Omar', 'Speaker 1' => 'Lina']]]);
 
+    it('do not get it back either when a name was only taken away there', function () {
+        ($this->knows)(['Me' => 'Samuel', 'Client' => 'Jane']);
+        $old = ($this->recording)($this->call, ['speaker_names' => ['Me' => 'Sam', 'Client' => 'Omar']]);
+
+        ($this->name)($old, ['Client' => ''], true);
+        expect($this->project->fresh()->speaker_names)->toBe(['Me' => 'Samuel', 'Client' => 'Jane']);
+    });
+
+    it('take their places when nothing but the box was ticked: then these names were meant, also the person\'s own', function (array $known) {
+        $call = ($this->recording)($this->call);
+        ($this->name)($call, ['Me' => 'Sm', 'Client' => 'Jane'], true);
+        ($this->name)($call, ['Me' => 'Sam', 'Client' => 'Omar']); // corrected without the box: the project does not know it
+        expect(($this->names)(($this->recording)($this->call)))->toBe(['Me' => 'Sm']);
+        $known === [] ?: ($this->knows)($known);
+
+        ($this->name)($call, ['Me' => 'Sam', 'Client' => 'Omar'], true); // what the apps and the page send then
+
+        expect($this->project->fresh()->speaker_names)->toMatchArray(['Me' => 'Sam', 'Client' => 'Omar'])->and(($this->names)(($this->recording)($this->call)))->toBe(['Me' => 'Sam'])
+            // Jane may be somebody from a recording that is gone: she is not forgotten for it.
+            ->and(($this->asks)(($this->recording)($this->call))[1])->toBe(['Omar', 'Jane']);
+    })->with(['a slip of this recording' => [[]], 'names from another one' => [['Me' => 'Samuel', 'Client' => 'Jane']]]);
+
     it('are all that stand in the recording, as the box says, also a name that was given before without it', function () {
         $room = ($this->recording)($this->room);
         ($this->name)($room, ['Speaker 1' => 'Ahmed']);
