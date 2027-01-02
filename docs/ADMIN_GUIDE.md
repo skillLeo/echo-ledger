@@ -41,7 +41,7 @@ never their recordings. A workspace always has one owner, so an owner who wants 
 
 ## 2. After the accounts update (once)
 
-1. **Email.** Admin panel → Settings → Email: the SMTP server, port, encryption, user, password and sender. **Send a test email**
+1. **Email.** Admin panel → Settings → Email (`/admin/settings?tab=email` opens it): the SMTP server, port, encryption, user, password and sender. **Send a test email**
    tries the values on the page before you save them. When it went out and they are not saved yet, the page says so until
    you click **Save settings**. Then add the SPF, DKIM and DMARC records in
    [EMAIL_DNS.md](EMAIL_DNS.md) at your domain's DNS host. Invitations, confirmations, password resets and sign-in
@@ -51,7 +51,7 @@ never their recordings. A workspace always has one owner, so an owner who wants 
    - only the super admin and staff whose role has *Provider keys* can change the server, port, encryption, user,
      password or From address; other staff with *Server settings* see them locked, and their saves, imported settings
      files and test emails keep the saved ones;
-   - a change needs **Confirm it's you** (under the email settings) in the 10 minutes before you save;
+   - a change needs a code: **Save settings** asks for it in a window, then saves by itself, and asks no more for 10 minutes;
    - every super admin gets an email about the change, sent through the server and From address it was before, and
      the same in their bell;
    - **Encryption: None** is only for a server on this machine or a private network (localhost, a private IP address
@@ -215,8 +215,8 @@ recording in no project.
 ### The admin panel's frame (since v1.6)
 
 The admin panel has the app's frame: its sidebar (the brand with ADMIN, **Find a page**, Customers, Plans, Usage and
-System, then Help & shortcuts, Account and Collapse sidebar; the same width, rail and style as in the app) and a top
-bar with help and the avatar menu (**Back to the app**, **Account**, the theme, **Sign out**).
+System, then Help & shortcuts, Settings (the panel's own) and Collapse sidebar; the same width, rail and style as in the app) and a top
+bar with help and the avatar menu (**Back to the app**, **My settings**, the theme, **Sign out**).
 
 ### Customers (since v1.6)
 

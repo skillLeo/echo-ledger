@@ -523,7 +523,8 @@ final class ActivityFeed
         };
         foreach (User::query()->where('is_super_admin', true)->get() as $admin) {
             try {
-                $data = self::make($title, $body, self::SERVER_PROBLEM, null, null, '/admin')->icon('heroicon-o-exclamation-triangle')->toDatabase()->data;
+                $data = self::make($title, $body, self::SERVER_PROBLEM, null, null, $key === self::MAIL_PROBLEM_KEY ? '/admin/settings?tab=email' : '/admin')
+                    ->icon('heroicon-o-exclamation-triangle')->toDatabase()->data;
                 $item = $admin->notifications()->where('dedupe_key', $key)->first();
                 if (! $item instanceof DatabaseNotification) {
                     try {
