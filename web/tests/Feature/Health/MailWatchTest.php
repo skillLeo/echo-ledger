@@ -798,6 +798,14 @@ describe('the red line in Admin', function (): void {
         $this->get('/admin')->assertSee("EchoLedger cannot send mail since Dec 30, 9:32\u{A0}PM.");
     });
 
+    it('is one design for every such problem: the sentence, what it means, and the way to repair it', function (): void {
+        $html = view('filament.admin.problem-line', ['text' => 'Something <b>else</b> is broken.', 'button' => 'Open it', 'url' => '/admin/somewhere?a=1&b=2'])->render();
+
+        expect($html)->toContain('data-problem-line role="alert"')->toContain('Something &lt;b&gt;else&lt;/b&gt; is broken.')->toContain('href="/admin/somewhere?a=1&amp;b=2"')->toContain('Open it')
+            ->not->toContain('fi-callout-description')->not->toContain('data-mail-problem')
+            ->and(view('filament.admin.problem-line', ['text' => 'A', 'more' => 'What it means.', 'button' => 'B', 'url' => '/'])->render())->toContain('What it means.');
+    });
+
     it('opens the mail settings on their own tab, and any other word opens the first one', function (): void {
         $this->actingAs(Fx::superAdmin(), 'web');
         Filament::setCurrentPanel('admin');
