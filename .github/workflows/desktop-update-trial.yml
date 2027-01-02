@@ -237,8 +237,9 @@ jobs:
             codesign -dvvv mount160/EchoLedger.app 2>&1 | grep '^CDHash=' | tee -a "$GITHUB_STEP_SUMMARY"
             codesign -dvvv mount160/EchoLedger.app 2>&1 | grep -qx 'CDHash=12cab73f7339c916277721cc2d629fd4e359c47c' || { echo "::error::Not the build that is meant"; exit 1; }
             hdiutil detach mount160 > /dev/null
-            # The new file is the one people get.
-            echo "0f3cf3806dc371f2a60408f82187db4a237fd583115cddb039ead5cd48d342e7  $(find new -name '*.dmg' | head -n 1)" | shasum -a 256 -c -
+            # The new file is the tag's own one. 2.4.0's is public: it has to be that file. Another one's sum is printed, to be compared.
+            new=$(find new -name '*.dmg' | head -n 1); shasum -a 256 "$new" | tee -a "$GITHUB_STEP_SUMMARY"
+            case "$new" in *_2.4.0_*) echo "0f3cf3806dc371f2a60408f82187db4a237fd583115cddb039ead5cd48d342e7  $new" | shasum -a 256 -c - ;; esac
           else
             curl -fsSL -o old.dmg "$OLD_FILES/$FILE"
             echo "$SUM  old.dmg" | shasum -a 256 -c -
