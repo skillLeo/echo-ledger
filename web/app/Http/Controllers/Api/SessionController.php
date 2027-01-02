@@ -114,6 +114,8 @@ final class SessionController extends Controller
             // speaker).
             'recording_mode' => ['nullable', Rule::in([CaptureSession::MODE_IN_PERSON]), 'prohibited_if:source_app,'.SourceApp::VoiceNote->value],
             'client_id' => ['nullable', 'string', 'size:26'],
+            // Since 2.0.0-dt: a person picked this project for this recording; absent or false = the app filed it by itself.
+            'client_picked' => ['sometimes', 'boolean'],
             'title' => ['nullable', 'string', 'max:200'],
             'started_at' => ['required', ...self::instantRules()],
             'ended_at' => ['nullable', ...self::instantRules(), self::notBefore($request->input('started_at'), 'started at')],
@@ -233,6 +235,8 @@ final class SessionController extends Controller
             'duration_ms' => ['nullable', 'integer', 'min:0', 'max:86400000'],
             'title' => ['nullable', 'string', 'max:200'],
             'client_id' => ['nullable', 'string', 'size:26'],
+            // Since 2.0.0-dt: a person picked this project for this recording; absent or false = the app filed it by itself.
+            'client_picked' => ['sometimes', 'boolean'],
             'language' => ['nullable', 'string', 'max:16'],
             'artifacts' => ['required', 'array', 'min:1', 'max:3'],
             'transcribe' => ['sometimes', 'boolean'],

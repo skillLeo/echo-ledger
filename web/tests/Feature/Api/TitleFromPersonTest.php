@@ -204,7 +204,7 @@ describe('the review of bb2bfd13', function () {
         }
         // A shared project's page lists it without the person.
         $project = Client::factory()->create(['workspace_id' => $call->workspace_id, 'user_id' => $call->user_id, 'name' => 'Acme']);
-        $call->forceFill(['client_id' => $project->id])->save();
+        $call->pickProject($project->id)->save();
         ['url' => $projectUrl] = app(ShareLinks::class)->make($project, ['audience' => 'public', 'include_audio' => false, 'allow_download' => false,
             'expires_at' => now()->addHour(), 'view' => null], 'Ana');
         expect((string) $this->get($projectUrl)->assertOk()->getContent())->toContain('WhatsApp call')->not->toContain('7654321')->not->toContain('Ahmed Raza');

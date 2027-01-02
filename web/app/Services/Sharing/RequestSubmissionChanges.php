@@ -179,7 +179,7 @@ final class RequestSubmissionChanges
                         }
                         $file = $place['file'];
                         if ($place['session'] instanceof CaptureSession) {
-                            $place['session']->forceFill(['client_id' => $to?->id])->save();
+                            $place['session']->pickProject($to?->id)->save();
                         } elseif ($file instanceof ClientFile && $to !== null) {
                             $old = $this->rekey($file, $to);
                             if ($old !== false) {

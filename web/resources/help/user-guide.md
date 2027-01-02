@@ -869,6 +869,15 @@ any time; it stops working at once for everyone who has it. On the computer and 
 **Shares** (in the console) and the share sheet in the apps list every link with its views and when it was last
 opened.
 
+**What comes into a project by itself stays private.** Recordings go into a project by themselves when one of its contacts
+calls, when a filing rule fits, when somebody uses its request link, or when it is the project you chose under **Custom
+words**. A project's share link does not show them until you say yes. What you put into the project yourself is shown. In the
+console, the project's **Members** says how many are not shown: **Show them…** lets the link show them and every new one,
+and **Stop showing them** ends that at once. To show only one of them, open it in the
+console and choose the same project again. The yes counts for this project's own share links, not for its folders: to show
+what came into a folder by itself, share that folder. Recordings that **Custom words** put there before version 2.4.1 are
+still shown.
+
 **Send to WhatsApp (computer, since v1.6).** On a recording, the WhatsApp button next to **Share**, or **⋯ → Send to
 WhatsApp…** on its row, offers three ways, as on the phone:
 - **Text only:** the transcript in the view you are reading (Roman Urdu, English, Urdu or the original). WhatsApp, or

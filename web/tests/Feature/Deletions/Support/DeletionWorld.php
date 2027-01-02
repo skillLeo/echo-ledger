@@ -153,6 +153,7 @@ final class DeletionWorld
         Fx::token($w->device);
 
         $w->project = Fx::client($w->person, $name.'\'s project');
+        $w->project->forceFill(['link_yes_at' => now()])->save();
         $w->contact = ClientContact::query()->create(['client_id' => $w->project->id, 'name' => 'Omar', 'phone' => '+923001234567']);
         $w->keyTerm = ClientKeyterm::query()->create(['client_id' => $w->project->id, 'term' => 'Nightingale']);
         $w->memoryLine = ClientMemoryItem::query()->create(['workspace_id' => $ws, 'client_id' => $w->project->id, 'kind' => 'decision', 'text' => 'Launch in May', 'happened_on' => '2026-12-01', 'source_type' => 'user']);

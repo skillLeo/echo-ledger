@@ -34,6 +34,8 @@ class CaptureSessionFactory extends Factory
             'duration_ms' => 600000,
             'status' => SessionStatus::Completed,
             'final_provider' => 'assemblyai',
+            // In a project, it is there because a person put it there. One that came by itself says true.
+            'link_waits' => false,
         ];
     }
 

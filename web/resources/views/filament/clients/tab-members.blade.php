@@ -58,6 +58,20 @@
         </section>
     @endif
 
+    {{-- What came in by itself (LinkYes): its own share links show it only after the yes, which stands here and can be taken back. Never what is in its folders. --}}
+    @if ($linkYes || $linkWaits > 0)
+        <div class="v2-members-actions" data-link-yes="{{ $linkYes ? 'stop' : 'ask' }}">
+            <p class="v2-help v2-members-note">{{ $linkYes ? __("The project's own share links also show recordings that come in by themselves.")
+                : trans_choice(":count recording came into this project by itself. The project's own share links don't show it.|:count recordings came into this project by themselves. The project's own share links don't show them.", $linkWaits, ['count' => $linkWaits]) }}</p>
+            @if ($saysLinkYes)
+                <button type="button" class="v2-btn v2-btn-secondary" wire:click="{{ $linkYes ? 'stopShowingWhatComes' : "mountAction('showWhatComes')" }}">{{ $linkYes ? __('Stop showing them') : __('Show them…') }}</button>
+            @endif
+        </div>
+    @endif
+    @if ($linkFolders > 0)
+        <p class="v2-help v2-members-note" data-link-yes="folders">{{ trans_choice(":count recording in the folders of this project came in by itself. The project's own share links don't show it.|:count recordings in the folders of this project came in by themselves. The project's own share links don't show them.", $linkFolders, ['count' => $linkFolders]) }}</p>
+    @endif
+
     <div class="v2-members-actions">
         <button type="button" class="v2-btn v2-btn-secondary" wire:click="mountAction('share')"><x-el.v2.icon name="share" />{{ __('Share') }}</button>
         <button type="button" class="v2-btn v2-btn-secondary" wire:click="mountAction('send')" title="{{ __('They can open it, read-only and kept current, until you stop sharing') }}"><x-el.v2.icon name="users" />{{ __('Send to a teammate…') }}</button>

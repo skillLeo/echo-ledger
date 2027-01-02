@@ -328,6 +328,7 @@ final class RequestLinks
             'user_id' => $link->user_id,
             'device_id' => null,
             'client_id' => $project?->id,
+            'link_waits' => true,
             'origin' => CaptureSession::ORIGIN_REQUESTED,
             'client_ref' => (string) Str::uuid(),
             'source_device' => SourceDevice::Web,

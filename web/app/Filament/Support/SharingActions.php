@@ -17,6 +17,7 @@ use App\Services\Madad\PageLinks;
 use App\Services\Projects\ProjectTree;
 use App\Services\SettingsRepository;
 use App\Services\ShareLinks;
+use App\Services\Sharing\LinkYes;
 use App\Services\Sharing\Teammates;
 use App\Services\Views\TranscriptViews;
 use App\Services\Workspaces\CurrentWorkspace;
@@ -24,6 +25,7 @@ use App\Support\Brand;
 use Closure;
 use Filament\Actions\Action;
 use Filament\Forms\Components\DateTimePicker;
+use Filament\Forms\Components\Hidden;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TagsInput;
 use Filament\Forms\Components\Textarea;
@@ -62,7 +64,7 @@ final class SharingActions
             ->button()
             ->modalHeading(fn (): string => $target() instanceof Client ? __('Share this project') : __('Share this recording'))
             ->modalDescription(fn (): string => $target() instanceof Client
-                ? __('A view-only page listing the project\'s recordings (its subfolders\' too), each one readable and playable.')
+                ? __('A view-only page listing the project\'s recordings, each one readable and playable. From its subfolders, only those that were put there by hand.')
                 : __('A view-only page with the transcript and a player.'))
             ->schema([
                 Select::make('audience')->label(__('Who can open it'))->required()->default('public')->selectablePlaceholder(false)->live()
@@ -84,6 +86,14 @@ final class SharingActions
                 Toggle::make('allow_download')->label(__('Allow downloading the audio and transcript'))
                     ->helperText(__('Off: they can read and listen only.'))
                     ->visible(fn (): bool => $hasAudio === null || $hasAudio()),
+                // What comes into a project by itself: asked where there is something to ask, and kept (LinkYes).
+                Toggle::make('link_yes')->label(__('Also show recordings that come in by themselves'))
+                    ->helperText(fn (): string => trans_choice('{0} Every new one.|{1} Every new one, and also the one that is there now.|[2,*] Every new one, and also the :count that are there now.',
+                        $waiting = ($project = $target()) instanceof Client ? app(LinkYes::class)->waiting($project) : 0, ['count' => $waiting]))
+                    ->default($said = fn (): bool => ($project = $target()) instanceof Client && $project->link_yes_at !== null)
+                    ->visible(fn (): bool => ($project = $target()) instanceof Client && ($project->link_yes_at !== null || app(LinkYes::class)->asks($project))),
+                // How the switch stood when the dialog opened: one that nobody pressed says nothing.
+                Hidden::make('link_yes_was')->default($said),
                 Select::make('view')->label(__('Show the transcript as'))->placeholder(__('Original words'))
                     ->options(fn (): array => array_intersect_key(TranscriptViews::VIEWS, array_flip($readyViews())))
                     // Since U19: the view being read (Roman Urdu once it is made), so the link shows what the person sees.
@@ -97,8 +107,9 @@ final class SharingActions
                     'date' => filled($data['expires_at'] ?? null) ? Carbon::parse((string) $data['expires_at'])->utc() : null,
                     default => now()->addSeconds((int) $data['expires']),
                 };
+                $shared = $target();
                 try {
-                    ['url' => $url] = app(ShareLinks::class)->make($target(), [
+                    ['url' => $url] = app(ShareLinks::class)->make($shared, [
                         'audience' => (string) ($data['audience'] ?? 'public'),
                         'password' => isset($data['password']) ? (string) $data['password'] : null,
                         'people' => array_values((array) ($data['people'] ?? [])),
@@ -111,6 +122,9 @@ final class SharingActions
                     Refusal::notice($e)->send();
 
                     return;
+                }
+                if ($shared instanceof Client && array_key_exists('link_yes', $data) && (bool) $data['link_yes'] !== (bool) ($data['link_yes_was'] ?? false)) {
+                    app(LinkYes::class)->say($shared, (bool) $data['link_yes']);
                 }
                 Notification::make()->title(__('Share link ready. Copy it now: it is shown only once.'))->body($url)->persistent()->success()->send();
             });

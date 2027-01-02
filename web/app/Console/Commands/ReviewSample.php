@@ -141,7 +141,7 @@ final class ReviewSample extends Command
         $duration = count($lines) * 6000;
         $started = now()->subDays($daysAgo)->setTime(10, 0)->subMinutes($n);
         $session = CaptureSession::query()->create([
-            'workspace_id' => $user->current_workspace_id, 'user_id' => $user->id, 'client_id' => $project?->id,
+            'workspace_id' => $user->current_workspace_id, 'user_id' => $user->id, 'client_id' => $project?->id, 'link_waits' => false,
             'client_ref' => self::ref($user, $n), 'source_device' => $device, 'source_app' => $app, 'title' => $title,
             'title_auto' => false, 'language' => 'en', 'started_at' => $started, 'ended_at' => $started->copy()->addMilliseconds($duration),
             'duration_ms' => $duration, 'status' => SessionStatus::Completed, 'keep_forever' => true,

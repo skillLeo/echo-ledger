@@ -242,6 +242,7 @@
                     "keyterm_count": "a number",
                     "language": "text",
                     "last_activity_at": "nothing",
+                    "link_yes": "yes or no",
                     "name": "text",
                     "nested_session_count": "a number",
                     "parent_id": "nothing",
@@ -2815,7 +2816,8 @@
                     "important",
                     "transcribe",
                     "title_by_person",
-                    "size_bytes"
+                    "size_bytes",
+                    "link_waits"
                 ]
             },
             "client_briefs": {
@@ -3256,7 +3258,8 @@
                     "important",
                     "transcribe",
                     "title_by_person",
-                    "size_bytes"
+                    "size_bytes",
+                    "link_waits"
                 ]
             },
             "client_briefs": {
@@ -3900,6 +3903,7 @@
                     "keyterm_count": "a number",
                     "language": "text",
                     "last_activity_at": "nothing",
+                    "link_yes": "yes or no",
                     "name": "text",
                     "nested_session_count": "a number",
                     "parent_id": "nothing",
@@ -6473,7 +6477,8 @@
                     "important",
                     "transcribe",
                     "title_by_person",
-                    "size_bytes"
+                    "size_bytes",
+                    "link_waits"
                 ]
             },
             "client_briefs": {
@@ -6914,7 +6919,8 @@
                     "important",
                     "transcribe",
                     "title_by_person",
-                    "size_bytes"
+                    "size_bytes",
+                    "link_waits"
                 ]
             },
             "client_briefs": {
