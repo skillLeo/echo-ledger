@@ -471,6 +471,38 @@ it('sends nothing to the United States while the settings cannot be read', funct
     expect(euSent())->not->toBe([])->and(euOutside())->toBe([]);
 })->with(['dictation', 'a finished recording']);
 
+/**
+ * The methods of AssemblyAiDriver from which something leaves, found in its own code: who takes Laravel's client, the request with
+ * the key (to(), http()), or one of the others that do.
+ *
+ * @return list<string>
+ */
+function euSends(): array
+{
+    $class = new ReflectionClass(AssemblyAiDriver::class);
+    $lines = (array) file((string) $class->getFileName());
+    $bodies = [];
+    foreach ($class->getMethods() as $method) {
+        // From the line behind its name: a method does not count because of its own name.
+        $bodies[$method->getName()] = implode('', array_slice($lines, $method->getStartLine(), $method->getEndLine() - $method->getStartLine()));
+    }
+    $sends = ['Http::'];
+    do {
+        $known = count($sends);
+        foreach ($bodies as $name => $body) {
+            if (! in_array("->{$name}(", $sends, true) && array_any($sends, fn (string $call): bool => str_contains($body, $call))) {
+                $sends[] = "->{$name}(";
+            }
+        }
+    } while (count($sends) > $known);
+
+    return array_values(array_intersect(array_keys($bodies), array_map(fn (string $call): string => trim($call, '->('), $sends)));
+}
+
+it('knows every method with which the driver sends something: a new one gets its own way above first', function () {
+    expect(euSends())->toBe(['to', 'http', 'streamingGrant', 'submitFinal', 'fetchResult', 'deleteRemote']);
+});
+
 it('knows every place in the website that sends something to an engine: a new one gets its own way above first', function () {
     $ways = [
         'Console/Commands/ReconcileTranscripts.php' => ['its text, without a call back'],
@@ -482,13 +514,16 @@ it('knows every place in the website that sends something to an engine: a new on
         'Services/ProviderCopyEraser.php' => ['its text, when Europe calls back', 'the second hearing of a line of a recording'],
         'Stt/AssemblyAiClips.php' => ['the second hearing of a line of a recording'],
     ];
+    // Who calls one of the driver's methods that send, and who asks it for an address or a place to hand it on.
+    $asks = '/->('.implode('|', array_diff(euSends(), ['to', 'http'])).')\(|AssemblyAiDriver::(api|region)\(/';
+    // These two send nothing: they look whether what the privacy page says is true.
+    $onlyLook = ['Support/CallSoundOnSite.php', 'Support/SoundInEurope.php'];
     $found = [];
     foreach (File::allFiles(app_path()) as $file) {
         $path = $file->getRelativePathname();
-        // The engines themselves, and what asks Soniox by its name.
-        $lines = array_filter(file($file->getPathname()), fn (string $line): bool => ! str_contains($line, 'driver(SttProviderKey::Soniox)')
-            && preg_match('/->(streamingGrant|submitFinal|fetchResult|deleteRemote)\(|AssemblyAiDriver::api\(|assemblyai[\'"] && AssemblyAiDriver::region\(/i', $line) === 1);
-        if ($lines !== [] && ! str_starts_with($path, 'Stt/Drivers/')) {
+        // Not the engines themselves, nor what asks Soniox by its name.
+        $lines = array_filter((array) file($file->getPathname()), fn (string $line): bool => ! str_contains($line, 'driver(SttProviderKey::Soniox)') && preg_match($asks, $line) === 1);
+        if ($lines !== [] && ! str_starts_with($path, 'Stt/Drivers/') && ! in_array($path, $onlyLook, true)) {
             $found[] = $path;
         }
     }
@@ -500,6 +535,11 @@ it('knows every place in the website that sends something to an engine: a new on
 
 it('chooses each address by the region, never by a fixed one', function () {
     $driver = (string) file_get_contents(app_path('Stt/Drivers/AssemblyAiDriver.php'));
+    // The four addresses stand in the two tables and nowhere else, and Laravel's client is taken in one place, to().
+    preg_match_all('/^ *(.*?) = .*assemblyai\.com.*$/m', $driver, $tables);
+    expect($tables[1])->toBe(['private const API', 'private const STREAM_HOSTS'])->and(substr_count($driver, 'assemblyai.com'))->toBe(4)
+        ->and(substr_count($driver, 'Http::'))->toBe(1);
+
     preg_match_all('/(?:self::(?:API|STREAM_HOSTS)\[|self::api\(|\$this->(?:to|http)\()([^\])]*)[\])]/', $driver, $chosen);
     $callers = implode('', array_map(fn ($file): string => (string) file_get_contents($file->getPathname()), File::allFiles(app_path())));
     preg_match_all('/AssemblyAiDriver::api\((.*?)\)[,;: ]/', $callers, $asked);

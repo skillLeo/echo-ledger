@@ -39,10 +39,11 @@ pub static INFO: Info = Info {
     previews: &[],
     family: "assemblyai",
     models: &["universal-3-6-pro"],
+    // Europe first: our privacy page says that AssemblyAI hears our sound there, so it is asked when nobody names a place.
     regions: &[
+        Region { name: "eu", base: "https://sync.eu.assemblyai.com" },
         Region { name: "global", base: "https://sync.assemblyai.com" },
         Region { name: "us", base: "https://sync.us.assemblyai.com" },
-        Region { name: "eu", base: "https://sync.eu.assemblyai.com" },
     ],
     // The page lists 34 codes: these, and `en_au` and `en_uk`.
     languages: &[

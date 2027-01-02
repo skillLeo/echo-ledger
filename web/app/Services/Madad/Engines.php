@@ -198,9 +198,8 @@ final class Engines
 
                 continue;
             }
-            // AssemblyAI's keys work everywhere: its place is the one setting that says where our sound goes there.
-            $europe = $row['company'] === 'assemblyai' && AssemblyAiDriver::region($this->settings) === AssemblyAiDriver::EUROPE;
-            $place = $europe ? AssemblyAiDriver::EUROPE : $this->keys->place($row['company']);
+            // AssemblyAI's keys work everywhere: its place is the one setting that says where our sound goes there, and it is always named.
+            $place = $row['company'] === 'assemblyai' ? AssemblyAiDriver::region($this->settings) : $this->keys->place($row['company']);
             $engines[$id] = [
                 'enabled' => true,
                 'model' => $row['model'],
