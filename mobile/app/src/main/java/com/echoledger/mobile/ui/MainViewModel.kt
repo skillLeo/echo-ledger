@@ -2752,7 +2752,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     /** The client chosen on a waiting call's card (null = no client). */
     fun setPendingClient(id: String, clientId: String?) = viewModelScope.launch(Dispatchers.IO) {
-        changeWords(id) { it.copy(clientId = clientId, pickedClient = clientId, pickedFile = null) } ?: return@launch
+        changeWords(id) {
+            it.copy(clientId = clientId, pickedClient = clientId, pickedNoClient = clientId == null, pickedFile = null)
+        } ?: return@launch
         reloadLocal()
     }
 

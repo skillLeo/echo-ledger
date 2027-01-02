@@ -126,11 +126,20 @@ data class LocalRecording(
      * The project a person picked for this recording, on its card or as they imported it; null for the one of Custom words, which
      * nobody picked for it. Kept as the project, not as a yes: filed somewhere else since, it is not picked any more ([isPicked]).
      */
-    val pickedClient: String? = null
+    val pickedClient: String? = null,
+    /** A person picked "No project" for it on its card. False too in a record from before, which doesn't know ([isTakenOut]). */
+    val pickedNoClient: Boolean = false
 )
 
 /** Whether a person picked the project this recording is in (`client_picked`, docs/API.md). */
 val LocalRecording.isPicked: Boolean get() = clientId != null && clientId == pickedClient
+
+/**
+ * Whether a person took this recording out of every project: picked "No project", or one that is gone by now. Its captions may
+ * have put it into the project of Custom words on the server, which keeps that one unless it is told (`client_id: null`). An
+ * empty project that nobody picked is never told: the recording may have been filed on another device.
+ */
+val LocalRecording.isTakenOut: Boolean get() = clientId == null && (pickedNoClient || pickedClient != null)
 
 /** Whether [reader] ([AppSettings.reader]) may read what this recording says of itself ([com.echoledger.mobile.core.Owner.mayRead]). */
 fun LocalRecording.isReadableBy(reader: com.echoledger.mobile.core.Owner?): Boolean =
@@ -148,6 +157,7 @@ fun LocalRecording.asSeenBy(reader: com.echoledger.mobile.core.Owner?): LocalRec
         title = null,
         clientId = null,
         pickedClient = null,
+        pickedNoClient = false,
         pickedFile = null,
         callerName = null,
         callerSource = null,

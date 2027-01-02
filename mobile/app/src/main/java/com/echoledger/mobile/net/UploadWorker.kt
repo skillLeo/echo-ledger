@@ -28,6 +28,7 @@ import com.echoledger.mobile.data.FinishSessionRequest
 import com.echoledger.mobile.data.LocalRecording
 import com.echoledger.mobile.data.RecordingUpload
 import com.echoledger.mobile.data.isPicked
+import com.echoledger.mobile.data.isTakenOut
 import com.echoledger.mobile.madad.call.Whose
 import com.echoledger.mobile.recording.RecordingOwner
 import com.echoledger.mobile.widget.WidgetStateStore
@@ -375,16 +376,17 @@ class UploadWorker(context: Context, params: WorkerParameters) : CoroutineWorker
                         languageMarks = rec.languageMarks,
                         caller = callerOf(rec),
                         transcribe = rec.transcribe
-                    )
+                    ),
+                    takenOut = rec.isTakenOut
                 )
             } catch (e: ApiException) {
                 // The open session was swept or deleted meanwhile: create a fresh one with a new reference. A project that is
                 // gone says nothing about the session: that one is still finished ([sessionFor]).
                 if (e.status != 404 || (e.code == PROJECT_GONE && rec.clientId != null)) throw e
-                return api.createSession(oneShot(rec, UUID.randomUUID().toString(), artifacts))
+                return api.createSession(oneShot(rec, UUID.randomUUID().toString(), artifacts), rec.isTakenOut)
             }
         }
-        return api.createSession(oneShot(rec, rec.clientRef ?: rec.id, artifacts))
+        return api.createSession(oneShot(rec, rec.clientRef ?: rec.id, artifacts), rec.isTakenOut)
     }
 
     private fun oneShot(rec: LocalRecording, clientRef: String, artifacts: List<ArtifactDto>) = CreateSessionRequest(

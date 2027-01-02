@@ -17,6 +17,7 @@ import com.echoledger.mobile.testsupport.pumpUntil
 import com.echoledger.mobile.testsupport.storeRecording
 import com.echoledger.mobile.ui.MainViewModel
 import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
@@ -52,16 +53,26 @@ class PickedProjectTest : AppTest() {
         app.graph.recordings.update(id) { change(it.copy(serverSessionId = open)) }
     }
 
-    /** What the server was asked at [path], in order. */
-    private fun sent(path: String): List<JsonObject> {
+    private fun upload(): ListenableWorker.Result {
         val upload = TestListenableWorkerBuilder<UploadWorker>(app).setInputData(workDataOf("recording_id" to id)).build().startWork()
         pumpUntil("the upload to end") { upload.isDone }
-        assertEquals(ListenableWorker.Result.success(), upload.get())
+        return upload.get()
+    }
+
+    /** What the server was asked at [path], in order. */
+    private fun sent(path: String): List<JsonObject> {
+        assertEquals(ListenableWorker.Result.success(), upload())
         return server.requestsTo("POST", path).map { ApiJson.parseToJsonElement(it.bodyText()).jsonObject }
     }
 
-    private fun assertSays(project: String?, isPicked: Boolean, said: JsonObject) {
-        assertEquals(project?.let(::JsonPrimitive), said["client_id"])
+    /** A null that is there: the server takes the recording out of its project. Left out, it keeps the one it has. */
+    private fun assertTakenOut(said: JsonObject) {
+        assertEquals(JsonNull, said["client_id"])
+        assertFalse("nobody picked the Inbox for a link", "client_picked" in said)
+    }
+
+    private fun assertSays(project: String, isPicked: Boolean, said: JsonObject) {
+        assertEquals(JsonPrimitive(project), said["client_id"])
         assertEquals("only ever true, or not there", if (isPicked) JsonPrimitive(true) else null, said["client_picked"])
     }
 
@@ -92,15 +103,74 @@ class PickedProjectTest : AppTest() {
     }
 
     @Test
-    fun `picking the same one it is in already counts as well, and no project is no pick`() {
+    fun `picking the same one it is in already counts as well`() {
         store()
         pickOnTheCard(USUAL)
         assertSays(USUAL, true, sent(create).single())
+    }
+
+    /** Its captions put the call into the project of Custom words on the server: without a word it would stay there. */
+    @Test
+    fun `no project picked on the card takes it out of the one its captions put it in`() {
         store(open = session)
         pickOnTheCard(OTHER)
         pickOnTheCard(null)
         assertFalse(app.peekRecording(id)!!.isPicked)
-        assertSays(null, false, sent(finish).single())
+        assertTakenOut(sent(finish).single())
+        assertTrue("as it goes out", "\"client_id\":null" in server.requestsTo("POST", finish).single().bodyText())
+    }
+
+    @Test
+    fun `it says so again on the next try, and where the session is gone`() {
+        store(open = session)
+        pickOnTheCard(null)
+        server.on("POST", finish, FakeServer.json(500, """{"message":"Server error"}"""))
+        assertEquals(ListenableWorker.Result.retry(), upload())
+        server.on("POST", finish, FakeServer.json(404, """{"message":"Session not found.","code":"session_not_found"}"""))
+        assertTakenOut(sent(create).single())
+        val asks = server.requestsTo("POST", finish).map { ApiJson.parseToJsonElement(it.bodyText()).jsonObject }
+        assertEquals(2, asks.size)
+        asks.forEach(::assertTakenOut)
+    }
+
+    /** The server finishes the open session it finds under the recording's reference, so the create says it too. */
+    @Test
+    fun `it says so when the phone never got the session's id`() {
+        store()
+        pickOnTheCard(null)
+        assertTakenOut(sent(create).single())
+    }
+
+    /** It may have been filed on another device meanwhile. */
+    @Test
+    fun `without a project that nobody picked nothing is said`() {
+        for ((open, path) in listOf(null to create, session to finish)) {
+            store(open) { it.copy(clientId = null) }
+            assertFalse(path, "client_id" in sent(path).single())
+        }
+    }
+
+    @Test
+    fun `a project picked after no project goes there`() {
+        store(open = session)
+        pickOnTheCard(null)
+        pickOnTheCard(OTHER)
+        assertSays(OTHER, true, sent(finish).single())
+    }
+
+    /** Somebody put it there and not into the one of its captions, where it would be shown after that one's yes. */
+    @Test
+    fun `a picked project that is gone does not leave it in the one its captions put it in`() {
+        store(open = session)
+        pickOnTheCard(OTHER)
+        server.on("POST", finish) { request ->
+            if (ApiJson.parseToJsonElement(request.bodyText()).jsonObject["client_id"] == JsonPrimitive(OTHER)) {
+                FakeServer.json(404, """{"message":"Project not found.","code":"client_not_found"}""")
+            } else {
+                FakeServer.json(200, ServerFixtures.sessionCreated(uploadStatus = "ready", sessionId = session))
+            }
+        }
+        assertTakenOut(sent(finish).last())
     }
 
     @Test
@@ -131,13 +201,13 @@ class PickedProjectTest : AppTest() {
     fun `without its project nothing is said of a pick`() {
         store { it.copy(pickedClient = USUAL) }
         server.on("POST", create) { request ->
-            if ("client_id" in ApiJson.parseToJsonElement(request.bodyText()).jsonObject) {
+            if (ApiJson.parseToJsonElement(request.bodyText()).jsonObject["client_id"] == JsonPrimitive(USUAL)) {
                 FakeServer.json(404, """{"message":"Project not found.","code":"client_not_found"}""")
             } else {
                 FakeServer.json(200, ServerFixtures.sessionCreated(uploadStatus = "ready"))
             }
         }
-        assertSays(null, false, sent(create).last())
+        assertTakenOut(sent(create).last())
     }
 
     private companion object {

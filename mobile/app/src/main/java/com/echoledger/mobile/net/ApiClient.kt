@@ -62,6 +62,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -668,8 +669,9 @@ class ApiClient(
         return call(request("live-translate/token").post(body).build(), LiveTranslateToken.serializer())!!.copy(account = account)
     }
 
-    suspend fun createSession(req: CreateSessionRequest): CreateSessionResponse {
-        val body = ApiJson.encodeToString(CreateSessionRequest.serializer(), req).toRequestBody(jsonType)
+    /** [takenOut] as in [finishSession]: the server finishes an open session that it finds under the same reference. */
+    suspend fun createSession(req: CreateSessionRequest, takenOut: Boolean = false): CreateSessionResponse {
+        val body = withProject(ApiJson.encodeToJsonElement(CreateSessionRequest.serializer(), req), takenOut)
         return call(request("sessions").post(body).build(), CreateSessionResponse.serializer())!!
     }
 
@@ -704,9 +706,15 @@ class ApiClient(
     }
 
     /** Finishes an open session with its artifacts and returns the upload slots (idempotent; since v1.1). */
-    suspend fun finishSession(id: String, req: FinishSessionRequest): CreateSessionResponse {
-        val body = ApiJson.encodeToString(FinishSessionRequest.serializer(), req).toRequestBody(jsonType)
+    suspend fun finishSession(id: String, req: FinishSessionRequest, takenOut: Boolean = false): CreateSessionResponse {
+        val body = withProject(ApiJson.encodeToJsonElement(FinishSessionRequest.serializer(), req), takenOut)
         return call(request("sessions/$id/finish").post(body).build(), CreateSessionResponse.serializer())!!
+    }
+
+    /** [request] as it goes out; [takenOut] says `client_id: null` in it, where a project left out leaves the server's as it is. */
+    private fun withProject(request: JsonElement, takenOut: Boolean): okhttp3.RequestBody {
+        val said = if (takenOut) JsonObject(request.jsonObject + ("client_id" to JsonNull)) else request
+        return said.toString().toRequestBody(jsonType)
     }
 
     /** Reports one streaming period (idempotent on `report_id`; since v1.1), under its token's grant since API 2.0.0-bx. */

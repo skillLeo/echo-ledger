@@ -249,13 +249,13 @@ class LinkYesTest : ScreenTest() {
     @Test
     fun `the page says where new recordings go and who sees them there`() {
         words(classic = false)
-        awaitText("New recordings made on this phone go into the project you choose here. Its share links show them only if you say so.")
+        awaitText(WHERE_THEY_GO)
     }
 
     @Test
     fun `and so does the classic one`() {
         words(classic = true)
-        awaitText("New recordings made on this phone go into the project you choose here. Its share links show them only if you say so.")
+        awaitText(WHERE_THEY_GO)
     }
 
     @Test
@@ -271,8 +271,8 @@ class LinkYesTest : ScreenTest() {
         members = said(waits = 12, asks = true)
         words(classic = false, language = EchoLanguage.Urdu)
         awaitText(
-            "اس فون پر بننے والی نئی ریکارڈنگز یہاں چنے ہوئے پروجیکٹ میں جاتی ہیں۔" +
-                " اس کے شیئر لنکس انہیں صرف تب دکھاتے ہیں جب آپ اجازت دیں۔"
+            "اس فون کی نئی ریکارڈنگز، اور وہ وائس نوٹس جو آپ ایپ میں شیئر کرتے ہیں، یہاں چنے ہوئے پروجیکٹ میں جاتے ہیں۔" +
+                " اس کے شیئر لنکس انہیں صرف تب دکھاتے ہیں جب آپ اجازت دیں، یہاں یا پروجیکٹ میں “شیئر” کے تحت۔"
         )
         choose("Acme Holdings", ACME)
         awaitText("خود بخود آنے والی ریکارڈنگز دکھائیں؟")
@@ -374,6 +374,8 @@ class LinkYesTest : ScreenTest() {
     private companion object {
         const val ACME = "01JCLIENT0000000000000000A"
         const val ZED = "01JCLIENT0000000000000000B"
+        const val WHERE_THEY_GO = "New recordings on this phone, and voice notes you share into the app, go into the project you choose " +
+            "here. Its share links show them only if you say so, here or under Share in the project."
         const val REFUSED = "This project can't be changed right now."
         const val TITLE = "Show recordings that come in by themselves?"
         const val SWITCH = "Also show recordings that come in by themselves"
