@@ -108,9 +108,25 @@ describe('overview', function () {
         $brief = ClientBrief::query()->where('client_id', $this->client->id)->sole();
         expect($brief->edited)->toBeTrue()->and($brief->sections['goal'])->toBe('A shop')->and($brief->sections['scope'])->toBe(['Login', 'Checkout']);
 
-        workspacePage($this)->call('remakeBrief');
+        workspacePage($this)->call('remakeBrief', true);
         expect($brief->fresh()->status)->toBe('working');
         Queue::assertPushed(RefreshClientBriefJob::class, fn (RefreshClientBriefJob $job): bool => $job->clientId === $this->client->id && $job->force);
+    });
+
+    it('asks before Make again replaces a brief that a person changed, and not about one of our AI', function () {
+        Queue::fake();
+        $brief = ClientBrief::query()->create(['workspace_id' => $this->client->workspace_id, 'client_id' => $this->client->id, 'status' => 'ready', 'sections' => ClientBrief::clean(['goal' => 'A shop'])]);
+        $question = 'wire:confirm="'.e("Write the brief again? It's written from the project's files and call notes. Your edits are replaced.").'"';
+        $page = workspacePage($this)->assertSeeHtml('wire:click="remakeBrief(false)"')->assertDontSeeHtml('wire:confirm="Write');
+
+        // Somebody changes it elsewhere while this page still shows it without the question: the press keeps their text, and the page asks now.
+        $brief->update(['sections' => ClientBrief::clean(['goal' => 'My own words']), 'edited' => true]);
+        $page->call('remakeBrief', false)->assertSee('My own words')->assertSeeHtml('wire:click="remakeBrief(true)"')->assertSeeHtml($question);
+        expect($brief->fresh())->status->toBe('ready')->sections->toMatchArray(['goal' => 'My own words']);
+        Queue::assertNothingPushed();
+
+        $page->call('remakeBrief', true);
+        Queue::assertPushed(RefreshClientBriefJob::class, 1);
     });
 
     it('does not queue a new brief without an Anthropic key', function () {
