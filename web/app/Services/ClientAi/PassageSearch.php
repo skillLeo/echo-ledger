@@ -74,7 +74,7 @@ final class PassageSearch
     /** @return Builder<CaptureSession> */
     private static function recordingsOf(Client $client): Builder
     {
-        return CaptureSession::query()->withoutGlobalScopes()->where('client_id', $client->id)->where('user_id', $client->user_id);
+        return CaptureSession::acrossPeople()->where('client_id', $client->id)->where('user_id', $client->user_id);
     }
 
     /**
