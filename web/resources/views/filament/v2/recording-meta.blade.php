@@ -19,7 +19,7 @@
         <span class="v2-status is-warning" data-important-flag><x-el.v2.icon name="star" :filled="true" />{{ __('Important') }}</span>
     @endif
     {{-- On its way its steps say how far it is (filament.v2.recording-steps), and nothing says it twice. --}}
-    @if ($row['way'] !== null || $session->status === \App\Enums\SessionStatus::Uploading)
+    @if (($row['way'] ?? null) !== null || $session->status === \App\Enums\SessionStatus::Uploading)
     @elseif ($row['status'] !== null)
         <span @class(['v2-status', 'is-'.$row['status']['tone']])><x-el.v2.icon :name="$row['status']['icon']" />{{ $row['status']['label'] }}</span>
     @elseif ($ready)
