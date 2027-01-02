@@ -93,14 +93,19 @@
     input:is([type="range"], [type="color"]):hover:not(:disabled) { filter: brightness(1.12) !important; }
     :is(label:hover input, input:hover):is([type="checkbox"], [type="radio"]):not(:disabled, :focus-visible, label.el-check-row input) { outline: 1px solid color-mix(in srgb, currentColor 45%, transparent) !important; outline-offset: 0 !important; }
   }
-  /* The place that takes the press is at least 24 by 24 points, also where the thing looks smaller: an empty box around it that nobody sees. */
+  /* The place that takes the press is at least 24 by 24 points, also where the thing looks smaller: an empty box behind it that nobody
+     sees, and that lies over nothing in it (a link in the words of a box stays a link). */
   :is(
-    .el-toggle, .el-nav-section__title, .el-nav-section__link, .el-crumbs__link, .el-segment__play, .el-list-section__button, .el-chip__remove, .el-inline-action, summary, .share-toggle,
+    .el-toggle, .el-nav-section__title, .el-nav-section__link, .el-crumbs__link, .el-segment__play, .el-list-section__button:not(.el-lib-list *), .el-chip__remove, .el-inline-action, summary, .share-toggle,
     label[data-ptr="click"], .el-check-row, .check, .row.small, .tree-toggle, .chip-remove, .group-toggle, .btn.text, .rec-lang, .inline-link, .crumb, .plan-badge, .privacy-badge, .overlay-language, .request-head
-  ) { position: relative; }
+  ):is(button, a, label, summary) { position: relative; isolation: isolate; }
   :is(
-    .el-toggle, .el-nav-section__title, .el-nav-section__link, .el-crumbs__link, .el-segment__play, .el-list-section__button, .el-chip__remove, .el-inline-action, summary, .share-toggle,
+    .el-toggle, .el-nav-section__title, .el-nav-section__link, .el-crumbs__link, .el-segment__play, .el-list-section__button:not(.el-lib-list *), .el-chip__remove, .el-inline-action, summary, .share-toggle,
     label[data-ptr="click"], .el-check-row, .check, .row.small, .tree-toggle, .chip-remove, .group-toggle, .btn.text, .rec-lang, .inline-link, .crumb, .plan-badge, .privacy-badge, .overlay-language, .request-head
-  ):is(button, a, label, summary)::before { content: ""; position: absolute; inset-block: min(0px, calc((100% - 24px) / 2)); inset-inline: min(0px, calc((100% - 24px) / 2)); }
+  ):is(button, a, label, summary)::before { content: ""; position: absolute; z-index: -1; inset-block: min(0px, calc((100% - 24px) / 2)); inset-inline: min(0px, calc((100% - 24px) / 2)); }
+  /* The fold sign of a heading in the Library stands in the heading, not in its button: there the button itself is high enough. */
+  .el-lib-list .el-list-section__button { min-block-size: 24px; }
   input[type="range"] { min-block-size: 24px !important; }
+  /* What stands under it stays where it is. */
+  .set-slider input[type="range"] { margin-block: -2px; }
 }
