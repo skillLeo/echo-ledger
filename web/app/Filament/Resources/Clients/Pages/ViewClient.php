@@ -53,6 +53,7 @@ use App\Services\Projects\ProjectLooks as Looks;
 use App\Services\Projects\ProjectOverview;
 use App\Services\Projects\ProjectTree;
 use App\Services\SettingsRepository;
+use App\Services\Sharing\LinkYes;
 use App\Services\Titles\TitleSql;
 use App\Services\TranscriptExporter;
 use App\Services\Usage\AskOnce;
@@ -578,6 +579,39 @@ class ViewClient extends ViewRecord
     }
 
     /** The edit form of the brief: the goal on one line, every other section one line per item. */
+    /** The one question before the project's share links show what comes in by itself (LinkYes), with how many came before. */
+    public function showWhatComesAction(): Action
+    {
+        return Action::make('showWhatComes')
+            ->label(__('Show them…'))
+            ->visible(fn (): bool => $this->saysLinkYes())
+            ->requiresConfirmation()
+            ->color('primary')
+            ->modalIcon(Heroicon::OutlinedLink)
+            ->modalHeading(__('Show recordings that come in by themselves?'))
+            ->modalDescription(fn (): string => trans_choice("{0} The project's share links then show every new one.|{1} The project's share links then show every new one, and also the one that is there now.|[2,*] The project's share links then show every new one, and also the :count that are there now.",
+                $waiting = app(LinkYes::class)->waiting($this->client()), ['count' => $waiting]))
+            ->modalSubmitActionLabel(__('Show them'))
+            ->action(function (): void {
+                app(LinkYes::class)->say($this->client(), true);
+                Notification::make()->title(__('Saved'))->success()->send();
+            });
+    }
+
+    /** Takes that yes back: from now on the links show only what was put into the project by hand. */
+    public function stopShowingWhatComes(): void
+    {
+        if ($this->saysLinkYes()) {
+            app(LinkYes::class)->say($this->client(), false);
+            Notification::make()->title(__('Saved'))->success()->send();
+        }
+    }
+
+    private function saysLinkYes(): bool
+    {
+        return ! ConsoleAccess::readOnly() && $this->client()->user_id === auth()->id();
+    }
+
     public function editBriefAction(): Action
     {
         return Action::make('editBrief')
@@ -930,7 +964,9 @@ class ViewClient extends ViewRecord
                 'apps' => self::ruleApps()],
             'files' => ['files' => $files = ClientFile::query()->where('client_id', $client->id)->latest()->get(),
                 'fresh' => $this->freshRows($files->map(fn (ClientFile $f): string => (string) $f->id)->all())],
-            'members' => ['members' => $this->members()],
+            'members' => ['members' => $members = $this->members(), 'linkYes' => $client->link_yes_at !== null, 'saysLinkYes' => $this->saysLinkYes(),
+                // Nobody asks while no link is open: nothing is shown to anyone.
+                'linkWaits' => $members['links'] === [] ? 0 : app(LinkYes::class)->waiting($client)],
             'submissions' => [],
             'screens' => ['groups' => $this->screenGroups($client, $zone), 'limit' => self::SCREEN_RECORDINGS],
             // Copy, Clear, the thumbs and Report under an answer (RatesAnswers) in the new look, whose styles they use.

@@ -4423,5 +4423,14 @@
     "A practice is running now. Try again when it is over.": "ایک مشق ابھی جاری ہے۔ اس کے ختم ہونے پر دوبارہ کوشش کریں۔",
     "Who is who?": "کون سی آواز کس کی ہے؟",
     "This is another version of the text, and it may count the voices in another order. Choose the name for each voice.": "یہ متن کا دوسرا ورژن ہے، اور اس میں آوازوں کی ترتیب بدل سکتی ہے۔ ہر آواز کے لیے نام چنیں۔",
-    "These names are remembered for this project. Choose the name for each voice.": "یہ نام اس پروجیکٹ کے لیے یاد رکھے گئے ہیں۔ ہر آواز کے لیے نام چنیں۔"
+    "These names are remembered for this project. Choose the name for each voice.": "یہ نام اس پروجیکٹ کے لیے یاد رکھے گئے ہیں۔ ہر آواز کے لیے نام چنیں۔",
+    ":count recording came into this project by itself. The project's share links don't show it.|:count recordings came into this project by themselves. The project's share links don't show them.": ":count ریکارڈنگ اس پروجیکٹ میں خود بخود آئی۔ پروجیکٹ کے شیئر لنکس اسے نہیں دکھاتے۔|:count ریکارڈنگز اس پروجیکٹ میں خود بخود آئیں۔ پروجیکٹ کے شیئر لنکس انہیں نہیں دکھاتے۔",
+    "The project's share links also show recordings that come in by themselves.": "پروجیکٹ کے شیئر لنکس وہ ریکارڈنگز بھی دکھاتے ہیں جو خود بخود آتی ہیں۔",
+    "Show them…": "انہیں دکھائیں…",
+    "Show them": "انہیں دکھائیں",
+    "Stop showing them": "انہیں دکھانا بند کریں",
+    "Show recordings that come in by themselves?": "خود بخود آنے والی ریکارڈنگز دکھائیں؟",
+    "{0} The project's share links then show every new one.|{1} The project's share links then show every new one, and also the one that is there now.|[2,*] The project's share links then show every new one, and also the :count that are there now.": "{0} پھر پروجیکٹ کے شیئر لنکس ہر نئی ریکارڈنگ دکھائیں گے۔|{1} پھر پروجیکٹ کے شیئر لنکس ہر نئی ریکارڈنگ دکھائیں گے، اور وہ ایک بھی جو ابھی موجود ہے۔|[2,*] پھر پروجیکٹ کے شیئر لنکس ہر نئی ریکارڈنگ دکھائیں گے، اور وہ :count بھی جو ابھی موجود ہیں۔",
+    "Also show recordings that come in by themselves": "خود بخود آنے والی ریکارڈنگز بھی دکھائیں",
+    "{0} Every new one.|{1} Every new one, and also the one that is there now.|[2,*] Every new one, and also the :count that are there now.": "{0} ہر نئی ریکارڈنگ۔|{1} ہر نئی ریکارڈنگ، اور وہ ایک بھی جو ابھی موجود ہے۔|[2,*] ہر نئی ریکارڈنگ، اور وہ :count بھی جو ابھی موجود ہیں۔"
 }
