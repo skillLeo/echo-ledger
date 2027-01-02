@@ -964,9 +964,9 @@ class ViewClient extends ViewRecord
                 'apps' => self::ruleApps()],
             'files' => ['files' => $files = ClientFile::query()->where('client_id', $client->id)->latest()->get(),
                 'fresh' => $this->freshRows($files->map(fn (ClientFile $f): string => (string) $f->id)->all())],
-            'members' => ['members' => $members = $this->members(), 'linkYes' => $client->link_yes_at !== null, 'saysLinkYes' => $this->saysLinkYes(),
-                // Nobody asks while no link is open: nothing is shown to anyone.
-                'linkWaits' => $members['links'] === [] ? 0 : app(LinkYes::class)->waiting($client)],
+            'members' => ['members' => $this->members(), 'linkYes' => $client->link_yes_at !== null, 'saysLinkYes' => $this->saysLinkYes(),
+                // About its own links. One of a project above asks that one, on its page.
+                'linkWaits' => app(LinkYes::class)->hasLink($client) ? app(LinkYes::class)->waiting($client) : 0],
             'submissions' => [],
             'screens' => ['groups' => $this->screenGroups($client, $zone), 'limit' => self::SCREEN_RECORDINGS],
             // Copy, Clear, the thumbs and Report under an answer (RatesAnswers) in the new look, whose styles they use.

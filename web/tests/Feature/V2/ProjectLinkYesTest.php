@@ -21,9 +21,9 @@ use Tests\Feature\Security\Support\SecurityFixtures as Fx;
  * it was said. The share dialog asks the same, where there is something to ask.
  */
 
-const CAME_ONE = '1 recording came into this project by itself. The project\'s share links don\'t show it.';
-const CAME_TWO = '2 recordings came into this project by themselves. The project\'s share links don\'t show them.';
-const SHOWN_TOO = 'The project\'s share links also show recordings that come in by themselves.';
+const CAME_ONE = '1 recording came into this project by itself. The project\'s own share links don\'t show it.';
+const CAME_TWO = '2 recordings came into this project by themselves. The project\'s own share links don\'t show them.';
+const SHOWN_TOO = 'The project\'s own share links also show recordings that come in by themselves.';
 
 beforeEach(function () {
     Filament::setCurrentPanel('app');
@@ -47,16 +47,34 @@ beforeEach(function () {
     $this->page = fn () => Livewire::actingAs($this->owner->fresh())->test(ViewClient::class, ['record' => $this->project->id])->call('setTab', 'members');
 });
 
-it('says how many came in by themselves while a link is open, its own or one of the folder it is in', function (string $whose) {
+it('says how many came in by themselves while a link of its own is open, those of its folders too', function () {
     ($this->came)();
     ($this->came)(byItself: false);
     expect(($this->members)())->not->toContain('data-link-yes');
 
-    ($this->link)($whose === 'own' ? $this->project : $this->folder);
+    ($this->link)();
     expect(($this->members)())->toContain('data-link-yes="ask"')->toContain(CAME_ONE);
-    ($this->came)();
+    ($this->came)(Client::query()->create(['user_id' => $this->owner->id, 'name' => 'Old', 'color' => '#8B5CF6', 'parent_id' => $this->project->id]));
     expect(($this->members)())->toContain(CAME_TWO)->not->toContain(SHOWN_TOO);
-})->with(['own', 'folder']);
+});
+
+it('leaves the question about a link of the project above to that project, whose yes it is', function () {
+    ($this->came)();
+    ($this->link)($this->folder);
+    expect(($this->members)())->toContain('data-member-link')->not->toContain('data-link-yes');
+    $this->project = $this->folder;
+    expect(($this->members)())->toContain('data-link-yes="ask"')->toContain(CAME_ONE);
+});
+
+it('shares the project above and leaves a folder\'s own yes alone', function () {
+    $this->project->forceFill(['link_yes_at' => now()])->save();
+    ($this->came)();
+    $folder = $this->project;
+    $this->project = $this->folder;
+    ($this->page)()->mountAction('share')->assertMountedActionModalSee('Every new one, and also the one that is there now.');
+    linkYesShare($this);
+    expect($folder->fresh()->link_yes_at)->not->toBeNull()->and($this->project->fresh()->link_yes_at)->toBeNull();
+});
 
 it('says nothing where everything was put there by hand', function () {
     ($this->link)();
@@ -144,4 +162,20 @@ it('says no yes when the link could not be made', function () {
     }
     linkYesShare($this, ['link_yes' => true]);
     expect(ShareLink::query()->count())->toBe(ShareLinks::MAX_ACTIVE_PER_SESSION)->and($this->project->fresh()->link_yes_at)->toBeNull();
+});
+
+it('sends only what was pressed: a yes taken back on another device while the dialog is open stays taken back, and one said there stays', function (bool $before) {
+    ($this->came)();
+    $this->project->forceFill(['link_yes_at' => $before ? now() : null])->save();
+    $page = ($this->page)()->mountAction('share');
+    $this->project->forceFill(['link_yes_at' => $before ? null : now()])->save();
+
+    $page->callMountedAction()->assertHasNoActionErrors();
+    expect(ShareLink::query()->count())->toBe(1)->and($this->project->fresh()->link_yes_at !== null)->toBe(! $before);
+})->with(['taken back' => true, 'said' => false]);
+
+it('takes the yes back in the dialog when the switch is turned off', function () {
+    $this->project->forceFill(['link_yes_at' => now()])->save();
+    linkYesShare($this, ['link_yes' => false]);
+    expect($this->project->fresh()->link_yes_at)->toBeNull();
 });

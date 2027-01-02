@@ -25,6 +25,7 @@ use App\Support\Brand;
 use Closure;
 use Filament\Actions\Action;
 use Filament\Forms\Components\DateTimePicker;
+use Filament\Forms\Components\Hidden;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TagsInput;
 use Filament\Forms\Components\Textarea;
@@ -89,8 +90,10 @@ final class SharingActions
                 Toggle::make('link_yes')->label(__('Also show recordings that come in by themselves'))
                     ->helperText(fn (): string => trans_choice('{0} Every new one.|{1} Every new one, and also the one that is there now.|[2,*] Every new one, and also the :count that are there now.',
                         $waiting = ($project = $target()) instanceof Client ? app(LinkYes::class)->waiting($project) : 0, ['count' => $waiting]))
-                    ->default(fn (): bool => ($project = $target()) instanceof Client && $project->link_yes_at !== null)
+                    ->default($said = fn (): bool => ($project = $target()) instanceof Client && $project->link_yes_at !== null)
                     ->visible(fn (): bool => ($project = $target()) instanceof Client && ($project->link_yes_at !== null || app(LinkYes::class)->asks($project))),
+                // How the switch stood when the dialog opened: one that nobody pressed says nothing.
+                Hidden::make('link_yes_was')->default($said),
                 Select::make('view')->label(__('Show the transcript as'))->placeholder(__('Original words'))
                     ->options(fn (): array => array_intersect_key(TranscriptViews::VIEWS, array_flip($readyViews())))
                     // Since U19: the view being read (Roman Urdu once it is made), so the link shows what the person sees.
@@ -120,7 +123,7 @@ final class SharingActions
 
                     return;
                 }
-                if ($shared instanceof Client && array_key_exists('link_yes', $data)) {
+                if ($shared instanceof Client && array_key_exists('link_yes', $data) && (bool) $data['link_yes'] !== (bool) ($data['link_yes_was'] ?? false)) {
                     app(LinkYes::class)->say($shared, (bool) $data['link_yes']);
                 }
                 Notification::make()->title(__('Share link ready. Copy it now: it is shown only once.'))->body($url)->persistent()->success()->send();
