@@ -24,7 +24,7 @@ last="$OPS_STATE/website-last-mail"
 mkdir -p "$OPS_STATE"
 
 if [ "${1:-}" = --test-mail ]; then
-  if ops_mail "Test: the server in Malaysia can send mails" "Nothing. This is a test." "Nothing." "Nothing. The watch on the website can reach you."; then
+  if ops_mail "Test: the call server can send mails" "Nothing. This is a test." "Nothing." "Nothing. The watch on the website can reach you."; then
     echo "The test mail was sent."
     exit 0
   fi
@@ -76,7 +76,7 @@ if [ "$saw" = miss ]; then
   if [ "$told" -eq 0 ] && due && [ $(( now - before )) -ge "$REPEAT_SECONDS" ]; then
     keep "$problem" "$number $since 0 $now"
     if ops_mail "Problem $number: the website does not answer" \
-      "The website does not answer. The server in Malaysia asked it three times." \
+      "The website does not answer. The call server asked it three times." \
       "The website does not open, and the apps cannot send or load anything. New recordings stay on the person's device and are sent later." \
       "We bring the website back and look for the cause."; then
       keep "$problem" "$number $since 1 0"

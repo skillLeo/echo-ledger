@@ -135,10 +135,10 @@ final class AssemblyAiDriver implements SttProvider
         return new ProviderCapabilities(CompletionMode::AsyncWebhook, 'cloud', true, false, [], 100, 50, 6, 100, 50);
     }
 
-    /** Where new sound goes: live and finished follow the one setting. */
+    /** Where new sound goes: live and finished follow the one setting. Only a clear "us" leaves Europe. */
     public static function region(SettingsRepository $settings): string
     {
-        return $settings->get('assemblyai.region') === self::EUROPE ? self::EUROPE : 'us';
+        return $settings->get('assemblyai.region') === 'us' ? 'us' : self::EUROPE;
     }
 
     public static function api(string $region): string

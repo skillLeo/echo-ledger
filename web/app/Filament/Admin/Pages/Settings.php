@@ -8,6 +8,7 @@ use App\Enums\SttProviderKey;
 use App\Enums\SttUseCase;
 use App\Filament\Admin\AiRestBanner;
 use App\Filament\Admin\SttRefusalBanner;
+use App\Filament\Concerns\AsksBeforeLeavingEurope;
 use App\Filament\Pages\Security;
 use App\Filament\Resources\Devices\DeviceResource;
 use App\Filament\Support\ConfirmItsYou;
@@ -29,6 +30,7 @@ use App\Services\AuditLog;
 use App\Services\CredentialVault;
 use App\Services\EngineWait;
 use App\Services\Entitlements\UnusualUsage;
+use App\Services\Health\MailWatch;
 use App\Services\Help\SupportMessages;
 use App\Services\MailSettings;
 use App\Services\NumberChecks;
@@ -75,6 +77,7 @@ use Filament\Forms\Components\TextInput;
 use Filament\Forms\Components\Toggle;
 use Filament\Pages\Page;
 use Filament\Schemas\Components\Actions;
+use Filament\Schemas\Components\Callout;
 use Filament\Schemas\Components\EmbeddedSchema;
 use Filament\Schemas\Components\Form;
 use Filament\Schemas\Components\Grid;
@@ -91,11 +94,13 @@ use Filament\Support\Icons\Heroicon;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\RateLimiter;
+use Illuminate\Support\HtmlString;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use InvalidArgumentException;
 use Livewire\Features\SupportFileUploads\TemporaryUploadedFile;
 use Symfony\Component\HttpFoundation\StreamedResponse;
+use Symfony\Component\Mailer\Exception\TransportExceptionInterface;
 use Throwable;
 use UnitEnum;
 
@@ -108,6 +113,8 @@ use UnitEnum;
  */
 class Settings extends Page
 {
+    use AsksBeforeLeavingEurope;
+
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedCog6Tooth;
 
     protected static string|BackedEnum|null $activeNavigationIcon = Heroicon::Cog6Tooth;
@@ -121,6 +128,9 @@ class Settings extends Page
 
     /** The open group (a key of SettingsSearch::GROUPS); a search jumps to the first group with a match. */
     public string $activeTab = 'general';
+
+    /** A test mail went out with values of the page that are not saved: the page says so until they are (sendTestEmail()). */
+    public bool $testedNotSaved = false;
 
     public static function canAccess(): bool
     {
@@ -145,6 +155,11 @@ class Settings extends Page
     public function mount(SettingsRepository $settings): void
     {
         $this->form->fill([...self::formState($settings->all()), ...self::planState()]);
+        // A link can open a group: ?tab=email, from the red line about the mail.
+        $tab = request()->query('tab');
+        if (is_string($tab) && isset(SettingsSearch::GROUPS[$tab])) {
+            $this->activeTab = $tab;
+        }
     }
 
     /**
@@ -314,7 +329,7 @@ class Settings extends Page
             );
     }
 
-    /** @param  list<Section>  $sections */
+    /** @param  list<Section|Callout>  $sections */
     private function tab(string $group, array $sections): Tab
     {
         return Tab::make(SettingsSearch::GROUPS[$group])
@@ -476,7 +491,7 @@ class Settings extends Page
                                 ->helperText('After this many in a month, a workspace\'s new screens keep only the text the computer read on them until next month. Leave empty for no limit (the default).'),
                         ]),
                     $this->section('assemblyai')->collapsible()->columns(2)->schema([
-                        Select::make('assemblyai_region')->label('Data region')->options(['us' => 'US (default)', 'eu' => 'EU'])->required(),
+                        ...self::regionFields(),
                         Select::make('assemblyai_streaming_model')->label('Streaming model')->options([
                             AssemblyAiDriver::STREAMING_MODEL => 'Universal-3.6 Pro (Urdu, English and 30 more)',
                         ])->required()->selectablePlaceholder(false),
@@ -699,6 +714,9 @@ class Settings extends Page
                 ]),
                 // Since v1.5: the SMTP server of every email (sign-up, password resets, invitations, sign-in alerts).
                 'email' => $this->tab('email', [
+                    // Since 2.4.1: what is wrong while the site cannot send mail, and what to do. For super admins, as the red line.
+                    Callout::make(fn (): ?string => self::mailReason())->danger()->icon(Heroicon::OutlinedExclamationTriangle)
+                        ->visible(fn (): bool => self::mailReason() !== null)->extraAttributes(['data-mail-reason' => true]),
                     $this->section('email')->columns(2)
                         ->description('Every email goes through this server: confirmations, password resets, invitations, sign-in alerts, exports. Empty server: the mailer of the server\'s .env file. The DNS records that keep these emails out of spam are in docs/EMAIL_DNS.md.')
                         ->schema([
@@ -753,6 +771,12 @@ class Settings extends Page
                                         Notification::make()->title('Confirmed')->body('Save within 10 minutes to change the mail server.')->success()->send();
                                     }),
                             ])->key('smtp-actions')->columnSpanFull(),
+                            // Since 2.4.1: a test mail that arrives looks like the end of the work, and the site still has the old values.
+                            // Its last words are the page's Save: on a small screen the button is far below.
+                            Callout::make(new HtmlString('This is not saved yet. Click <button type="submit" class="fi-link" style="display:inline;text-decoration:underline">Save settings</button>.'))
+                                ->warning()->icon(Heroicon::OutlinedExclamationTriangle)
+                                ->visible(fn (): bool => $this->testedNotSaved)
+                                ->extraAttributes(['data-mail-not-saved' => true, 'role' => 'status'])->columnSpanFull(),
                         ]),
                 ]),
                 'about' => $this->tab('about', [
@@ -824,7 +848,9 @@ class Settings extends Page
 
     /**
      * Settings → Email → "Send a test email": sent at once through the SMTP values on the page (saved or not), so the
-     * answer says whether they work. The SMTP server's own error is shown, without the password; 5 a minute.
+     * answer says whether they work. The SMTP server's own error is shown, without the password; 5 a minute. When it went out
+     * with others than the saved ones, the page says that they are not saved yet; with the saved ones it is a mail of the site
+     * like any other (MailWatch).
      */
     public function sendTestEmail(string $to): void
     {
@@ -856,13 +882,18 @@ class Settings extends Page
 
             return;
         }
+        $stored = app(CredentialVault::class)->get(...MailSettings::VAULT);
         $password = match (true) {
-            ! $may => app(CredentialVault::class)->get(...MailSettings::VAULT),
+            ! $may => $stored,
             filled($state['mail_password'] ?? null) => (string) $state['mail_password'],
             (bool) ($state['mail_password_forget'] ?? false) => null,
-            default => app(CredentialVault::class)->get(...MailSettings::VAULT),
+            default => $stored,
         };
-        config(['mail.mailers.'.MailSettings::TEST_MAILER => MailSettings::mailerConfig($values, $password)]);
+        $same = fn (string $key): bool => trim((string) $values[$key]) === trim((string) ($saved[$key] ?? ''));
+        $isSaved = MailSettings::server($values) === MailSettings::server($saved) && $password === $stored && $same('mail.from_address') && $same('mail.from_name');
+        $this->testedNotSaved = false;
+        $mailer = (array) MailSettings::mailerConfig($values, $password);
+        config(['mail.mailers.'.MailSettings::TEST_MAILER => $mailer]);
         $from = MailSettings::from($values, app(MailSettings::class)->envFrom());
         $mail = new TestMail($host);
         if (filled($from['address'])) {
@@ -870,11 +901,15 @@ class Settings extends Page
         }
         try {
             Mail::mailer(MailSettings::TEST_MAILER)->to($to)->send($mail);
+            $isSaved ? app(MailWatch::class)->went(MailSettings::mailbox($mailer)) : $this->testedNotSaved = true;
             app(AuditLog::class)->record('test_email_sent', (int) auth()->id(), null, "Test email sent through {$host}", ['host' => $host]);
             Notification::make()->title('Test email sent')
                 ->body("Sent to {$to} through {$host}. If it does not arrive, look in the spam folder and check the DNS records in docs/EMAIL_DNS.md.")
                 ->success()->send();
         } catch (Throwable $e) {
+            if ($isSaved && $e instanceof TransportExceptionInterface) {
+                app(MailWatch::class)->failed($e, MailSettings::mailbox($mailer), [$to]);
+            }
             $message = $e->getMessage();
             if (filled($password)) {
                 $message = str_replace([$password, base64_encode($password)], '••••', $message);
@@ -931,6 +966,7 @@ class Settings extends Page
         try {
             $incoming = self::settingsIn($file);
             $signUp = SettingsTransfer::signUp($incoming);
+            $stays = $this->keepsEurope($incoming);
         } catch (InvalidArgumentException $e) {
             Notification::make()->title($e->getMessage())->url(NoticeTargets::forError($e))->danger()->send();
 
@@ -961,7 +997,7 @@ class Settings extends Page
             return;
         }
 
-        Notification::make()->title('Settings imported')->success()->send();
+        Notification::make()->title('Settings imported')->body($stays ? self::STAYS_IN_EUROPE : null)->success()->send();
     }
 
     /**
@@ -1109,11 +1145,29 @@ class Settings extends Page
         }
     }
 
+    /** How long a save waits at most for the mails about a changed mail server, all of them together. */
+    private const TELL_SECONDS = 5;
+
     /** What a save of a mail server without encryption on a public host answers. */
     private const PLAIN_SMTP_REFUSED = 'Without encryption only for a server on this machine or a private network: localhost, a private IP address such as 10.0.0.5, or a name without dots.';
 
     /** What a save that changes the mail server answers without a recent "Confirm it's you". */
     private const MAIL_PROOF_NEEDED = 'Press "Confirm it\'s you" under the email settings, then save again: changing the mail server, its password or the From address needs it.';
+
+    /** What is wrong with the mail and what to do, while the site cannot send any (MailWatch), for a super admin. */
+    private static function mailReason(): ?string
+    {
+        $user = auth()->user();
+
+        return $user instanceof User && $user->is_super_admin ? match (app(MailWatch::class)->why()) {
+            MailWatch::SIGN_IN => 'The mail server refuses the password. Type the new password, then press Save settings.',
+            MailWatch::AWAY => 'The mail server does not answer. Look at the server name and the port.',
+            MailWatch::ENCRYPTION => 'The encryption does not fit the mail server. Look at the port and the encryption.',
+            MailWatch::EVERYBODY => 'The mail server lets us in, but refuses every mail. Ask the mail provider whether the mailbox is blocked or over its limit, then send a test email.',
+            MailWatch::SENDER => 'The mail server does not accept the From address. Type the address of this mailbox, then press Save settings.',
+            default => null,
+        } : null;
+    }
 
     /**
      * Whether the signed-in staff member may change the mail server and its password (SW-23): the stored password goes
@@ -1140,8 +1194,8 @@ class Settings extends Page
     /**
      * What a save does to the mail server: null for staff who may not change it (its fields are locked, and an imported
      * file cannot change it either), else its values, a new password or none, whether the stored one goes, and whether
-     * any of that changes the server. A change needs a "Confirm it's you" from the last 10 minutes and encryption
-     * (except on a private network); otherwise nothing is saved.
+     * any of that changes the server. A change needs encryption (except on a private network), else nothing is saved, and a
+     * "Confirm it's you" from the last 10 minutes (persist()).
      *
      * @param  array<string, mixed>  $state
      * @param  array<string, mixed>  $before
@@ -1165,9 +1219,6 @@ class Settings extends Page
             || $values['mail.from_address'] !== ($before['mail.from_address'] ?? null);
         if ($changed && ! self::encryptionAllowed($values)) {
             throw ValidationException::withMessages(['data.mail_encryption' => self::PLAIN_SMTP_REFUSED]);
-        }
-        if ($changed && ! WebProof::fresh()) {
-            throw ValidationException::withMessages(['data.mail_host' => self::MAIL_PROOF_NEEDED]);
         }
 
         return ['values' => $values, 'password' => $password, 'forget' => $forget, 'changed' => $changed];
@@ -1197,7 +1248,9 @@ class Settings extends Page
     /**
      * The email to every super admin about a mail server change, sent at once through the server and sender it was
      * before, as nothing new is saved yet (a server that cannot send does not stop the save); the same in their bell,
-     * which needs no mail server; and the change in the audit log.
+     * which needs no mail server; and the change in the audit log. The save does not ask a mail server that is known to be
+     * away or to refuse our sign-in (MailWatch), and waits for any other at most TELL_SECONDS: this is often the very save that
+     * puts it right.
      *
      * @param  array<string, mixed>  $before
      * @param  array{values: array<string, mixed>, password: ?string, forget: bool, changed: bool}  $change
@@ -1225,16 +1278,30 @@ class Settings extends Page
         $line = "{$by} changed ".implode(', and ', $parts)." on {$at}. The mail server is {$to}.";
         app(AuditLog::class)->record('mail_server_changed', (int) auth()->id(), null, Str::limit("Mail server: {$from} → {$to}; sender: {$senderBefore} → {$senderAfter}", 250, '…'),
             ['from' => $from, 'to' => $to, 'sender_before' => $senderBefore, 'sender_after' => $senderAfter, 'password_changed' => $change['password'] !== null, 'password_removed' => $change['forget']]);
-        $mail = new MailServerChangedMail($line, self::getUrl(panel: 'admin'));
-        app(MailSettings::class)->apply(); // the server it was, still saved
-        foreach (User::query()->where('is_super_admin', true)->get() as $admin) {
+        $mail = new MailServerChangedMail($line, self::getUrl(['tab' => 'email'], panel: 'admin'));
+        $admins = User::query()->where('is_super_admin', true)->get();
+        foreach ($admins as $admin) {
             app(ActivityFeed::class)->post($admin, ActivityFeed::SERVER_PROBLEM, 'The mail server was changed', $line, null, 'heroicon-o-shield-exclamation', url: $mail->url, actor: $user instanceof User ? $user : null);
-            try {
-                Mail::to($admin->email)->sendNow(clone $mail);
-            } catch (Throwable $e) {
-                Log::warning('Mail server change email not sent', ['admin' => $admin->id, 'error' => $e::class]);
-            }
         }
+        app(MailSettings::class)->apply(); // the server it was, still saved
+        app(MailSettings::class)->within(self::TELL_SECONDS, static function () use ($admins, $mail): void {
+            foreach ($admins as $admin) {
+                // Only then: whatever else is wrong, the warning is tried, so that nobody can keep it back.
+                if (in_array(app(MailWatch::class)->why(), [MailWatch::SIGN_IN, MailWatch::AWAY], true)) {
+                    Log::warning('Mail server change email not sent: the site cannot send mail');
+
+                    break;
+                }
+                try {
+                    Mail::to($admin->email)->sendNow(clone $mail);
+                } catch (Throwable $e) {
+                    Log::warning('Mail server change email not sent', ['admin' => $admin->id, 'error' => $e::class]);
+                    if ($e->getCode() === 0) {
+                        break; // No answer in time: the next one would wait for the same.
+                    }
+                }
+            }
+        });
     }
 
     /** "Confirm it's you" before a save that needs it (needsProof()): after the proof, the page saves. */
@@ -1352,6 +1419,12 @@ class Settings extends Page
 
     public function save(SettingsRepository $settings): void
     {
+        // The privacy page says Europe: another place is asked about first, in a window that takes the code too.
+        if ($this->leavesEurope($this->form->getState()['assemblyai_region'])) {
+            $this->mountAction('otherRegion');
+
+            return;
+        }
         // Nothing is saved yet when the change needs "Confirm it's you": the window asks for it, then saves.
         if (! $this->persist($settings)) {
             $this->mountAction('confirmItsYou');
@@ -1410,7 +1483,7 @@ class Settings extends Page
             'console.members' => (bool) ($state['console_members'] ?? true),
             'mail.from_name' => filled($state['mail_from_name'] ?? null) ? trim((string) $state['mail_from_name']) : null,
             'support.email' => filled($state['support_email'] ?? null) ? mb_strtolower(trim((string) $state['support_email'])) : null,
-            'assemblyai.region' => $state['assemblyai_region'],
+            'assemblyai.region' => $this->regionToSave($state['assemblyai_region']),
             'assemblyai.streaming_model' => AssemblyAiDriver::storedStreamingModel($state['assemblyai_streaming_model'] ?? null),
             'assemblyai.fast_english' => (bool) ($state['assemblyai_fast_english'] ?? false),
             'assemblyai.streaming_mode' => $state['assemblyai_streaming_mode'],
@@ -1472,8 +1545,8 @@ class Settings extends Page
 
     /**
      * Saves the page, or an imported file put in it with the file's sign-up settings, which are not on the page
-     * ([$signUp], SettingsTransfer::signUp()). False when the change needs "Confirm it's you" first (needsProof()): then
-     * nothing is saved, emailed or logged.
+     * ([$signUp], SettingsTransfer::signUp()). False when the change needs "Confirm it's you" first (needsProof(), and the
+     * mail server's: mailServerChange()): then nothing is saved, emailed or logged.
      *
      * @param  array<string, mixed>  $signUp
      */
@@ -1481,14 +1554,17 @@ class Settings extends Page
     {
         $state = $this->form->getState();
         $before = $settings->all();
-        if (! WebProof::fresh() && ($signUp !== [] || $this->needsProof($state, $before))) {
+        // Checked before the code is asked for and before anything is saved: a change of the mail server may be refused.
+        $mail = $this->mailServerChange($state, $before);
+        $mailChanges = $mail !== null && $mail['changed'];
+        if (! WebProof::fresh() && ($signUp !== [] || $mailChanges || $this->needsProof($state, $before))) {
             return false;
         }
         $spend = self::spendLimits($state);
-        // Checked before anything is saved: a change of the mail server may be refused. Told before anything is saved
-        // too, so the email goes with the server and sender as they were.
-        $mail = $this->mailServerChange($state, $before);
-        if ($mail !== null && $mail['changed']) {
+        if ($mailChanges) {
+            // The last guard, should the proof run out at this very moment.
+            WebProof::fresh() || throw ValidationException::withMessages(['data.mail_host' => self::MAIL_PROOF_NEEDED]);
+            // Told before anything is saved, so the email goes with the server and sender as they were.
             $this->tellSuperAdmins($before, $mail);
         }
         // Since 2026-11-18 the Universal-Streaming models are no longer offered (gone from AssemblyAI's docs): a server
@@ -1506,7 +1582,12 @@ class Settings extends Page
         $this->saveMailServer($settings, $mail);
         $this->data['mail_password'] = null;
         $this->data['mail_password_forget'] = false;
+        $this->testedNotSaved = false;
         app(MailSettings::class)->apply();
+        if ($mail !== null) {
+            // Also when nothing of it was changed here: the password may have been put right at the provider.
+            app(MailWatch::class)->settingsSaved();
+        }
         // Plan limits live on the plan of the current workspace, not in settings (never exported).
         $gb = $spend['plan_storage_gb'];
         app(PlanLimits::class)->plan((int) CurrentWorkspace::id())->update([

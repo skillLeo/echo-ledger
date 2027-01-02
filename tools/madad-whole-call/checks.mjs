@@ -35,7 +35,7 @@ const AN_HOUR = { 'gpt-transcribe': 270_000, 'assemblyai-sync': 300_000 };
 /**
  * What a company takes for a clip, in millionths of a dollar. Groq: 0.111 USD an hour, and at least 10 s
  * (console.groq.com/docs/model/whisper-large-v3). OpenAI: 0.27 USD an hour (developers.openai.com/api/docs/models/gpt-transcribe).
- * AssemblyAI: 0.30 USD an hour (assemblyai.com/pricing).
+ * AssemblyAI: 0.30 USD an hour (www.assemblyai.com/pricing).
  */
 export const priceOf = ({ engine, ms }) => (AN_HOUR[engine] ? ms * AN_HOUR[engine] : Math.max(ms, 10_000) * 111_000) / 3_600_000;
 

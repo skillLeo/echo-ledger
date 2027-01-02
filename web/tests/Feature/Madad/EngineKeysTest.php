@@ -131,7 +131,7 @@ describe('the test of a key', function () {
         ['soniox', 'GET', 'https://api.soniox.com/v1/models', 'Authorization', 'Bearer '],
         ['groq', 'GET', 'https://api.groq.com/openai/v1/models', 'Authorization', 'Bearer '],
         ['elevenlabs', 'GET', 'https://api.elevenlabs.io/v1/models', 'xi-api-key', ''],
-        ['assemblyai', 'GET', 'https://api.assemblyai.com/v2/transcript?limit=1', 'Authorization', ''],
+        ['assemblyai', 'GET', 'https://api.eu.assemblyai.com/v2/transcript?limit=1', 'Authorization', ''],
         ['gemini', 'GET', 'https://generativelanguage.googleapis.com/v1beta/models?pageSize=1', 'x-goog-api-key', ''],
         ['azure_mai', 'POST', 'https://southeastasia.api.cognitive.microsoft.com/sts/v1.0/issueToken', 'Ocp-Apim-Subscription-Key', ''],
         ['openai', 'GET', 'https://api.openai.com/v1/models', 'Authorization', 'Bearer '],

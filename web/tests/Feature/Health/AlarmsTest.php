@@ -45,7 +45,7 @@ beforeEach(function (): void {
     $this->travelTo(now()->startOfMinute());
 });
 
-function malaysiaAnswers(bool $up): void
+function callServerAnswers(bool $up): void
 {
     Http::swap(new HttpFactory);
     Http::fake(['relay.example.com/healthz' => $up ? Http::response(['status' => 'ok', 'version' => '1.0.3']) : Http::response('Bad gateway', 502)]);
@@ -382,7 +382,7 @@ describe('the watch on the Call Assistant\'s server', function (): void {
 
     it('sends one mail after three misses in a row, and one when it answers again', function (): void {
         $minute = function (bool $up): int {
-            malaysiaAnswers($up);
+            callServerAnswers($up);
             $this->artisan('assist:relay-check')->assertSuccessful();
             $this->travel(1)->minutes();
 
@@ -397,7 +397,8 @@ describe('the watch on the Call Assistant\'s server', function (): void {
             expect($minute(false))->toBe(1);
         }
         expectThreeLines(alarmMails()[0]);
-        expect(alarmMails()[0]['lines'][0])->toBe('What is broken: The server in Malaysia does not answer. The Call Assistant runs on it.');
+        expect(alarmMails()[0]['lines'][0])->toBe('What is broken: The call server does not answer. The Call Assistant runs on it.')
+            ->and(alarmMails()[0]['subject'])->toContain('the call server does not answer');
 
         // It is over when it answers three times in a row.
         expect($minute(true))->toBe(1)->and($minute(false))->toBe(1)->and($minute(true))->toBe(1)->and($minute(true))->toBe(1)->and($minute(true))->toBe(2);
@@ -406,7 +407,7 @@ describe('the watch on the Call Assistant\'s server', function (): void {
     });
 
     it('forgets the problem when the Call Assistant has no server any more', function (): void {
-        malaysiaAnswers(false);
+        callServerAnswers(false);
         foreach (range(1, 3) as $_) {
             $this->artisan('assist:relay-check');
             $this->travel(1)->minutes();

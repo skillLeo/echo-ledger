@@ -157,7 +157,7 @@ describe('a call from 31 December 23:30 to 1 January 00:40, with a new token eve
         manyOpenGrants();
         app(SettingsRepository::class)->set('assist.connection', AssistTransport::SHARED);
         app(CredentialVault::class)->put('assemblyai', 'api_key', 'aai_test_key_1234567890');
-        Http::fake(['streaming.assemblyai.com/*' => Http::response(['token' => 'tmp_tok'])]);
+        Http::fake(['streaming.eu.assemblyai.com/*' => Http::response(['token' => 'tmp_tok'])]);
         $device = assistPerson($plan);
         $recording = CaptureSession::factory()->open()->create(['user_id' => $device->user_id, 'device_id' => $device->id, 'workspace_id' => $device->workspace_id]);
         $api = $this->api(Fx::token($device));

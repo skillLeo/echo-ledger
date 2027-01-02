@@ -517,6 +517,8 @@ For the relay, which asks every 15 seconds. Never kept by a cache, so a switch c
 
 - What is not named is off, also when its company has a key in `engine-keys`. `engines` holds the engines and the judges by
   their ids in `services/madad-engines`, with the settings that crate takes; `models` the models that read words of a call.
+- `region` stands where a company hears at more than one place. AssemblyAI always has one, `eu` or `us`: the website's one setting
+  "Data region". Without it the relay asks AssemblyAI in Europe.
 - `opted_out` stands only where an engine asks for it: an admin confirmed that training is switched off in our account.
 - `asks` holds what the models may be asked during a call (MM-14b, below).
 - `companies` has each company of an open row. The four numbers are the room of ONE relay: under half of what the company

@@ -86,7 +86,7 @@ it('shows the stored defaults when nothing has been saved', function () {
         'provider_final_transcript' => 'assemblyai',
         'provider_voice_note' => 'assemblyai',
         'captions_channels' => 'both',
-        'assemblyai_region' => 'us',
+        'assemblyai_region' => 'eu',
         'assemblyai_streaming_model' => 'universal-3-6-pro',
         'elevenlabs_base_url' => 'https://api.elevenlabs.io',
         'elevenlabs_model_id' => 'scribe_v2',

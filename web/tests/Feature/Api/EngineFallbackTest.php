@@ -140,7 +140,7 @@ describe('the next engine', function () {
             }
         });
         Http::fake([
-            'api.assemblyai.com/*' => Http::response(['error' => 'Transcoding failed. File type audio/x-unknown'], 400),
+            'api.eu.assemblyai.com/*' => Http::response(['error' => 'Transcoding failed. File type audio/x-unknown'], 400),
             'api.groq.com/*' => Http::response(['error' => ['message' => 'Request Entity Too Large', 'type' => 'invalid_request_error']], 413),
         ]);
         $session = $this->makeReadySession($this->device, Fixtures::audio(4000), ['language' => 'en', 'final_provider' => 'assemblyai']);
@@ -151,7 +151,7 @@ describe('the next engine', function () {
 
         $hosts = array_map(fn (array $pair): string => (string) parse_url($pair[0]->url(), PHP_URL_HOST), Http::recorded(fn (Request $request): bool => true)->all());
         $transcript->refresh();
-        expect(array_count_values($hosts))->toBe(['api.assemblyai.com' => 1, 'api.groq.com' => 1])
+        expect(array_count_values($hosts))->toBe(['api.eu.assemblyai.com' => 1, 'api.groq.com' => 1])
             ->and($transcript->status)->toBe(TranscriptStatus::Failed)
             ->and($transcript->provider)->toBe('groq')
             ->and($transcript->error_code)->toBe('provider_rejected')

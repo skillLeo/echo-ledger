@@ -47,7 +47,7 @@ beforeEach(function () {
     app(CredentialVault::class)->put('anthropic', 'api_key', 'sk-ant-test-1234567890');
     app(CredentialVault::class)->put('assemblyai', 'api_key', 'aai_test_key_1234567890');
     Http::fake([
-        'streaming.assemblyai.com/v3/token*' => Http::response(['token' => 'tmp_stream_token'], 200),
+        'streaming.eu.assemblyai.com/v3/token*' => Http::response(['token' => 'tmp_stream_token'], 200),
         'api.soniox.com/v1/auth/temporary-api-key' => Http::response(['api_key' => 'temp:lt-key']),
     ]);
     paidStreamingStarts();

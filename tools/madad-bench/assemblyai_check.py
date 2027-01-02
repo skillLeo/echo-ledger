@@ -80,7 +80,7 @@ def one(v: Vendor, url: str, body: dict, wait_s: float, nap_s: float) -> dict:
     return out
 
 
-def main(argv: list[str] | None = None, sound=computer_voice, base: str = "https://api.assemblyai.com", nap_s: float = 2) -> int:
+def main(argv: list[str] | None = None, sound=computer_voice, base: str = "https://api.eu.assemblyai.com", nap_s: float = 2) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--auto", default="en,ar,ur", help="the languages Auto may pick")
     ap.add_argument("--out", type=Path, help="everything, also the vendor's words when it refuses")

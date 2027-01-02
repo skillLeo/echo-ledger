@@ -366,7 +366,7 @@ final class LibraryOrganiser
             if (array_key_exists('client_id', $data)) {
                 $before = $session->client_id;
                 // Locked: two recordings of one new caller moved there at once make one contact of them (learn()).
-                $session->client_id = $this->ownedClient($session->workspace_id, $data['client_id'], locked: true)?->id;
+                $session->pickProject($this->ownedClient($session->workspace_id, $data['client_id'], locked: true)?->id);
                 $learn = $session->client_id !== null && $session->client_id !== $before;
             }
             // Since 2.0.0-k: "Call with …" sent back as it is shown (an app's pre-filled rename box) changes nothing: it
@@ -510,7 +510,7 @@ final class LibraryOrganiser
             $client = $action === 'move' ? $this->ownedClient($workspaceId, $clientId, locked: true) : null;
             foreach ($sessions as $session) {
                 match ($action) {
-                    'move' => $session->client_id = $client?->id,
+                    'move' => $session->pickProject($client?->id),
                     'pin' => $session->pinned = true,
                     'unpin' => $session->pinned = false,
                     'keep' => $session->keep_forever = true,

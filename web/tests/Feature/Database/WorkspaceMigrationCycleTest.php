@@ -3461,3 +3461,52 @@ it('adds the times of a counted page, all empty, and takes only them away again'
     expect((array) $db->table('madad_pages_made')->sole())->toEqual($before);
     cycleArtisan('migrate');
 });
+
+/** What came into a project by itself waits for a yes before its share link opens it. */
+const CYCLE_LINK_YES = '2027_04_06_000001_what_comes_by_itself_waits_for_a_yes';
+
+it('marks what says itself that it came by a caller, a rule or a request link, leaves the others under their link, says no yes for anybody, and takes only its two columns away again', function () {
+    $db = cycleConnection();
+    $schema = $db->getSchemaBuilder();
+    cycleArtisan('migrate:fresh');
+    cycleArtisan('migrate:rollback', ['--step' => cycleStepsFrom(CYCLE_LINK_YES)]);
+    expect($schema->hasColumn('capture_sessions', 'link_waits'))->toBeFalse()->and($schema->hasColumn('clients', 'link_yes_at'))->toBeFalse();
+
+    $made = ['created_at' => now(), 'updated_at' => now()];
+    $user = $db->table('users')->insertGetId(['name' => 'Nida Shah', 'email' => 'nida@example.test', 'password' => 'x', ...$made]);
+    $workspace = $db->table('workspaces')->insertGetId(['name' => 'Nida', 'plan_id' => $db->table('plans')->where('key', 'free')->value('id'), ...$made]);
+    $project = (string) Str::ulid();
+    $db->table('clients')->insert(['id' => $project, 'name' => 'Acme', 'color' => '#8B5CF6', 'workspace_id' => $workspace, 'user_id' => $user, ...$made]);
+    foreach ([['user', $project, null], ['contact', $project, null], ['rule', $project, null], ['requested', $project, 'user'], ['saved', $project, 'user'], ['none', null, null], ['requested', null, null]] as $at => [$how, $in, $by]) {
+        $db->table('capture_sessions')->insert(['id' => (string) Str::ulid(), 'title' => "{$at} {$how}", 'client_ref' => (string) Str::uuid(), 'started_at' => now(), 'source_device' => 'phone', 'source_app' => 'whatsapp',
+            'status' => 'completed', 'workspace_id' => $workspace, 'user_id' => $user, 'client_id' => $in, 'filed_by' => $by ?? ($in !== null ? $how : null), 'origin' => in_array($how, ['requested', 'saved'], true) ? $how : null,
+            'deleted_at' => $how === 'rule' ? now() : null, ...$made]);
+    }
+    $rows = fn (string $table): array => $db->table($table)->orderBy('id')->get()->map(fn (object $row): array => (array) $row)->all();
+    [$recordings, $projects] = [$rows('capture_sessions'), $rows('clients')];
+
+    cycleArtisan('migrate');
+    expect($db->table('capture_sessions')->where('link_waits', true)->orderBy('title')->pluck('title')->all())->toBe(['1 contact', '2 rule', '3 requested'])
+        ->and($db->table('capture_sessions')->pluck('updated_at', 'id')->all())->toEqual(array_column($recordings, 'updated_at', 'id'))
+        ->and($db->table('clients')->whereNotNull('link_yes_at')->count())->toBe(0);
+
+    $db->table('capture_sessions')->update(['link_waits' => true]);
+    $db->table('clients')->update(['link_yes_at' => now()]);
+    cycleArtisan('migrate:rollback', ['--step' => cycleStepsFrom(CYCLE_LINK_YES)]);
+    expect($rows('capture_sessions'))->toEqual($recordings)->and($rows('clients'))->toEqual($projects);
+    cycleArtisan('migrate');
+});
+
+it('goes on where it stopped between its two tables, and back again', function () {
+    $schema = cycleConnection()->getSchemaBuilder();
+    cycleArtisan('migrate:fresh');
+    cycleArtisan('migrate:rollback', ['--step' => cycleStepsFrom(CYCLE_LINK_YES)]);
+    $schema->table('capture_sessions', fn ($table) => $table->boolean('link_waits')->default(false));
+    cycleArtisan('migrate');
+    expect($schema->hasColumn('clients', 'link_yes_at'))->toBeTrue();
+
+    $schema->table('clients', fn ($table) => $table->dropColumn('link_yes_at'));
+    cycleArtisan('migrate:rollback', ['--step' => cycleStepsFrom(CYCLE_LINK_YES)]);
+    expect($schema->hasColumn('capture_sessions', 'link_waits'))->toBeFalse();
+    cycleArtisan('migrate');
+});

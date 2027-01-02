@@ -16,6 +16,7 @@ use App\Services\InterfaceFlags;
 use App\Services\LibraryOrganiser;
 use App\Services\Projects\ProjectLooks;
 use App\Services\Projects\ProjectTree;
+use App\Services\Sharing\LinkYes;
 use App\Services\Sharing\Teammates;
 use App\Services\Views\TranscriptViews;
 use App\Stt\LanguageChoice;
@@ -232,6 +233,9 @@ final class OrganiseController extends Controller
 
             return $client;
         });
+        if (array_key_exists('link_yes', $data)) {
+            app(LinkYes::class)->say($client, (bool) $data['link_yes']);
+        }
 
         return response()->json(['data' => $this->projects->payload($client)]);
     }
@@ -282,6 +286,8 @@ final class OrganiseController extends Controller
             'retention_days' => ['sometimes', 'nullable', 'integer', 'min:1', 'max:365'],
             // Since 2.0.0-am (STO-A): "Keep this project's recordings forever".
             'keep_forever' => ['sometimes', 'boolean'],
+            // Since 2.0.0-dt: its share links may open what came in by itself too (LinkYes). A new project has nothing to say it about.
+            'link_yes' => $creating ? ['prohibited'] : ['sometimes', 'boolean'],
             // Since v1.1.2: the client's default language ("Use Urdu for Ali from now on").
             'language' => ['sometimes', 'nullable', 'string', 'max:16'],
             // Since v1.4: call notes and memory after each call for this client.

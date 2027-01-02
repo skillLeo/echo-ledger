@@ -8,7 +8,7 @@
 # FOUR EMPTY PLACES, to fill in before the first start. No secrets.
 WEB_SSH=''          # what stands behind "ssh" to reach the web server, for example: -p 22 name@web.example.com
 WEB_APP_FOLDER=''   # the folder of the app on the web server, from / on: the one that holds artisan and .env
-RELAY_SSH=''        # what stands behind "ssh" to reach the server in Malaysia: root, or a user with sudo without a password
+RELAY_SSH=''        # what stands behind "ssh" to reach the call server: root, or a user with sudo without a password
 RELAY_ENV_FILE=''   # the file of the alarms there, from / on; harden.sh makes it: /etc/echoledger-ops/alert.env
 
 # These are right for Hostinger. TLS from the first byte.
@@ -63,7 +63,7 @@ mv -f "$new" "$env" && again && "$PHP" artisan echoledger:alarms --test-mail </d
 changed=
 SH
 
-# On the server in Malaysia: the ALERT_MAIL_ lines of alert.env, root's only.
+# On the call server: the ALERT_MAIL_ lines of alert.env, root's only.
 read -r -d '' relay <<'SH'
 set -u; umask 077
 trap '' PIPE  # when ssh ends in the middle nobody reads what is said here, and that may not end the cleaning up
@@ -137,7 +137,7 @@ there() {
 failed=0 begun=1
 echo "The web server:"
 there "$WEB_SSH" me "$web" || failed=1
-echo "The server in Malaysia:"
+echo "The call server:"
 there "$RELAY_SSH" root "$relay" || failed=1
 unset password
 if [ "$failed" -eq 1 ]; then

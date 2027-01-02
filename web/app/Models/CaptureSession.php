@@ -47,6 +47,7 @@ use Illuminate\Support\Facades\DB;
  * @property string|null $device_id
  * @property string|null $client_id
  * @property string|null $filed_by how it got into its project (v1.5): user, contact or rule; null in the Inbox
+ * @property bool $link_waits it came into its project by itself: no share link opens it before the maker's yes (2.0.0-dt, App\Services\Sharing\LinkYes)
  * @property string|null $origin where a file came from (v1.5): imported (device import, console upload), requested (a request link), saved (a teammate's copy)
  * @property string|null $client_ref
  * @property SourceDevice $source_device
@@ -117,11 +118,23 @@ class CaptureSession extends Model
     protected $attributes = ['transcribe' => true];
 
     protected $fillable = [
-        'workspace_id', 'user_id', 'device_id', 'client_id', 'filed_by', 'origin', 'client_ref', 'source_device', 'source_app', 'recording_mode', 'title', 'title_auto', 'file_name', 'language',
+        'workspace_id', 'user_id', 'device_id', 'client_id', 'filed_by', 'link_waits', 'origin', 'client_ref', 'source_device', 'source_app', 'recording_mode', 'title', 'title_auto', 'file_name', 'language',
         'started_at', 'ended_at', 'duration_ms', 'pauses', 'language_marks', 'speaker_names', 'status', 'pinned', 'keep_forever', 'important', 'transcribe', 'final_provider',
         // Since 2.0.0-cc: the request message it came with.
         'request_submission_id',
     ];
+
+    /** pickProject() was called, and it is not saved yet. */
+    private bool $isPicked = false;
+
+    /** A person picks [$projectId] for this recording, or confirms it: a link of the project may open it (LinkYes). Save it after. */
+    public function pickProject(?string $projectId): static
+    {
+        $this->client_id = $projectId;
+        $this->isPicked = true;
+
+        return $this;
+    }
 
     /** @return BelongsTo<User, $this> */
     public function user(): BelongsTo
@@ -523,6 +536,14 @@ class CaptureSession extends Model
             } elseif ($session->isDirty('client_id') && ! $session->isDirty('filed_by')) {
                 $session->filed_by = self::FILED_BY_USER;
             }
+            // Who doesn't say that a person picked the project (pickProject(), or `link_waits` of a new recording) filed it by
+            // itself: no share link opens it before the yes (LinkYes).
+            if ($session->client_id === null || $session->isPicked) {
+                $session->link_waits = false;
+            } elseif ($session->isDirty('client_id') && ($session->exists || ! array_key_exists('link_waits', $session->getAttributes()))) {
+                $session->link_waits = true;
+            }
+            $session->isPicked = false;
         });
         // What a call agreed is agreed with one person. Filed under another one it is agreed no more: in the same transaction,
         // and at the moment its facts leave the old project, which show only while their call is filed there.
@@ -576,6 +597,7 @@ class CaptureSession extends Model
             'reference_set_at' => 'datetime',
             'speaker_names' => 'array',
             'pinned' => 'boolean',
+            'link_waits' => 'boolean',
             'title_auto' => 'boolean',
             'title_by_person' => 'boolean',
             'keep_forever' => 'boolean',

@@ -209,7 +209,7 @@ describe('a run nobody got a transcript from', function () {
         ($this->work)($run);
 
         expect(Transcript::query()->find($run->id))->toBeNull()
-            ->and(countedRows($run)->map(fn (UsageLedgerEntry $r): array => [$r->report_id, $r->billed_ms, $r->duration_ms])->all())->toBe([["final/{$run->id}/job_1", 0, 60_000]]);
+            ->and(countedRows($run)->map(fn (UsageLedgerEntry $r): array => [$r->report_id, $r->billed_ms, $r->duration_ms])->all())->toBe([["final/{$run->id}/eu_job_1", 0, 60_000]]);
     });
 
     it('leaves a comparison run alone that is started again while its engine still has it, so that it is paid once', function () {

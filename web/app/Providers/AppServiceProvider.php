@@ -59,6 +59,7 @@ use App\Services\Health\ErrorAlerts;
 use App\Services\Health\ReservedFileStore;
 use App\Services\Health\ServerHealth;
 use App\Services\Health\Uptime;
+use App\Services\Health\WatchedSmtpTransport;
 use App\Services\InterfaceFlags;
 use App\Services\Library\LibraryFacets;
 use App\Services\MailSettings;
@@ -188,6 +189,8 @@ class AppServiceProvider extends ServiceProvider
         $this->app->singleton(MailSettings::class);
         $this->app->afterResolving('mail.manager', function (mixed $manager): void {
             if ($manager instanceof MailManager) {
+                // Every mail of the site says how it ended (MailWatch: a red line in Admin while the site cannot send mail).
+                WatchedSmtpTransport::useIn($manager);
                 $this->app->make(MailSettings::class)->apply($manager);
             }
         });

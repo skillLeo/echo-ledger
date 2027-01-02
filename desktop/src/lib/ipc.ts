@@ -714,6 +714,8 @@ export interface ActivityItem {
   at: string | null;
   /** The problem is over (2.0.0-r; a server_problem once the server's check passes: "Fixed: uploads work again"). */
   resolved?: boolean;
+  /** A page of the website that puts it right (2.4.1): "mail_settings" while the site cannot send mail, for super admins. */
+  opens?: string | null;
   /** How many times it happened to this recording (2.0.0-r; 1 for most): the server keeps one item per recording and kind. */
   repeat_count?: number;
   /** `upload_failed` for an upload that didn't finish (2.0.0-r), else null. */
@@ -2762,7 +2764,7 @@ export type AppEvent = keyof EventPayloads;
 
 /** The server's public pages the app opens in the browser (since v1.5). */
 /** The server's pages the apps open in the browser (v1.6: the console's admin panel, workspace and profile pages). */
-export type ServerPage = "terms" | "privacy" | "account/delete" | "downloads" | "admin" | "app/workspace" | "app/profile" | "app/settings/security/passkeys" | "app/trial";
+export type ServerPage = "terms" | "privacy" | "account/delete" | "downloads" | "admin" | "app/workspace" | "app/profile" | "app/settings/security/passkeys" | "app/trial" | "admin/settings?tab=email";
 /** The person's storage level (contract 2.0.0-al): the server decides it, from its own percents. */
 export type StorageLevel = "ok" | "notice" | "warning" | "urgent" | "full";
 /** `GET /api/v1/storage` (contract 2.0.0-al, STO-C), as the core keeps it. Sizes in bytes; `total_bytes` null is Unlimited. */

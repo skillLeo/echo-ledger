@@ -13,6 +13,7 @@
         "pinned": false,
         "retention_days": null,
         "keep_forever": false,
+        "link_yes": false,
         "language": null,
         "ai_notes": true,
         "screens": true,

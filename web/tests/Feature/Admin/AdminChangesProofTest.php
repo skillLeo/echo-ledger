@@ -186,6 +186,9 @@ it('asks for the code before the storage alerts are saved, also when they are se
 });
 
 it('asks for the code before Settings changes what is decided for everyone', function (string $field, mixed $typed) {
+    if ($field === 'assemblyai_region') {
+        app(SettingsRepository::class)->set('assemblyai.region', 'us'); // back to Europe; away from it there is a question too (DataRegionTest)
+    }
     $stored = fn (): mixed => Settings::formState(app(SettingsRepository::class)->all())[$field];
     expect($stored())->not->toEqual($typed);
     $rows = storedRows();

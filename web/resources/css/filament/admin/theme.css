@@ -566,6 +566,12 @@ thead .fi-ta-selection-cell {
     color: var(--text-muted);
 }
 
+/* A problem that somebody has to repair (filament.admin.problem-line): its sign and its sentence in the same full red. */
+[data-problem-line] .fi-callout-heading,
+[data-problem-line] .fi-callout .fi-callout-icon.fi-color {
+    color: var(--danger);
+}
+
 /* The plain tables on the Usage, Workspace and Accuracy Lab pages have the same header. */
 .fi-section-content table th {
     font-size: 12px;

@@ -51,7 +51,7 @@ function apiMembersLink(Client $project, array $attributes): ShareLink
 
 it('says nobody but you can open a project nobody was given', function () {
     $this->asToken($this->token)->getJson("/api/clients/{$this->project->id}/members")
-        ->assertOk()->assertExactJson(['people' => [], 'links' => []]);
+        ->assertOk()->assertExactJson(['people' => [], 'links' => [], 'link_yes' => false, 'link_waits' => 0, 'link_asks' => false]);
 });
 
 it('lists the people a project was sent to, those of the folder it sits in and its link people, one row each with every way', function () {
@@ -103,7 +103,7 @@ it('keeps a project below it and a project beside it out', function () {
     apiMembersLink($beside, ['audience' => 'people', 'people' => ['omar@example.test']]);
 
     $this->asToken($this->token)->getJson("/api/clients/{$this->project->id}/members")
-        ->assertOk()->assertExactJson(['people' => [], 'links' => []]);
+        ->assertOk()->assertExactJson(['people' => [], 'links' => [], 'link_yes' => false, 'link_waits' => 0, 'link_asks' => false]);
 });
 
 it('answers 404 for a project of someone else', function () {

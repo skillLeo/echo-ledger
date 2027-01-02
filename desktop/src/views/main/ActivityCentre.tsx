@@ -16,7 +16,7 @@ import { whenPart, whenParts } from "../../lib/format";
 import { dayGroup, recordingName } from "../../lib/library";
 import { skippedLine, skippedMeta, uploadTitle, waitingItems, waitingSummary } from "../../lib/pending";
 import { AlertIcon, BellIcon, DesktopIcon, HourglassIcon, LucideServerIcon, LucideUserIcon } from "../../components/Icons";
-import { actionCount, BADGE_READ_LIMIT, isProblem, needsAction as asksForAction, SERVER_PROBLEM } from "../../lib/badge";
+import { actionCount, BADGE_READ_LIMIT, isProblem, needsAction as asksForAction, opensMailSettings, SERVER_PROBLEM } from "../../lib/badge";
 import { PageHeader } from "../../components/Page";
 import { CheckIcon } from "../../components/ControlIcons";
 import type { Notify } from "../../lib/notice";
@@ -247,7 +247,9 @@ export function ActivityView({ status, notify, onOpenRecording, onReview, onItem
         ) : (
           <div className={`activity-item static ${i.read ? "" : "unread"}`}>
             {inside}
-            {!i.read && <button type="button" className="btn text compact" aria-label={`Mark read: ${i.title}`} onClick={() => void choose(i)}>Mark read</button>}
+            {opensMailSettings(i) && <button type="button" className="btn text compact"
+              onClick={() => { void choose(i); api.openServerPage("admin/settings?tab=email").catch((e) => notify?.(errorMessage(e), true)); }}>Open mail settings</button>}
+            {!i.read && !opensMailSettings(i) && <button type="button" className="btn text compact" aria-label={`Mark read: ${i.title}`} onClick={() => void choose(i)}>Mark read</button>}
           </div>
         )}
       </li>
