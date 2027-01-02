@@ -25,8 +25,8 @@ use Throwable;
  * mail server every few minutes (echoledger:mail-check), which signs in and hangs up, before anybody needs a mail.
  *
  * Only a reason of the site counts: no connection, no answer, no encryption, a refused sign-in, a refused sender. That one
- * recipient is refused, or what one mail says, is about that mail; but when PEOPLE different ones in a row are refused and
- * nobody gets a mail between them, it is our mailbox: over its limit, or blocked.
+ * recipient is refused, or what one mail says, is about that mail; but when PEOPLE different ones in a row are refused within a
+ * day and nobody gets a mail between them, it is our mailbox: over its limit, or blocked. Wrong addresses never count.
  *
  * It is over with a mail that went out, and with a good sign-in. But once the server let us in and refused our mail, a good
  * sign-in says nothing. Then only two things end it: a mail that went out, or a good sign-in to an account or with a sender
@@ -39,7 +39,7 @@ use Throwable;
  * the senders of mail and the pages call never throws: a mail that fails is never made worse by this.
  *
  * @phpstan-type Held array{account: string, why: string}
- * @phpstan-type Known array{since: int|null, why: string, mailbox: string, held: Held|null, people: list<string>, refused: int, looked: int, asked: bool, told: bool, shut: array<string, int>}
+ * @phpstan-type Known array{since: int|null, why: string, mailbox: string, held: Held|null, people: array<string, int>, refused: int, looked: int, asked: bool, told: bool, shut: array<string, int>}
  */
 final class MailWatch
 {
@@ -76,6 +76,9 @@ final class MailWatch
     /** So many different people refused in a row are no wrong addresses any more. */
     private const PEOPLE = 3;
 
+    /** … and each of them is forgotten after a day. */
+    private const PEOPLE_SECONDS = 86400;
+
     /** Held while somebody looks: never two at the same time. */
     public const LOOKING = 'alarms:mail-looking';
 
@@ -85,7 +88,7 @@ final class MailWatch
 
     /**
      * since: when it began, null while mail goes. why: SIGN_IN and so on. mailbox: which one it is about (MailSettings::mailbox()).
-     * held: the account that let us in and refused our mail, and why. people: who was refused in a row, by keyed hashes. refused:
+     * held: the account that let us in and refused our mail, and why. people: who was refused in a row (keyed hashes), and when. refused:
      * how many looks in a row were refused. looked: when the last look was. asked: look with the next minute. told: the bell says
      * it. shut: the mailboxes that refused our sign-in, and when last.
      *
@@ -148,7 +151,7 @@ final class MailWatch
     public function failed(TransportExceptionInterface $e, string $mailbox, array $to = []): void
     {
         self::safely(function () use ($e, $mailbox, $to): void {
-            if (self::isOurs($e) || $this->refusesEverybody($to)) {
+            if (self::isOurs($e) || (! self::isAboutTheAddress($e) && $this->refusesEverybody($to))) {
                 $this->began($e, $mailbox);
             }
         });
@@ -250,6 +253,20 @@ final class MailWatch
             || (preg_match('/\bsender\b/i', $said) === 1 && preg_match('/\brecipient\b/i', $said) !== 1);
     }
 
+    /**
+     * Whether the server says that there is no such address, or that the mailbox there takes nothing now: by its own number
+     * (RFC 3463: x.1 is the address, but 7 and 8 are the sender's; x.2 is the mailbox there), else by its words.
+     */
+    private static function isAboutTheAddress(TransportExceptionInterface $e): bool
+    {
+        if (preg_match('/"\d{3}[ -]\d\.(\d{1,3})\.(\d{1,3})\b/', $e->getMessage(), $number) === 1) {
+            return $number[1] === '2' || ($number[1] === '1' && ! in_array($number[2], ['7', '8'], true));
+        }
+
+        return in_array($e->getCode(), [550, 551, 553], true)
+            && preg_match('/\b(?:no such|unknown|not exist|not found|invalid|unavailable|unrout?able)\b/i', (string) preg_replace('/\S+@\S+/', '', $e->getMessage())) === 1;
+    }
+
     private static function whyOf(TransportExceptionInterface $e): string
     {
         return match (true) {
@@ -296,20 +313,23 @@ final class MailWatch
     {
         $to = array_map(mb_strtolower(...), $to);
         sort($to);
-        $one = substr(hash_hmac('sha256', implode(',', $to), (string) config('app.key')), 0, 16);
-        $this->change(static fn (array $known): array => [...$known, 'people' => array_slice([...array_diff($known['people'], [$one]), $one], -self::PEOPLE)]);
+        $one = 'p'.substr(hash_hmac('sha256', implode(',', $to), (string) config('app.key')), 0, 16);
+        $now = now()->getTimestamp();
+        $this->change(static fn (array $known): array => [...$known, 'people' => array_slice(
+            [...array_filter($known['people'], static fn (int $at, string $who): bool => $who !== $one && $now - $at < self::PEOPLE_SECONDS, ARRAY_FILTER_USE_BOTH), $one => $now], -self::PEOPLE, preserve_keys: true)]);
 
         return count($this->known()['people']) >= self::PEOPLE;
     }
 
     /**
-     * Whether the account of the settings as they are now is the one that lets us in and refuses our mail.
+     * Whether the account of the settings as they are now is the one that lets us in and refuses our mail. When it refuses
+     * everybody, a new password or sender alone makes no other one of it.
      *
      * @param  Known  $known
      */
     private function stillHeld(array $known): bool
     {
-        return $known['held'] !== null && $known['held']['account'] === $this->mail->account();
+        return $known['held'] !== null && in_array($known['held']['account'], [$this->mail->account(), $this->mail->mailboxes()[MailSettings::SITE]], true);
     }
 
     /** The site cannot send mail through [$mailbox], for [$e]: now, or still. */
@@ -318,7 +338,7 @@ final class MailWatch
         $new = false;
         $why = self::whyOf($e);
         // That a busy server or a refused sign-in comes between says nothing about a mail that it refused before.
-        $held = self::wasLetIn($e) ? ['account' => $this->mail->account(), 'why' => $why] : null;
+        $held = self::wasLetIn($e) ? ['account' => $why === self::EVERYBODY ? $mailbox : $this->mail->account(), 'why' => $why] : null;
         $this->change(function (array $known) use ($e, $why, $held, $mailbox, $looking, &$new): array {
             $new = $known['since'] === null;
 

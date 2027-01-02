@@ -108,6 +108,15 @@ function mailWatchSend(string $to = 'person@mailbox.internal'): bool
     }
 }
 
+/** [$to] was refused with [$said], as the answer to [$asked], through the mailbox of the site. */
+function mailWatchRefused(string $to, string $said, string $asked = 'RCPT TO:<p@mailbox.internal>'): void
+{
+    $number = (int) substr($said, 0, 3);
+    $e = new UnexpectedResponseException("Expected response code \"250\" but got code \"{$number}\", with message \"{$said}\".", $number);
+    $e->appendDebug("[2027-01-02T07:00:00.000000Z] > MAIL FROM:<codes@pretend.internal>\n[2027-01-02T07:00:00.000000Z] < 250 Ok\n[2027-01-02T07:00:00.000000Z] > {$asked}\n[2027-01-02T07:00:00.000000Z] < {$said}\n");
+    app(MailWatch::class)->failed($e, MailSettings::mailbox((array) config('mail.mailers.smtp')), [$to]);
+}
+
 function mailWatchSince(): ?int
 {
     return app(MailWatch::class)->since()?->getTimestamp();
@@ -191,12 +200,7 @@ describe('a mail that could not be sent', function (): void {
     it('is a problem of the site once three different people were refused in a row: a limit, or a blocked account', function (string $asked, string $said): void {
         $admin = Fx::superAdmin();
         mailWatchAccount($this);
-        $refused = function (string $to) use ($asked, $said): void {
-            $number = (int) substr($said, 0, 3);
-            $e = new UnexpectedResponseException("Expected response code \"250\" but got code \"{$number}\", with message \"{$said}\".", $number);
-            $e->appendDebug("[2027-01-02T07:00:00.000000Z] > MAIL FROM:<codes@pretend.internal>\n[2027-01-02T07:00:00.000000Z] < 250 Ok\n[2027-01-02T07:00:00.000000Z] > {$asked}\n[2027-01-02T07:00:00.000000Z] < {$said}\n");
-            app(MailWatch::class)->failed($e, MailSettings::mailbox((array) config('mail.mailers.smtp')), [$to]);
-        };
+        $refused = fn (string $to) => mailWatchRefused($to, $said, $asked);
         // The same two again and again, then one more: only the third one says that it is not the address.
         foreach (range(1, 6) as $_) {
             $refused('one@mailbox.internal');
@@ -222,10 +226,49 @@ describe('a mail that could not be sent', function (): void {
         ['RCPT TO:<p@mailbox.internal>', '550 5.4.5 Daily user sending quota exceeded'],
         ['RCPT TO:<p@mailbox.internal>', '554 5.7.1 Relay access denied'],
         ['.', '554 5.7.1 Outgoing mail from this account is disabled'],
+        ['RCPT TO:<p@mailbox.internal>', '553 5.1.8 <codes@pretend.internal>: Domain of address does not exist'],
+        ['RCPT TO:<p@mailbox.internal>', '550 Account blocked for spam'],
     ]);
 
+    it('never takes wrong addresses for a problem of the site, however many people mistype theirs', function (string $said): void {
+        mailWatchAccount($this);
+        foreach (range(1, 12) as $i) {
+            mailWatchRefused("person{$i}@mailbox.internal", $said);
+        }
+
+        expect(mailWatchSince())->toBeNull();
+    })->with([
+        '550 5.1.1 <person@mailbox.internal>: Recipient address rejected: User unknown in virtual mailbox table',
+        '550-5.1.1 The email account that you tried to reach does not exist.',
+        '553 5.1.2 <person@mailbox.internal>: Recipient address rejected: Domain not found',
+        '450 4.1.2 <person@mailbox.internal>: Recipient address rejected: Domain not found',
+        '501 5.1.3 Bad recipient address syntax',
+        '552 5.2.2 Mailbox full',
+        '450 4.2.0 <person@mailbox.internal>: Recipient address rejected: Greylisted',
+        '550 No such user here',
+        '550 Unknown user',
+        '550 Requested action not taken: mailbox unavailable',
+        '553 sorry, that address does not exist',
+        '550 <person@mailbox.internal>: no such domain',
+    ]);
+
+    it('forgets who was refused after a day', function (): void {
+        mailWatchAccount($this);
+        $limit = '451 4.7.1 Ratelimit exceeded';
+        mailWatchRefused('one@mailbox.internal', $limit);
+        $this->travel(20)->hours();
+        mailWatchRefused('two@mailbox.internal', $limit);
+        $this->travel(5)->hours();
+        mailWatchRefused('three@mailbox.internal', $limit);
+        expect(mailWatchSince())->toBeNull();
+
+        $this->travel(18)->hours();
+        mailWatchRefused('four@mailbox.internal', $limit);
+        expect(mailWatchSince())->not->toBeNull();
+    });
+
     it('hears of it by the mails of the site themselves, and one mail to several people is one', function (): void {
-        $this->server->does('nobody:550');
+        $this->server->does('limit');
         mailWatchAccount($this);
         foreach (range(1, 3) as $_) {
             try {
@@ -533,7 +576,7 @@ describe('the end of it', function (): void {
         mailWatchMinutes($this, 12); // good sign-ins
         expect(mailWatchSince())->not->toBeNull()->and(collect(mailWatchBell($admin))->sole(fn ($item): bool => $item->getAttribute('dedupe_key') !== null)->getAttribute('resolved_at'))->toBeNull()
             ->and(mailWatchSend())->toBeFalse();
-    })->with(['sender', 'sender-late', 'nobody:550'])->with([
+    })->with(['sender', 'sender-late', 'limit'])->with([
         'another setting is saved' => [fn () => mailWatchPage()->fillForm(['mail_from_name' => 'Other name'])->call('save')->assertHasNoFormErrors()],
         'the page is saved as it is' => [fn () => mailWatchPage()->call('save')->assertHasNoFormErrors()],
         'the same password is typed again' => [fn () => mailWatchPage()->fillForm(['mail_password' => MAIL_WATCH_PASSWORD])->call('save')->assertHasNoFormErrors()],
@@ -566,6 +609,25 @@ describe('the end of it', function (): void {
         'the user' => [['mail_username' => 'other@pretend.internal']],
         'the From address' => [['mail_from_address' => 'other@pretend.internal']],
         'the server' => [['mail_host' => 'localhost']],
+    ]);
+
+    it('does not come with a new password alone when everybody is refused: a blocked mailbox stays blocked', function (array $typed, bool $over): void {
+        $this->actingAs(Fx::superAdmin(), 'web');
+        WebProof::remember();
+        $this->server->does('limit');
+        mailWatchAccount($this);
+        foreach (['one', 'two', 'three'] as $to) {
+            mailWatchSend($to.'@mailbox.internal');
+        }
+        expect(mailWatchSince())->not->toBeNull();
+
+        mailWatchPage()->fillForm($typed)->call('save')->assertHasNoFormErrors();
+        mailWatchMinutes($this, 6);
+        expect(mailWatchSince() === null)->toBe($over);
+    })->with([
+        'a new password' => [['mail_password' => 'Another-pass-7'], false],
+        'another From address' => [['mail_from_address' => 'other@pretend.internal'], false],
+        'another mailbox' => [['mail_username' => 'other@pretend.internal', 'mail_password' => 'Another-pass-7'], true],
     ]);
 
     it('rings at most once an hour when it comes and goes', function (): void {
@@ -1064,7 +1126,7 @@ describe('the tab Email while the site cannot send mail', function (): void {
         'the server wants encryption first' => ['tls-first', [], 2],
         'the sender is refused' => ['sender', [], 3],
         'the sender is refused, said only at the recipient' => ['sender-late', [], 3],
-        'everybody is refused' => ['nobody:550', [], 4],
+        'everybody is refused' => ['limit', [], 4],
     ]);
 
     it('goes with the problem, is not there while new settings wait for the look, and comes back when they are wrong too', function () use ($sentences): void {
@@ -1151,7 +1213,21 @@ describe('a save of the mail settings', function (): void {
 
         expect(($this->save)())->toBeLessThan(3.0)->and($this->server->asked())->toBe([])->and(($this->told)())->toBe([1, 1, 1])
             ->and(app(CredentialVault::class)->get(...MailSettings::VAULT))->toBe('New-pass-1');
-    })->with(['silent', 'refuses', 'busy', 'sender']);
+    })->with(['silent', 'refuses', 'busy']);
+
+    it('tells them by mail in every other case, so that nobody can keep the warning back by making Admin red', function (string $does): void {
+        $this->server->does($does);
+        mailWatchAccount($this);
+        foreach (['one', 'two', 'three'] as $to) {
+            mailWatchSend($to.'@mailbox.internal');
+        }
+        expect(mailWatchSince())->not->toBeNull();
+        $this->server->does('takes');
+        $this->server->forget();
+
+        ($this->save)();
+        expect($this->server->heard('TAKEN'))->toBe(3)->and(($this->told)())->toBe([1, 1, 1]);
+    })->with(['limit', 'sender', 'sender-late']);
 
     it('waits five seconds for it at the most, for all super admins together, and a slow server is no broken one', function (string $does, bool $broken): void {
         $this->server->does($does);

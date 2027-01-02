@@ -18,6 +18,7 @@ declare(strict_types=1);
  *   locked         lets you in, and wants a sign-in for the mail all the same: 530
  *   tls-first      lets you in, and wants encryption before the mail: 530
  *   nobody:N       does not know the recipient: N is the number that it says
+ *   limit          lets you in, and takes no mail to anybody: too many for today, 550
  *   words          does not like what the mail says: 554
  *
  * `asked` gets one word for each thing it was asked, never what came with it. Every answer that is a no has SAYS in it.
@@ -131,6 +132,7 @@ while (posix_getppid() === $parent) { // ends with the test that started it
                 },
                 'RCPT' => match (true) {
                     $now === 'sender-late' => "553 5.7.1 <codes@pretend.internal>: Sender address rejected: not owned by user {$says}\r\n",
+                    $now === 'limit' => "550 5.4.5 Daily user sending quota exceeded {$says}\r\n",
                     str_starts_with($now, 'nobody:') => substr($now, 7)." 5.1.1 <sender@mailbox.internal>: Recipient address rejected: {$says}\r\n",
                     default => "250 2.1.5 Ok\r\n",
                 },

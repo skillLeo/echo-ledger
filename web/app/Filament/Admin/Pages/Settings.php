@@ -1244,8 +1244,9 @@ class Settings extends Page
     /**
      * The email to every super admin about a mail server change, sent at once through the server and sender it was
      * before, as nothing new is saved yet (a server that cannot send does not stop the save); the same in their bell,
-     * which needs no mail server; and the change in the audit log. The save does not wait for a mail server that is known not to
-     * take our mail (MailWatch), and for any other at most TELL_SECONDS: this is often the very save that puts it right.
+     * which needs no mail server; and the change in the audit log. The save does not ask a mail server that is known to be
+     * away or to refuse our sign-in (MailWatch), and waits for any other at most TELL_SECONDS: this is often the very save that
+     * puts it right.
      *
      * @param  array<string, mixed>  $before
      * @param  array{values: array<string, mixed>, password: ?string, forget: bool, changed: bool}  $change
@@ -1281,7 +1282,8 @@ class Settings extends Page
         app(MailSettings::class)->apply(); // the server it was, still saved
         app(MailSettings::class)->within(self::TELL_SECONDS, static function () use ($admins, $mail): void {
             foreach ($admins as $admin) {
-                if (app(MailWatch::class)->since() !== null) {
+                // Only then: whatever else is wrong, the warning is tried, so that nobody can keep it back.
+                if (in_array(app(MailWatch::class)->why(), [MailWatch::SIGN_IN, MailWatch::AWAY], true)) {
                     Log::warning('Mail server change email not sent: the site cannot send mail');
 
                     break;
