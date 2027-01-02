@@ -122,6 +122,11 @@ Route::get('recordings/{recording}/audio', [RecordingController::class, 'audio']
 Route::get('avatars/{user}/{version}', [AvatarController::class, 'show'])
     ->middleware('throttle:device')->whereNumber(['user', 'version'])->name('api.avatars.show');
 
+// "Sign out" on the device itself: also for a suspended account, in maintenance and for an app that is too old, and it
+// counts as no visit of the device.
+Route::post('devices/sign-out', [DeviceController::class, 'signOut'])
+    ->middleware(['auth:sanctum', 'throttle:device', 'abilities:config:read'])->name('api.devices.sign-out');
+
 // Since v1.6 a suspended account's devices are refused on every call (403 account_suspended). Since 2.0.0-ao the app's
 // X-App-Version header keeps the device's app version current before the version checks run.
 Route::middleware(['auth:sanctum', EnsureNotSuspended::class, TouchDevice::class, RecordAppVersion::class, EnsurePlatformAvailable::class, RefuseUnsavedCalls::class])->group(function (): void {

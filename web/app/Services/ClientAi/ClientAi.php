@@ -20,6 +20,9 @@ interface ClientAi
 
     public const ASK_RECORDINGS = 'recordings';
 
+    /** Since 2.0.0-di: one recording whose every line is given, which the quick model answers as well (its words are ASK_RECORDING's). */
+    public const ASK_WHOLE = 'whole_recording';
+
     /**
      * The notes of one call: only sections with content, each item with the indexes of the lines it comes from.
      *

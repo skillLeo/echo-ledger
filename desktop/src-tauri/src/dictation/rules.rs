@@ -174,4 +174,13 @@ impl History {
         std::fs::write(&tmp, serde_json::to_vec_pretty(self)?)?;
         std::fs::rename(tmp, path)
     }
+
+    /// The list goes from the disk, also when the disk is full; where the file can't be deleted, its texts go.
+    pub fn forget(path: &std::path::Path) -> std::io::Result<()> {
+        let _ = std::fs::remove_file(path.with_extension("json.tmp"));
+        match std::fs::remove_file(path) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => std::fs::write(path, "{\"entries\":[]}"),
+            _ => Ok(()),
+        }
+    }
 }

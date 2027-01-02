@@ -32,6 +32,8 @@ import com.echoledger.mobile.testsupport.pairLocally
 import com.echoledger.mobile.testsupport.peekRecording
 import com.echoledger.mobile.testsupport.pumpUntil
 import com.echoledger.mobile.testsupport.storeRecording
+import com.echoledger.mobile.util.AppClock
+import com.echoledger.mobile.util.FixedClockRule
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -40,14 +42,18 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
+import org.junit.Rule
 import org.junit.Test
 import org.robolectric.Shadows.shadowOf
 
 /**
  * The Record tab. The screen polls the recorder once a second forever, so the test clock is advanced by hand
- * instead of letting it run ahead of the background work.
+ * instead of letting it run ahead of the background work. Its calls are of October 2026, and it is read that November.
  */
 class RecordScreenTest : ScreenTest() {
+    @get:Rule
+    val clock = FixedClockRule()
+
     private var setupTaps = 0
     private var reviewTaps = 0
 
@@ -237,9 +243,14 @@ class RecordScreenTest : ScreenTest() {
         val one = app.storeRecording(id = "a", state = "pending_decision", durationMs = 36_000, startedAt = "2026-10-30T06:39:00Z")
         val two = app.storeRecording(id = "b", state = "pending_decision", durationMs = 102_000, startedAt = "2026-10-29T20:00:00Z")
         val karachi = java.time.ZoneId.of("Asia/Karachi")
+        AppClock.fix(java.time.Instant.parse("2026-12-31T18:30:00Z"), karachi)
         assertEquals("1 call waiting · Oct 30 · 0:36 total", WaitingSummary.line(listOf(one), karachi))
         assertEquals("2 calls waiting · oldest Oct 30 · 2:18 total", WaitingSummary.line(listOf(one, two), karachi))
         assertEquals("", WaitingSummary.line(emptyList(), karachi))
+        // An hour later it is another year there.
+        AppClock.fix(java.time.Instant.parse("2026-12-31T19:30:00Z"), karachi)
+        assertEquals("1 call waiting · Oct 30 2026 · 0:36 total", WaitingSummary.line(listOf(one), karachi))
+        assertEquals("2 calls waiting · oldest Oct 30 2026 · 2:18 total", WaitingSummary.line(listOf(one, two), karachi))
     }
 
     @Test
@@ -444,24 +455,28 @@ class RecordScreenTest : ScreenTest() {
         assertFalse(app.graph.recordings.encryptedFile("bad").exists())
     }
 
+    /** It says here what it says in the Library, and not whose it is (MX-180). */
     @Test
     fun `a recording that waits for another account stays until it is discarded, after asking`() {
+        val sentence = "This recording may have been made with another account. You can keep it or delete it."
         runBlocking { app.graph.settings.update { it.copy(account = Owner.of(server.baseUrl, "omar@example.com")) } }
         app.storeRecording(id = "held", state = "queued")
         app.graph.recordings.update("held") { it.copy(owner = Owner.of(server.baseUrl, "ana@example.com")) }
         showRecord()
-        awaitText("1 recording waits for ana@example.com")
+        awaitText(sentence)
+        assertFalse("not whose it is", present("ana@example.com", substring = true))
 
-        compose.onNodeWithText("Discard").click()
-        awaitText("Discard this recording?")
-        compose.onNodeWithText("Keep").click()
-        awaitGone("Discard this recording?")
+        compose.onNodeWithText("Delete").click()
+        awaitText("It was never uploaded, so this phone has the only copy. It can't be brought back.")
+        assertFalse("nor in the question", present("ana@example.com", substring = true))
+        compose.onNodeWithText("Cancel").click()
+        awaitGone("It was never uploaded")
         assertNotNull(app.graph.recordings.get("held"))
 
-        compose.onNodeWithText("Discard").click()
-        awaitText("Discard this recording?")
-        compose.onAllNodesWithText("Discard").onLast().performClick()
-        awaitGone("1 recording waits for ana@example.com")
+        compose.onNodeWithText("Delete").click()
+        awaitText("It was never uploaded")
+        compose.onAllNodesWithText("Delete").onLast().performClick()
+        awaitGone(sentence)
         assertNull(app.graph.recordings.get("held"))
     }
 

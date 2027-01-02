@@ -55,6 +55,7 @@ import com.echoledger.mobile.ui.v2.settings.keepingInView
 import com.echoledger.mobile.ui.v2.theme.EchoV2
 import com.echoledger.mobile.ui.v2.theme.screenLocale
 import com.echoledger.mobile.ui.v2.tokens.EchoTokens
+import com.echoledger.mobile.util.AppClock
 import java.text.NumberFormat
 import java.time.OffsetDateTime
 import java.time.ZoneId
@@ -287,9 +288,10 @@ fun day(iso: String, locale: Locale, zone: ZoneId = ZoneId.systemDefault()): Str
     OffsetDateTime.parse(iso).atZoneSameInstant(zone).format(DateTimeFormatter.ofPattern("d MMM yyyy", locale))
 }.getOrNull()
 
-/** "17 Nov, 10:42" in the phone's time zone; null when the time can't be read. */
-fun dayAndTime(iso: String, locale: Locale, zone: ZoneId = ZoneId.systemDefault()): String? = runCatching {
-    OffsetDateTime.parse(iso).atZoneSameInstant(zone).format(DateTimeFormatter.ofPattern("d MMM, HH:mm", locale))
+/** "17 Nov, 10:42" ("17 Nov 2026, 10:42" in another year) in the phone's time zone; null when the time can't be read. */
+fun dayAndTime(iso: String, locale: Locale, zone: ZoneId = AppClock.zone()): String? = runCatching {
+    val at = OffsetDateTime.parse(iso).atZoneSameInstant(zone)
+    at.format(DateTimeFormatter.ofPattern(AppClock.withYear("d MMM", at) + ", HH:mm", locale))
 }.getOrNull()
 
 /**

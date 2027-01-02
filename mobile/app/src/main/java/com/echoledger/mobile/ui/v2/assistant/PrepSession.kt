@@ -698,6 +698,7 @@ class PrepSession(
      * server arms it at once when that is now; a later time waits on the phone until 10 minutes after it.
      */
     fun armForCall() {
+        val whose = AssistHub.whose
         scope.launch {
             step(RESULT) {
                 tierSaved()
@@ -717,9 +718,9 @@ class PrepSession(
                 // later time waits on this phone; the server arms it at once when that is now.
                 if (at - now <= ARM_EARLY_MS) {
                     val until = runCatching { data.arm(p.id) }.getOrNull() ?: (at + ARM_WAIT_MS)
-                    AssistHub.arm(p.id, minOf(now, at - ARM_EARLY_MS), until)
+                    AssistHub.arm(p.id, minOf(now, at - ARM_EARLY_MS), until, whose)
                 } else {
-                    AssistHub.arm(p.id, at - ARM_EARLY_MS, at + ARM_WAIT_MS)
+                    AssistHub.arm(p.id, at - ARM_EARLY_MS, at + ARM_WAIT_MS, whose)
                 }
                 state.update { it.copy(armed = true) }
             }

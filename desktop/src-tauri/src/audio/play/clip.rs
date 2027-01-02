@@ -4,7 +4,7 @@ use std::fs::File;
 use std::io::{BufReader, Read, Seek, SeekFrom};
 use std::path::Path;
 
-use crate::audio::dsp::{Resampler, downmix_to_mono, finite_or_zero};
+use crate::audio::dsp::{downmix_to_mono, finite_or_zero, in_rate};
 use crate::audio::opus::{decode_ogg_opus_mono_into, is_ogg_opus};
 use crate::audio::types::TARGET_RATE;
 
@@ -77,9 +77,10 @@ impl Clip {
         self.samples.len() as u64 / PER_MS
     }
 
-    /// The piece at a device's rate. Straight lines between the samples: never louder than the piece itself.
+    /// The piece at a device's rate, never louder than the piece itself.
     pub fn at_rate(&self, rate: u32) -> Vec<f32> {
-        Resampler::new(TARGET_RATE, rate).process(&self.samples)
+        let loudest = self.samples.iter().fold(0.0f32, |most, sample| most.max(sample.abs()));
+        in_rate(&self.samples, TARGET_RATE, rate).into_iter().map(|sample| sample.clamp(-loudest, loudest)).collect()
     }
 }
 
@@ -121,5 +122,5 @@ fn from_wav(reader: impl Read + Seek, start_ms: u64, end_ms: u64) -> Result<Vec<
         }
     };
     let mono = downmix_to_mono(&samples.map_err(|e| e.to_string())?, usize::from(spec.channels));
-    Ok(Resampler::new(spec.sample_rate, TARGET_RATE).process(&mono))
+    Ok(in_rate(&mono, spec.sample_rate, TARGET_RATE))
 }

@@ -9,7 +9,7 @@ import { NOTIFICATION_KINDS, setting } from "../../lib/settingsRegistry";
 import { LucideLaptopIcon, LucideSmartphoneIcon } from "../../components/Icons";
 import { Sheet } from "./ProjectDialogs";
 import { ActionRow, EntityRow, InfoRow, ResetRow, Section, SelectRow, SwitchRow, rowAttrs } from "./SettingsControls";
-import { SYSTEM_NAME, systemUnlockName } from "./LockScreen";
+import { lockProblem, SYSTEM_LABEL, SYSTEM_NAME, systemUnlockName } from "./LockScreen";
 import { confirmAction } from "../../lib/confirm";
 import { hoursWords, useTrashKeepHours } from "../../lib/trash";
 import { t } from "../../i18n";
@@ -21,6 +21,34 @@ type Patch = (p: SettingsPatch) => Promise<boolean>;
 export function eventLine(e: Pick<SecurityEvent, "summary" | "actor" | "device">): string {
   const who = e.actor === "device" ? e.device ?? t("A device") : e.actor === "web" ? t("Console") : "EchoLedger";
   return t(":summary, :who", { summary: e.summary, who });
+}
+
+/** While the lock is on: the PIN of now, or the computer's own check, before it goes off or gets a new PIN. */
+function ProveDialog({ method, confirm, onProven, onClose }: { method: LockStatus["osMethod"]; confirm: string; onProven: () => void; onClose: () => void }) {
+  const [pin, setPin] = useState("");
+  const [why, setWhy] = useState<string | null>(null);
+  const pinId = useId();
+  const prove = async (given: string | null) => {
+    const problem = await lockProblem(given);
+    if (!problem) return onProven();
+    setWhy(problem);
+    setPin("");
+  };
+  return (
+    <Sheet title={t("App lock")} onClose={onClose}>
+      <form className="column" onSubmit={(e) => { e.preventDefault(); if (pin.length >= 4) void prove(pin); }}>
+        <label htmlFor={pinId} className="small muted">{t("Current PIN")}</label>
+        <input id={pinId} className="input" type="password" inputMode="numeric" autoComplete="off" autoFocus value={pin} onChange={(e) => setPin(e.target.value.replace(/\D/g, "").slice(0, 12))} />
+        {why && <p className="small error-text" role="alert">{why}</p>}
+        <div className="row sheet-actions">
+          <span className="spacer" />
+          <button type="button" className="btn ghost" onClick={onClose}>{t("Cancel")}</button>
+          {method && <button type="button" className="btn" onClick={() => void prove(null)}>{t(SYSTEM_LABEL[method])}</button>}
+          <button type="submit" className="btn primary" disabled={pin.length < 4}>{confirm}</button>
+        </div>
+      </form>
+    </Sheet>
+  );
 }
 
 /** The PIN dialog: 4–12 digits, twice. */
@@ -60,9 +88,12 @@ function PinDialog({ hasPin, run, onSaved, onClose }: { hasPin: boolean; run: Ru
 export function LockPage({ settings, patch, run, platform }: { settings: Settings; patch: Patch; run: Run; platform: AppStatus["platform"] }) {
   const [lock, setLock] = useState<LockStatus | null>(null);
   const [pinOpen, setPinOpen] = useState(false);
+  const [proving, setProving] = useState<"off" | "pin" | null>(null);
   useEffect(() => {
     api.lockStatus().then(setLock).catch(() => undefined);
   }, []);
+  const isOn = lock?.enabled ?? settings.appLock;
+  const turn = (on: boolean) => patch({ appLock: on }).then(async (ok) => { if (ok) setLock(await api.lockStatus()); });
   const method = lock?.osMethod ? SYSTEM_NAME[lock.osMethod] : null;
   const unlock = systemUnlockName(lock?.osMethod, platform);
   const footer = [
@@ -72,14 +103,16 @@ export function LockPage({ settings, patch, run, platform }: { settings: Setting
   return (
     <>
       <Section footer={<>{footer.map((l) => <p key={l}>{l}</p>)}</>}>
-        <SwitchRow id="lock.enabled" on={settings.appLock} onChange={(v) => void patch({ appLock: v }).then(async (ok) => { if (ok) setLock(await api.lockStatus()); })} />
+        <SwitchRow id="lock.enabled" on={settings.appLock} onChange={(v) => (v || !isOn ? void turn(v) : setProving("off"))} />
         <SelectRow id="lock.after" value={String(settings.lockAfterMinutes)} disabled={!settings.appLock}
           options={(setting("lock.after").options ?? []).map((o) => [o.value, o.label] as const)} onChange={(v) => void patch({ lockAfterMinutes: Number(v) as LockAfterMinutes })} />
-        <ActionRow id="lock.pin" value={lock?.hasPin ? "Set" : "Not set"} onClick={() => setPinOpen(true)} />
+        <ActionRow id="lock.pin" value={lock?.hasPin ? "Set" : "Not set"} onClick={() => (isOn && lock?.hasPin ? setProving("pin") : setPinOpen(true))} />
         <ActionRow id="lock.now" disabled={!settings.appLock} onClick={() => void run(() => api.lockNow())} />
       </Section>
       <ResetRow page="App lock" onReset={() => void patch({ lockAfterMinutes: 5 as LockAfterMinutes })} />
       {pinOpen && lock && <PinDialog hasPin={lock.hasPin} run={run} onSaved={setLock} onClose={() => setPinOpen(false)} />}
+      {proving && <ProveDialog method={lock?.osMethod ?? null} confirm={proving === "off" ? t("Turn off") : t("Change PIN")} onClose={() => setProving(null)}
+        onProven={() => { setProving(null); if (proving === "off") void turn(false); else setPinOpen(true); }} />}
     </>
   );
 }

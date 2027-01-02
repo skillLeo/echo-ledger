@@ -3,15 +3,15 @@
 // original, a line edited in place, and the call notes of a recording filed under a project. Same commands as classic.
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import {
-  api, errorMessage, type AnswerLanguage, type CallNotes, type NoteItem, type Segment, type TranscriptDetail, type TranscriptRevision, type TranscriptView,
+  api, errorMessage, newerTranscript, type AnswerLanguage, type CallNotes, type NoteItem, type Segment, type TranscriptDetail, type TranscriptRevision, type TranscriptView,
 } from "../../lib/ipc";
 import { convertFailedText, convertingText } from "../../lib/progress";
 import { formatWhen, timestamp } from "../../lib/format";
-import { changedSpeakerNames } from "../../lib/player";
+import { changedSpeakerNames, saidBy, speakerLabels } from "../../lib/player";
 import { confirmAction } from "../../lib/confirm";
 import { usePoll } from "../../lib/usePoll";
 import { notesWorking } from "../../views/main/CallNotes";
-import { Badge, Banner, Button, Checkbox, Dialog, EmptyState, Icon, Icons, Loading, Progress, SearchField, Segmented, Skeleton, TextField } from "../components";
+import { Badge, Banner, Button, Checkbox, Dialog, EmptyState, Icon, Icons, Loading, SearchField, Segmented, Skeleton, TextField } from "../components";
 import { sayProblem, type Say } from "./organise";
 import { registerAction } from "../actions/registry";
 import { replaceIn, undoOf } from "./replacePlan";
@@ -86,10 +86,12 @@ function Refused({ id, text, saving, children }: { id?: string; text: string; sa
  * stand here, and the keyboard is where it was. Leaving it sends only what was typed since it was opened or refused;
  * without a word typed only Try again sends. A line that opens again by itself never takes the keyboard.
  */
-export function LineEditor({ text, unsaved, onSave, onCancel }: {
+export function LineEditor({ text, unsaved, onTyping, onSave, onCancel }: {
   /** The transcript's own words. */
   text: string;
   unsaved?: UnsavedLine;
+  /** The line has the keyboard, or has it no more. */
+  onTyping: (on: boolean) => void;
   /** The words, the line's text when typing began (it can have a newer one by now), and the unsaved ones they replace. */
   onSave: (text: string, base: string, was?: UnsavedLine) => void;
   /** The edit ends, and these unsaved words are given up with it. */
@@ -103,8 +105,11 @@ export function LineEditor({ text, unsaved, onSave, onCancel }: {
   const was = unsaved && (!typed || !hasNewerText(unsaved, typed.base)) ? unsaved : undefined;
   const saving = !!was?.saving;
   const why = was && was.why !== null ? notSavedText(was.why) : null;
-  const latest = useRef({ typed, text, was, onSave, onCancel });
-  latest.current = { typed, text, was, onSave, onCancel };
+  const latest = useRef({ typed, text, was, onTyping, onSave, onCancel });
+  latest.current = { typed, text, was, onTyping, onSave, onCancel };
+  /** The old words are wanted back. After a try whose answer got lost the server may have that one by now: they are sent too. */
+  const giveBack = ({ text: own, was: refused, onSave: save, onCancel: cancel }: typeof latest.current) => (
+    refused && refused.why !== null && isAnswerLost(refused.why) ? save(own, own, refused) : cancel(refused));
   /** What was typed goes out once; the old words typed back, or none at all, end the edit as Esc does. */
   const send = () => {
     const now = latest.current;
@@ -113,7 +118,7 @@ export function LineEditor({ text, unsaved, onSave, onCancel }: {
     now.typed = null;
     setTyped(null);
     if (words.trim() && !sameWords(words, base) && !sameWords(words, now.text)) now.onSave(words.trim(), base, now.was);
-    else now.onCancel(now.was);
+    else giveBack(now);
   };
   const leave = () => {
     if (typed) send();
@@ -127,11 +132,11 @@ export function LineEditor({ text, unsaved, onSave, onCancel }: {
     if (saving) return;
     latest.current.typed = null;
     setTyped(null);
-    onCancel(was);
+    giveBack(latest.current);
   };
   // Leaving the page or the recording while a line is being edited saves it: an edit is never lost without a word. Words
   // that couldn't be saved are kept already: they wait, and aren't sent again unasked.
-  useEffect(() => () => send(), []); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => () => { latest.current.onTyping(false); send(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   // The words it was open for are saved, or wait under a newer text: with nothing typed since, the line closes.
   const openFor = useRef(unsaved);
   useLayoutEffect(() => {
@@ -150,7 +155,8 @@ export function LineEditor({ text, unsaved, onSave, onCancel }: {
         if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); putBack(); }
       }}>
       <textarea className="el-line-editor" aria-label={t("Edit line")} aria-describedby={why ? `${id}why ${id}how` : `${id}how`} value={value} dir="auto" rows={Math.min(6, Math.max(2, Math.ceil(value.length / 70)))}
-        autoFocus={!why} readOnly={saving} onChange={(e) => setTyped({ words: e.target.value, base: typed?.base ?? text })} onBlur={leave} />
+        autoFocus={!why} readOnly={saving} onChange={(e) => setTyped({ words: e.target.value, base: typed?.base ?? text })}
+        onFocus={() => onTyping(true)} onBlur={() => { onTyping(false); leave(); }} />
       {why && <Refused id={`${id}why`} text={why} saving={saving}><Button size="sm" loading={saving} onClick={again}>{t("Try again")}</Button></Refused>}
       <span id={`${id}how`} className="el-line-editor__how el-caption el-secondary" lang={lang} dir={lineDir(how)}>{how}</span>
     </span>
@@ -193,15 +199,19 @@ function DialogLine({ error, children }: { error?: string | null; children?: str
     : <p className="el-dialog__line el-caption el-secondary" role="status">{children}</p>;
 }
 
+/** Nothing was changed in `transcriptId`: the recording has another version of its text by now, which came with the refusal. */
+type OnNewer = (transcriptId: string, now: TranscriptDetail) => void;
+
 /**
  * Find and replace: Match case, Whole words, Replace all. It says how many places change before it runs. Afterwards Undo
  * puts the words back; where that can't be exact (the new words were there before, the old ones are deleted) it asks first.
  */
-export function ReplaceDialog({ transcriptId, segments, onReplaced, onClose, say }: {
+export function ReplaceDialog({ transcriptId, segments, onReplaced, onNewer, onClose, say }: {
   transcriptId: string;
   /** The transcript's own words (what is replaced, whichever script is on screen). */
   segments: readonly Segment[];
   onReplaced: (t: TranscriptDetail) => void;
+  onNewer: OnNewer;
   onClose: () => void;
   say: Say;
 }) {
@@ -227,6 +237,8 @@ export function ReplaceDialog({ transcriptId, segments, onReplaced, onClose, say
       onReplaced(r.transcript);
       say(t("The words are back as they were"));
     } catch (e) {
+      const now = newerTranscript(e);
+      if (now) onNewer(transcriptId, now);
       sayProblem(say, errorMessage(e));
     }
   };
@@ -255,7 +267,10 @@ export function ReplaceDialog({ transcriptId, segments, onReplaced, onClose, say
         onClose();
       }
     } catch (e) {
-      setNote(errorMessage(e));
+      // What was typed stays here, for the version that the page shows then.
+      const now = newerTranscript(e);
+      if (now) onNewer(transcriptId, now);
+      setNote(t(errorMessage(e)));
     } finally {
       setBusy(false);
     }
@@ -273,18 +288,23 @@ export function ReplaceDialog({ transcriptId, segments, onReplaced, onClose, say
 }
 
 /**
- * Rename the speakers; for a recording in a project, optionally for that project's next recordings too. The fields and
+ * Rename the speakers; for a recording in a project, optionally remembered for that project too. The fields and
  * Save come once the names are read ([names] is null until then, [failed] when they could not be), so a save never takes
  * away a name that was not shown; it sends only what was changed here.
  */
-export function SpeakersDialog({ sessionId, labels, names, failed, onReload, hasProject, onSaved, onClose, say }: {
+export function SpeakersDialog({ sessionId, transcriptId, segments, heard, names, failed, onReload, hasProject, onSaved, onNewer, onClose, say }: {
   sessionId: string;
-  labels: readonly string[];
+  /** The version whose voices get the names. */
+  transcriptId: string;
+  segments: readonly Segment[];
+  /** The language its lines are in. */
+  heard: string | undefined;
   names: Record<string, string> | null;
   failed: boolean;
   onReload: () => void;
   hasProject: boolean;
-  onSaved: (names: Record<string, string>) => void;
+  onSaved: (transcriptId: string, names: Record<string, string>) => void;
+  onNewer: OnNewer;
   onClose: () => void;
   say: Say;
 }) {
@@ -293,6 +313,13 @@ export function SpeakersDialog({ sessionId, labels, names, failed, onReload, has
   const [remember, setRemember] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const labels = useMemo(() => speakerLabels([...segments]), [segments]);
+  // How often the names were for a version that the recording doesn't show any more. "Speaker 1" can be the other person since:
+  // what each voice says stands under its field, and the keyboard is there, so that no second Enter saves what nobody has read.
+  const [refused, setRefused] = useState(0);
+  const first = useRef<HTMLInputElement>(null);
+  useEffect(() => { if (refused) first.current?.focus(); }, [refused]);
+  const says = (label: string) => <span dir="auto" lang={heard}>{`“${saidBy(segments, label)}”`}</span>;
   const save = async () => {
     if (!names) return;
     const changed = changedSpeakerNames(labels, names, typed, remember);
@@ -300,25 +327,32 @@ export function SpeakersDialog({ sessionId, labels, names, failed, onReload, has
     setBusy(true);
     setError(null);
     try {
-      const r = await api.renameSpeakers(sessionId, changed, remember);
-      onSaved(r.speaker_names);
+      const r = await api.renameSpeakers(sessionId, transcriptId, changed, remember);
+      onSaved(transcriptId, r.speaker_names);
       say(t("Speakers renamed"));
       onClose();
     } catch (e) {
-      setError(t("The names weren't saved: :error", { error: errorMessage(e) }));
+      // What was typed stays here, for the version that the page shows then.
+      const now = newerTranscript(e);
+      if (now) {
+        onNewer(transcriptId, now);
+        setRefused((n) => n + 1);
+      }
+      setError(now ? t(errorMessage(e)) : t("The names weren't saved: :error", { error: errorMessage(e) }));
       setBusy(false);
     }
   };
   return (
-    <Dialog open title={t("Speakers")} description={error ?? t("Names shown instead of the speaker labels, here and in what you copy or export.")} onClose={onClose}
+    <Dialog open title={t("Speakers")} description={error ? <span className="el-row__error" role="alert">{error}</span> : t("Names shown instead of the speaker labels, here and in what you copy or export.")} onClose={onClose}
       actions={<><Button onClick={onClose}>{t("Cancel")}</Button><Button variant="primary" disabled={!names} loading={busy} loadingLabel={t("Saving…")} onClick={() => void save()}>{t("Save")}</Button></>}>
       {!names && (failed
         ? <Banner tone="warning" icon={Icons.WarningIcon} action={<Button size="sm" onClick={onReload}>{t("Try again")}</Button>}>{t("Couldn't load the names.")}</Banner>
         : <Loading label={t("Loading the names")}>{labels.map((l) => <Skeleton key={l} shape="block" />)}</Loading>)}
-      {names && labels.map((l) => (
-        <TextField key={l} label={l} placeholder={l} value={typed[l] ?? names[l] ?? ""} maxLength={60} onChange={(e) => setTyped((d) => ({ ...d, [l]: e.target.value }))} />
+      {names && labels.map((l, i) => (
+        <TextField key={l} ref={i === 0 ? first : undefined} label={l} placeholder={l} value={typed[l] ?? names[l] ?? ""} maxLength={60} onChange={(e) => setTyped((d) => ({ ...d, [l]: e.target.value }))}
+          hint={refused ? says(l) : undefined} />
       ))}
-      {names && hasProject && <Checkbox label={t("Use these names for this project's next recordings")} checked={remember} onChange={(e) => setRemember(e.target.checked)} />}
+      {names && hasProject && <Checkbox label={t("Remember these names for this project")} checked={remember} onChange={(e) => setRemember(e.target.checked)} />}
     </Dialog>
   );
 }
@@ -335,10 +369,11 @@ function revisionWords(source: TranscriptRevision["source"]): string {
 }
 
 /** The transcript's history; Restore original asks first: every correction goes, and there is no way back to it here. */
-export function HistoryDialog({ transcriptId, edited, onRestored, onClose, say }: {
+export function HistoryDialog({ transcriptId, edited, onRestored, onNewer, onClose, say }: {
   transcriptId: string;
   edited: boolean;
   onRestored: (t: TranscriptDetail) => void;
+  onNewer: OnNewer;
   onClose: () => void;
   say: Say;
 }) {
@@ -358,6 +393,11 @@ export function HistoryDialog({ transcriptId, edited, onRestored, onClose, say }
       say(t("The original text is back"));
       onClose();
     } catch (e) {
+      const now = newerTranscript(e);
+      if (now) {
+        onNewer(transcriptId, now);
+        onClose(); // the changes listed here are another version's
+      }
       sayProblem(say, errorMessage(e));
     }
   };
@@ -524,8 +564,9 @@ export function CallNotesV2({ sessionId, onSeek, say }: { sessionId: string; onS
 }
 
 /**
- * Over the transcript while its default view is written: a small spinner and "Converting to Roman Urdu… 60%" (no
- * percent until the first lines are done). When it could not be written, "Couldn't convert to Roman Urdu" and Try again.
+ * Beside the view switch while the default view is written: "Converting to Roman Urdu… 60%" (no percent until the first
+ * lines are done); its ring is the steps' (Improving), once on the page. When it could not be written, "Couldn't convert
+ * to Roman Urdu" and Try again.
  */
 export function ConvertingLine({ view, percent = null, failed = false, retrying = false, onRetry }: {
   view: TranscriptView | null;
@@ -544,11 +585,7 @@ export function ConvertingLine({ view, percent = null, failed = false, retrying 
     );
   }
   return (
-    <span className="el-converting" role="status" data-testid="converting-line">
-      <span className="el-spinner" aria-hidden="true" />
-      <span className="el-caption el-secondary">{convertingText(view, percent)}</span>
-      {/* How far, once lines are written (classic's slim bar). */}
-      {percent !== null && <Progress value={percent} label={convertingText(view, null)} valueText={`${percent}%`} />}
-    </span>
+    // No live region: a screen reader reads the percent at the ring when asked, and isn't told every one.
+    <span className="el-converting" data-testid="converting-line"><span className="el-caption el-secondary">{convertingText(view, percent)}</span></span>
   );
 }

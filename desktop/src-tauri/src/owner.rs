@@ -24,6 +24,7 @@ use std::sync::atomic::Ordering;
 
 use serde::{Deserialize, Serialize};
 
+use crate::dictation::rules::History;
 use crate::error::AppResult;
 use crate::net::api::ApiClient;
 use crate::net::models::UsageReport;
@@ -167,6 +168,18 @@ pub fn current(data_dir: &Path, server_url: Option<&str>) -> Option<Owner> {
 /// sign-in, and waits until that server says it has no accounts ([`bring_back`]) or the person adds it to an account.
 pub fn may_upload(owner: Option<&Owner>, current: Option<&Owner>) -> bool {
     owner.is_none_or(|o| o.is_known() && current.is_some_and(|c| o.may_upload_as(c)))
+}
+
+/// Whether the person signed in here (`reader`, none while nobody is) may read the words of a recording made here (its
+/// `owner`, as in [`may_upload`]): only of their own.
+pub fn may_read(owner: Option<&Owner>, reader: Option<&Owner>) -> bool {
+    reader.is_some() && may_upload(owner, reader)
+}
+
+/// Whether the sign-in `incoming` is surely the person who was here `before`: both accounts were read, and they are one.
+/// For what only that person may read on this computer.
+pub fn same_person(before: Option<&Owner>, incoming: &Owner) -> bool {
+    incoming.is_known() && before.is_some_and(|before| before.is_known() && before.may_upload_as(incoming))
 }
 
 /// Whether something the sign-in here asked for itself (its `owner` as known then; none = the account here) goes with
@@ -435,10 +448,34 @@ pub fn finish_cut_short(data_dir: &Path, server: Option<&str>, renew: impl FnOnc
         if let Some(incoming) = &incoming {
             sign_in_ends(data_dir, outgoing.as_ref())?;
             hand_over(data_dir, outgoing.as_ref(), incoming, false)?;
+            forget_person_before(data_dir, outgoing.as_ref(), incoming);
         }
         renew()?;
         clear_mark(data_dir)
     })
+}
+
+/// What this computer keeps only to show to the person who is signed in, or to use for them: their dictated texts, the list
+/// of their recordings, their call rules and the log of their starts. It goes when another person signs in, in the step that
+/// changes the account (its caller holds the queue lock), also when a crash cut that sign-in short. Not when the server says
+/// later who the sign-in here is ([`learn`]): what was made in it is theirs.
+pub fn forget_person_before(data_dir: &Path, before: Option<&Owner>, incoming: &Owner) {
+    if same_person(before, incoming) {
+        return;
+    }
+    let library = paths::library(data_dir);
+    let _ = std::fs::remove_file(library.with_extension("json.tmp"));
+    let list = match std::fs::remove_file(library) {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e),
+        _ => Ok(()),
+    };
+    for (what, gone) in [("dictated texts", History::forget(&crate::dictation::history_file(data_dir))), ("list of recordings", list)] {
+        if let Err(e) = gone {
+            eprintln!("[echoledger] the {what} of the person before could not be deleted: {e}");
+        }
+    }
+    crate::call_rules::clear(data_dir);
+    crate::start_log::forget(data_dir);
 }
 
 /// The token of a sign-in a crash cut short was forgotten ([`CutShort::Forget`]): its mark goes.
@@ -1128,6 +1165,51 @@ mod tests {
     }
 
     #[test]
+    fn what_one_person_sees_here_goes_when_another_one_signs_in() {
+        let server = "https://ledger.example.test";
+        let (a, b, unread) = (Owner::new(server, Some("a@example.test")), Owner::new(server, Some("b@example.test")), Owner::new(server, None));
+        let used_by = |dir: &Path, person: &Owner| {
+            person.save(dir).unwrap();
+            let mut history = History::default();
+            history.push("2026-10-25T10:00:00Z".into(), "a private note");
+            history.save(&crate::dictation::history_file(dir)).unwrap();
+            for file in [paths::library(dir), paths::library(dir).with_extension("json.tmp"), dir.join("call_rules.json")] {
+                std::fs::write(file, "{}").unwrap();
+            }
+        };
+        let left = |dir: &Path| (History::load(&crate::dictation::history_file(dir)).entries.len(), paths::library(dir).exists(), dir.join("call_rules.json").exists());
+        for (before, incoming, stays) in [(Some(&a), &a, true), (Some(&a), &b, false), (Some(&a), &unread, false), (Some(&unread), &a, false), (None, &a, false)] {
+            let dir = tempfile::tempdir().unwrap();
+            used_by(dir.path(), before.unwrap_or(&unread));
+            forget_person_before(dir.path(), before, incoming);
+            assert_eq!(left(dir.path()), (usize::from(stays), stays, stays), "{before:?} {incoming:?}");
+            assert_eq!(paths::library(dir.path()).with_extension("json.tmp").exists(), stays);
+        }
+        // Whose the sign-in here is is learned later: what was dictated in it meanwhile is theirs.
+        let dir = tempfile::tempdir().unwrap();
+        used_by(dir.path(), &unread);
+        hand_over(dir.path(), Some(&unread), &a, true).unwrap();
+        assert_eq!(left(dir.path()), (1, true, true));
+        // A sign-in that a crash cut short is finished at the next start, as an account nobody has read.
+        let dir = tempfile::tempdir().unwrap();
+        used_by(dir.path(), &a);
+        begin_sign_in(dir.path(), server, &[]).unwrap();
+        finish_cut_short(dir.path(), Some(server), || Ok(())).unwrap();
+        assert_eq!(left(dir.path()), (0, false, false));
+    }
+
+    #[test]
+    fn an_account_nobody_read_is_never_surely_the_same_person() {
+        let of = |server: &str, email: Option<&str>| Owner::new(server, email);
+        let (a, b, unread) = (of("https://ledger.example.test", Some("a@example.test")), of("https://ledger.example.test", Some("b@example.test")), of("https://ledger.example.test", None));
+        assert!(same_person(Some(&a), &a));
+        assert!(same_person(Some(&a), &of("https://ledger.example.test/", Some(" A@example.test "))), "written in another way");
+        for (before, incoming) in [(Some(&a), &b), (Some(&a), &unread), (Some(&unread), &a), (Some(&unread), &unread), (None, &a), (Some(&a), &of("https://other.example.test", Some("a@example.test")))] {
+            assert!(!same_person(before, incoming), "{before:?} {incoming:?}");
+        }
+    }
+
+    #[test]
     fn a_recording_s_sessions_are_deleted_with_the_token_here_only_while_it_is_the_recording_s_account_s() {
         let (a, b) = (Owner::new(SERVER, Some("ayesha@example.test")), Owner::new(SERVER, Some("sara@example.test")));
         let sign_in = |number: u64, owner: Option<&Owner>| SignIn { number, signed_in: true, owner: owner.cloned() };
@@ -1671,6 +1753,63 @@ mod tests {
         let kept = PendingStore::load(&paths::pending(dir)).items[0].to_upload();
         assert_eq!(kept.owner.as_ref(), Some(&a), "Keep carries the owner into the upload queue");
         assert_eq!(SkippedStore::load(&paths::skipped(dir)).items[0].decision.owner.as_ref(), Some(&a));
+    }
+
+    #[test]
+    fn a_recording_that_waits_for_another_account_shows_nothing_here() {
+        use crate::pending::PendingDecision;
+        use crate::skipped::{SkipReason, SkippedCall};
+        let data = tempfile::tempdir().unwrap();
+        let dir = data.path();
+        let now = chrono::Utc::now();
+        let (a, b, unread) = (Owner::new(SERVER, Some("ayesha@example.test")), Owner::new(SERVER, Some("sara@example.test")), Owner::new(SERVER, None));
+        let decision = |name: &str, owner: Option<&Owner>| {
+            let folder = dir.join(name);
+            let mut found = PendingDecision::recovered(folder.clone(), folder.join("recording.flac"), folder.join("mic.wav"), folder.join("system.wav"), 3_000, now, now, now);
+            (found.title, found.client_name, found.owner) = (Some(format!("Call of {name}")), Some("Acme".into()), owner.cloned());
+            found
+        };
+        // One made in this sign-in, one of each account, one of a sign-in whose account was never read.
+        let all = || ["here", "a", "b", "unread"].into_iter().zip([None, Some(&a), Some(&b), Some(&unread)]).map(|(name, owner)| decision(name, owner));
+        PendingStore { items: all().collect() }.save(&paths::pending(dir)).unwrap();
+        SkippedStore { items: all().map(|decision| SkippedCall { decision, reason: SkipReason::TooShort, skipped_at: now }).collect() }.save(&paths::skipped(dir)).unwrap();
+        for (reader, own) in [(Some(&b), &["b", "here"][..]), (Some(&a), &["a", "here"]), (Some(&unread), &["here"]), (None, &[])] {
+            // Every one of them is there, and can be kept or deleted; only their own says what it is.
+            let said = |items: Vec<(String, [Option<String>; 3])>| {
+                let mut items: Vec<(String, bool)> = items.into_iter().map(|(id, words)| (id, words.iter().any(Option::is_some))).collect();
+                items.sort();
+                items
+            };
+            let wanted: Vec<(String, bool)> = ["a", "b", "here", "unread"].map(|id| (id.to_string(), own.contains(&id))).to_vec();
+            let waiting = PendingStore::load(&paths::pending(dir)).read_by(reader);
+            // What the window offers of each follows from it, and the core refuses the same.
+            let (mut locked, files): (Vec<String>, _) = (waiting.ui_items().into_iter().filter(|i| i.someone_elses).map(|i| i.id).collect(), crate::pending::DecisionFiles::in_dir(dir));
+            locked.sort();
+            let refused = |id: &&str| files.may_change(id, reader).is_err_and(|e| e.to_string() == crate::pending::SOMEONE_ELSES);
+            assert_eq!(locked, ["a", "b", "here", "unread"].into_iter().filter(refused).collect::<Vec<_>>());
+            assert_eq!(locked, wanted.iter().filter(|(_, reads)| !reads).map(|(id, _)| id.clone()).collect::<Vec<_>>());
+            assert_eq!(files.may_change("gone", reader).unwrap_err().to_string(), crate::pending::NOT_WAITING);
+            assert_eq!(said(waiting.ui_items().into_iter().map(|i| (i.id, [i.title, i.caller_name.or(i.first_line), i.client_name.or(i.client_id)])).collect()), wanted);
+            let skipped = SkippedStore::load(&paths::skipped(dir)).read_by(reader).ui_items(now);
+            assert_eq!(said(skipped.into_iter().map(|i| (i.id, [i.title, i.caller_name, None])).collect()), wanted);
+            // The same of what waits for its upload.
+            let upload_of = |name: &str, owner: Option<&Owner>| PendingUpload { title: Some(format!("Call of {name}")), ..upload(dir, name, owner.cloned()) };
+            let queue = UploadQueue { items: ["here", "a", "b", "unread"].into_iter().zip([None, Some(&a), Some(&b), Some(&unread)]).map(|(name, owner)| upload_of(name, owner)).collect() };
+            if reader.is_some() {
+                assert_eq!(said(queue.ui_items(reader).into_iter().map(|i| (i.id, [i.title, i.client_id, None])).collect()), wanted);
+            }
+        }
+        // For who reads it: the file knows nothing of it, and every word is still there.
+        let file = std::fs::read_to_string(paths::pending(dir)).unwrap();
+        assert!(!file.contains("someone_elses") && ["here", "a", "b", "unread"].iter().all(|name| file.contains(&format!("Call of {name}"))), "{file}");
+        let catalogue: std::collections::HashMap<String, String> = serde_json::from_str(include_str!("../../src/i18n/ur.json")).unwrap();
+        assert!(catalogue.contains_key(crate::pending::SOMEONE_ELSES));
+        // Whatever shows them leaves the words out: the list, the card after a call with its confirmations, the skipped ones
+        // twice; and once it is known who is signed in, they come back.
+        let actions = include_str!("actions.rs");
+        assert_eq!(actions.matches("DecisionFiles::in_dir(&state.data_dir).load().read_by(reader.as_ref())").count(), 2);
+        assert_eq!(actions.matches("SkippedFiles::in_dir(&state.data_dir).load().read_by(crate::notifications::signed_in(&state).as_ref()).ui_items(").count(), 2);
+        assert!(actions.contains("        emit_uploads(app);\n        emit_pending(app);\n        emit_skipped(app);\n    }\n"));
     }
 
     #[test]

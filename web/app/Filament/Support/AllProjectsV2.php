@@ -122,14 +122,14 @@ final class AllProjectsV2
 
     /**
      * A last call's day as the apps' card writes it (desktop whenParts): "Today", "Yesterday", else the day and its short
-     * month, "24 Dec" ("آج", "کل", "24 دسمبر").
+     * month, "24 Dec" ("آج", "کل", "24 دسمبر"), of another year with that year.
      */
     public static function day(CarbonInterface $at, CarbonInterface $now): string
     {
         return match (true) {
             $at->isSameDay($now) => __('Today'),
             $at->isSameDay($now->copy()->subDay()) => __('Yesterday'),
-            default => ConsoleDates::format($at, 'j M', 'j F'),
+            default => ConsoleDates::isOtherYear($at, $now) ? ConsoleDates::format($at, 'j M Y', 'j F Y') : ConsoleDates::format($at, 'j M', 'j F'),
         };
     }
 

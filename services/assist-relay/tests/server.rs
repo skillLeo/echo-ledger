@@ -168,3 +168,73 @@ async fn sockets_waiting_for_auth_have_their_own_cap_so_they_never_take_a_signed
     send(&mut next, json!({"type": "auth", "seq": 1, "token": sign(&claims("s-wait-2"))})).await;
     assert_eq!(receive(&mut next).await["type"], "ready");
 }
+
+/// The relay in a runtime of its own that is gone the moment `serve` returns, as the program is when it stops.
+fn relay_that_stops(stop: tokio::sync::oneshot::Receiver<()>) -> (std::net::SocketAddr, std::thread::JoinHandle<std::time::Duration>) {
+    let (tell, told) = std::sync::mpsc::channel();
+    let relay = std::thread::spawn(move || {
+        let runtime = tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build().expect("a runtime");
+        let took = runtime.block_on(async move {
+            let state = harness(RelayConfig::built_in()).state;
+            let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.expect("bind");
+            tell.send(listener.local_addr().expect("address")).expect("told");
+            let (began, begins) = tokio::sync::oneshot::channel();
+            let shutdown = async move {
+                let _ = stop.await;
+                let _ = began.send(std::time::Instant::now());
+            };
+            assist_relay::server::serve(listener, state, shutdown).await.expect("served");
+            begins.await.expect("it was stopped").elapsed()
+        });
+        runtime.shutdown_background();
+        took
+    });
+    (told.recv().expect("an address"), relay)
+}
+
+/// Every app and every phone gets its goodbye (1012) before the program is gone, however quickly the sessions themselves end.
+/// The relay waited for the sessions and not for their connections: now and then the last ones saw a cut line (1006).
+#[test]
+fn every_open_connection_gets_its_goodbye_before_the_relay_is_gone() {
+    let apps = tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build().expect("a runtime");
+    for round in 0..20 {
+        let (stop, stopped) = tokio::sync::oneshot::channel();
+        let (addr, relay) = relay_that_stops(stopped);
+        let codes: Vec<Value> = apps.block_on(async {
+            let mut open_ones = Vec::new();
+            for n in 0..40 {
+                let mut socket = open(addr, Some(&sign(&claims(&format!("s-goodbye-{round}-{n}"))))).await.expect("a connection");
+                assert_eq!(receive(&mut socket).await["type"], "ready");
+                open_ones.push(socket);
+            }
+            stop.send(()).expect("the relay runs");
+            let mut codes = Vec::new();
+            for mut socket in open_ones {
+                codes.push(receive_until(&mut socket, "close").await.last().expect("an end")["code"].clone());
+            }
+            codes
+        });
+        let took = relay.join().expect("the relay ended");
+        let cut = codes.iter().filter(|code| **code != 1012).count();
+        assert_eq!(cut, 0, "round {round}: {cut} of {} apps saw a cut line instead of 1012", codes.len());
+        assert!(took < std::time::Duration::from_secs(4), "round {round}: it took {took:?}");
+    }
+}
+
+/// A connection that never signed in, and one whose app reads nothing any more, hold the stop up no longer than its limit.
+#[test]
+fn a_silent_connection_does_not_hold_up_the_stop() {
+    let apps = tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build().expect("a runtime");
+    let (stop, stopped) = tokio::sync::oneshot::channel();
+    let (addr, relay) = relay_that_stops(stopped);
+    let held = apps.block_on(async {
+        let nobody = open(addr, None).await.expect("a connection without a token");
+        let mut asleep = open(addr, Some(&sign(&claims("s-asleep")))).await.expect("a connection");
+        assert_eq!(receive(&mut asleep).await["type"], "ready");
+        stop.send(()).expect("the relay runs");
+        (nobody, asleep)
+    });
+    let took = relay.join().expect("the relay ended");
+    assert!(took < std::time::Duration::from_secs(4), "it took {took:?}");
+    drop(held);
+}

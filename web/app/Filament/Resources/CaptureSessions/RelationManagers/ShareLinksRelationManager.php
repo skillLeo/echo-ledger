@@ -6,6 +6,7 @@ namespace App\Filament\Resources\CaptureSessions\RelationManagers;
 
 use App\Enums\SessionStatus;
 use App\Filament\Resources\CaptureSessions\Tables\CaptureSessionsTable;
+use App\Filament\Support\ConsoleDates;
 use App\Filament\Support\ConsoleV2;
 use App\Filament\Support\SharingActions;
 use App\Filament\Support\V2Tables;
@@ -80,7 +81,7 @@ class ShareLinksRelationManager extends RelationManager
         return $table
             // Each row's Status and Revoke ask whether the link is open, which reads its recording: loaded with the links.
             ->modifyQueryUsing(fn (Builder $query): Builder => $query->with('captureSession'))
-            ->recordTitle(fn (ShareLink $link): string => 'share link '.$link->created_at->copy()->setTimezone($tz)->format('M j, g:i A'))
+            ->recordTitle(fn (ShareLink $link): string => 'share link '.ConsoleDates::day($link->created_at->copy()->setTimezone($tz), 'en').', '.$link->created_at->copy()->setTimezone($tz)->format('g:i A'))
             ->defaultSort('created_at', 'desc')
             ->emptyStateIcon(Heroicon::OutlinedLink)
             ->emptyStateHeading(__('No share links'))

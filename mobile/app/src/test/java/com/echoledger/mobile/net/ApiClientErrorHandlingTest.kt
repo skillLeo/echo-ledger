@@ -5,8 +5,10 @@ import com.echoledger.mobile.data.DeviceTranscript
 import com.echoledger.mobile.testsupport.FakeServer
 import com.echoledger.mobile.testsupport.ServerFixtures
 import java.io.IOException
+import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.runBlocking
 import mockwebserver3.MockResponse
+import mockwebserver3.RecordedRequest
 import mockwebserver3.SocketEffect
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -53,6 +55,25 @@ class ApiClientErrorHandlingTest {
 
     private fun failure(call: suspend (ApiClient) -> Any?): Throwable =
         runCatching { runBlocking { call(client()) } }.exceptionOrNull() ?: throw AssertionError("expected the call to fail")
+
+    // ---- telling the server of a sign-out ---------------------------------------------------------------------------
+
+    @Test
+    fun `a sign-out is given up after its time, also while the server is still answering`() {
+        val never = server.hold()
+        val answers = listOf<(RecordedRequest) -> MockResponse>(
+            { FakeServer.empty(204).also { never.await(60) } },
+            // A byte now and then: no single read of it takes long, all of it takes a minute.
+            { MockResponse.Builder().code(401).body("x".repeat(600)).throttleBody(1, 100, TimeUnit.MILLISECONDS).build() }
+        )
+        answers.forEach { answer ->
+            server.on("POST", "/api/devices/sign-out", answer)
+            val started = System.nanoTime()
+            assertTrue(failure { it.signOut(limitMs = 500) } is IOException)
+            val took = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started)
+            assertTrue("$took ms", took in 400..20_000)
+        }
+    }
 
     // ---- 401: the device was revoked ------------------------------------------------------------------------------
 

@@ -71,7 +71,7 @@ fun AccountScreen(vm: MainViewModel, onBack: () -> Unit) {
                     signIn = false
                     reload++
                 },
-                onSignedOut = { vm.unpair() }
+                onSignedOut = vm.signedOutByServer(settings.signIns)
             )
         }
         return

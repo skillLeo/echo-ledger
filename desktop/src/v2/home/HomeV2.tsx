@@ -2,7 +2,7 @@
 // needs action (failed uploads, calls waiting for a decision, recordings kept as audio only, missed calls), the last five
 // recordings and the month's minutes. Everything comes from data the app already reads. In the window's language (D-261),
 // the status strip too, beside its buttons.
-import { RowMetaText } from "../library/RecordingRow";
+import { RowWords } from "../library/RecordingRow";
 import { useEffect, useState } from "react";
 import { api, type AppStatus, type LibraryItem, type SkippedItem } from "../../lib/ipc";
 import { useReadyReport } from "../../views/main/ReadyCheck";
@@ -242,7 +242,7 @@ export function HomeV2({ status, onRecord, onStop, onSetup, onReadyCheck, onOpen
               {recent.map((item) => {
                 const r = rowModel(item);
                 return (
-                  <ListRow key={item.id} icon={(p) => <Icons.SourceAppIcon app={r.app} {...p} />} title={r.title} meta={<RowMetaText r={r} />}
+                  <ListRow key={item.id} icon={(p) => <Icons.SourceAppIcon app={r.app} {...p} />} title={r.title} meta={<RowWords item={item} r={r} />}
                     endTop={r.when} endBottom={r.duration ? <span className="el-ltr">{r.duration}</span> : undefined}
                     onClick={() => onOpenRecording(item.id)} />
                 );

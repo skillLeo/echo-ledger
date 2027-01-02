@@ -116,10 +116,10 @@ class SpeakersSheetTest : ScreenTest() {
     fun everySpeakerIsNamedAtOnceAndKeptForTheProjectWhenAsked() {
         page()
         openSpeakers()
-        awaitText("Use these names for this project's next recordings")
+        awaitText("Remember these names for this project")
         field("Me").performTextReplacement("Sana")
         field("Client").performTextReplacement("")
-        press("Use these names for this project's next recordings")
+        press("Remember these names for this project")
         press("Save")
         assertEquals("""{"names":{"Me":"Sana","Client":""},"remember_for_client":true}""", saved())
         awaitText("Speakers renamed")
@@ -147,7 +147,7 @@ class SpeakersSheetTest : ScreenTest() {
         assertEquals(0, server.requestsTo("PUT", speakers).size)
         // Kept for the project, the names there are go along.
         openSpeakers()
-        press("Use these names for this project's next recordings")
+        press("Remember these names for this project")
         press("Save")
         assertEquals("""{"names":{"Client":"Omar"},"remember_for_client":true}""", saved())
     }
@@ -175,7 +175,7 @@ class SpeakersSheetTest : ScreenTest() {
         awaitText("Omar")
         names = mapOf("Client" to "Omar Khan")
         compose.waitForIdle()
-        press("Use these names for this project's next recordings")
+        press("Remember these names for this project")
         press("Save")
         field("Me").performTextReplacement("Sana")
         press("Save")

@@ -103,6 +103,9 @@ const val HTTPS_ONLY = "The server address must use https://"
 /** The longest name of a caller the server reads. */
 private const val WHO_NAME = 300
 
+/** How long telling the server of a sign-out may take. */
+private const val SIGN_OUT_MS = 15_000L
+
 /** The header that tells the server this app's version (it keeps the device's app version up to date). */
 const val APP_VERSION_HEADER = "X-App-Version"
 
@@ -155,6 +158,11 @@ class ApiClient(
     client: OkHttpClient? = null,
     /** The pairing this client speaks for: its speech tokens and keys carry it, and only its own usage reports go. */
     val account: com.echoledger.mobile.data.UsageAccount? = null,
+    /**
+     * Who was here before its key was read ([com.echoledger.mobile.assist.AssistHub.whose]). Once they have left, Call Assistant
+     * starts nothing with it, whoever is here by then; nor with a client of which nobody said that (null).
+     */
+    val whose: Int? = null,
     /** These sessions were deleted, to Trash or for good: what the phone still keeps for them goes too. */
     private val deleted: (List<String>) -> Unit = {}
 ) {
@@ -196,9 +204,8 @@ class ApiClient(
         return builder
     }
 
-    private suspend fun <T> call(req: Request, serializer: KSerializer<T>?, allowEmpty: Boolean = false): T? = withContext(Dispatchers.IO) {
-        http.newCall(req).execute().use { resp -> parse(resp, serializer, allowEmpty) }
-    }
+    private suspend fun <T> call(req: Request, serializer: KSerializer<T>?, allowEmpty: Boolean = false, client: OkHttpClient = http): T? =
+        withContext(Dispatchers.IO) { client.newCall(req).execute().use { resp -> parse(resp, serializer, allowEmpty) } }
 
     /**
      * A success with an empty or unreadable body (a proxy page, a cut connection) is an [IOException] with words for
@@ -332,6 +339,21 @@ class ApiClient(
     suspend fun signOutEverywhere() {
         call(request("account/sign-out-everywhere").post("{}".toRequestBody(jsonType)).build(), null as KSerializer<Unit>?)
     }
+
+    /**
+     * `POST /api/devices/sign-out` (since 2.0.0-dj): ends the sign-in this client's key belongs to. True once it has ended:
+     * `204`, or the server's own 401, which says that it had before. Everything else says nothing about it: a firewall's page,
+     * an older server's 405, a redirect (none is followed). [limitMs]: for the whole of it.
+     */
+    suspend fun signOut(limitMs: Long = SIGN_OUT_MS): Boolean = withContext(Dispatchers.IO) {
+        val once = http.newBuilder().callTimeout(limitMs, TimeUnit.MILLISECONDS).followRedirects(false).followSslRedirects(false).build()
+        once.newCall(request("devices/sign-out").post("{}".toRequestBody(jsonType)).build()).execute().use { resp ->
+            resp.code == 204 || (resp.code == 401 && codeOf(resp.body.string()) == "unauthenticated")
+        }
+    }
+
+    private fun codeOf(body: String): String? = runCatching { ApiJson.parseToJsonElement(body).jsonObject["code"] }.getOrNull()
+        ?.let { (it as? JsonPrimitive)?.contentOrNull }
 
     /** `DELETE /api/account` (since v1.5), confirmed with the password or a two-factor code; when it will be deleted. */
     suspend fun deleteAccount(password: String?, otp: String?): String? {
@@ -832,7 +854,11 @@ class ApiClient(
         call(req, com.echoledger.mobile.data.ResolvedLinkDto.serializer())
     }.getOrNull()
 
-    suspend fun transcript(id: String): TranscriptDto = call(request("transcripts/$id").get().build(), TranscriptDto.serializer())!!
+    /** [limitMs]: for the whole of it, where somebody waits for it; null: as long as any request may take. */
+    suspend fun transcript(id: String, limitMs: Long? = null): TranscriptDto {
+        val client = limitMs?.let { http.newBuilder().callTimeout(it, TimeUnit.MILLISECONDS).build() } ?: http
+        return call(request("transcripts/$id").get().build(), TranscriptDto.serializer(), client = client)!!
+    }
 
     /** `POST /api/transcripts/{id}/suggestions/{n}` (since 1.4): accept (the words change) or dismiss a suggested fix. */
     suspend fun decideSuggestion(id: String, suggestion: Int, accept: Boolean): TranscriptDto {
@@ -840,17 +866,37 @@ class ApiClient(
         return call(request("transcripts/$id/suggestions/$suggestion").post(body).build(), TranscriptDto.serializer())!!
     }
 
+    /** What came of a line's new words. */
+    sealed interface EditedLine {
+        /** They are saved: the transcript as it is afterwards, with `learn` for a recording in a project (since v1.4). */
+        data class Saved(val transcript: TranscriptDto) : EditedLine
+
+        /** Nothing is saved ([com.echoledger.mobile.core.Problems.NEWER_TEXT]): what the recording shows [now]. */
+        data class Newer(val now: TranscriptDto) : EditedLine
+    }
+
     /**
-     * `PATCH /api/transcripts/{id}` (since v1.1): line [index]'s new words; the transcript as it is now, with `learn` for a
-     * recording in a project (since v1.4).
+     * `PATCH /api/transcripts/{id}` (since v1.1): line [index]'s new words. [was] (since 2.0.0-dk): the words that stood there
+     * when the person began, so that newer ones of another device are never written over.
      */
-    suspend fun editLine(id: String, index: Int, text: String): TranscriptDto {
+    suspend fun editLine(id: String, index: Int, text: String, was: String): EditedLine {
         val edit = buildJsonObject {
             put("index", index)
             put("text", text)
+            put("was", was)
         }
         val body = buildJsonObject { put("edits", kotlinx.serialization.json.JsonArray(listOf(edit))) }.toString().toRequestBody(jsonType)
-        return call(request("transcripts/$id").patch(body).build(), TranscriptDto.serializer())!!
+        return try {
+            EditedLine.Saved(call(request("transcripts/$id").patch(body).build(), TranscriptDto.serializer())!!)
+        } catch (e: ApiException) {
+            EditedLine.Newer(transcriptOfNow(e) ?: throw e)
+        }
+    }
+
+    private fun transcriptOfNow(e: ApiException): TranscriptDto? {
+        if (e.status != 409 || e.code !in com.echoledger.mobile.core.Problems.NEWER_TEXT) return null
+        val now = e.body?.get("transcript") ?: return null
+        return runCatching { ApiJson.decodeFromJsonElement(TranscriptDto.serializer(), now) }.getOrNull()
     }
 
     suspend fun sessionDetail(id: String): SessionDetailDto = call(request("sessions/$id").get().build(), SessionDetailDto.serializer())!!

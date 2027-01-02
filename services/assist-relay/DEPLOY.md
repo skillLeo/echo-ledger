@@ -94,7 +94,7 @@ installed, which is why step 5 must not be skipped.
 | `RELAY_PROVIDERS` | yes | `live` in production (`mock` only for a smoke test). |
 | `RELAY_LOG` | no | The relay's log level: `info` (default), `debug`, `warn`… Libraries stay at `warn` whatever it says. |
 | `RELAY_TOKEN_ISSUER` | no | The tokens' `iss`; leave unset (the default matches the server). |
-| `RELAY_CONFIG` | no | A settings file replacing the built-in `config/relay.toml` (same shape, no secrets). Normally unset: the server's catalog sets models and modes. |
+| `RELAY_CONFIG` | no | A settings file replacing the built-in `config/relay.toml` (same shape, no secrets). Normally unset: the server's catalog sets models and modes. The limits of the answers (`[answers]`, with `room` for a model's own thinking) come from this file only, never from the catalog; a file without `room` gets the built-in 1000. |
 | `RELAY_PACK_DIR` | no | An instruction-pack folder replacing the built-in pack (2.2.0). Normally unset: leave the line out. Since contract 1.9.0-u it must hold a **2.x pack** (the same files as `web/resources/prompts/assist`, version 2.0.0 or later): a 1.x pack names other blocks and the relay refuses to start with it. A line with nothing after it (`RELAY_PACK_DIR=`), a folder that doesn't exist or one with no `manifest.json` also stop the relay at start (exit code 2, with a line naming the folder and the way back). Every live prompt carries the session's own random tag id; `s0` is only the default of tests and tools. |
 | `RELAY_SECRET`, `RELAY_SECRET_PREVIOUS` | **not here** | Given as the encrypted credentials `relay_secret` and `relay_secret_previous` (step 2). The environment would win over a credential, so leave them out. |
 
@@ -296,6 +296,10 @@ the same `assist_relay` secret. Then start a practice session from the console o
 - **What to watch in the journal:** `providers_fetch_failed` or `providers_refused` (the server link or the secret),
   `report_dropped` or `report_queue_full` (usage not reaching the server), many `auth_rejected` (tokens signed with
   another secret, or clocks apart: keep `systemd-timesyncd` on).
+- **`empty_answer`** (session, model, output tokens, cost, `free`): a model ended without a word, so the next one
+  answered. With `free: true` no usage record has it, so the provider's bill is higher than the usage page by these costs:
+  at most `[budget] free_empty_cents` (10 US cents) for a session. A few in a hundred answers are normal. Many in many
+  sessions mean that the model thinks longer than `[answers] room` allows; many in one session, a client that provokes them.
 
 ## 9. Logs and rotation
 

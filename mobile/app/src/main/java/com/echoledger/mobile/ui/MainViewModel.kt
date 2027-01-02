@@ -26,9 +26,12 @@ import com.echoledger.mobile.data.ShareLinkDto
 import com.echoledger.mobile.data.StorageDto
 import com.echoledger.mobile.data.TranscriptDto
 import com.echoledger.mobile.data.TranscriptViewsDto
+import com.echoledger.mobile.data.asSeenBy
+import com.echoledger.mobile.data.isReadableBy
 import com.echoledger.mobile.net.ApiClient
 import com.echoledger.mobile.net.ApiException
 import com.echoledger.mobile.net.NotPairedException
+import com.echoledger.mobile.net.SignOutWorker
 import com.echoledger.mobile.net.UploadWorker
 import com.echoledger.mobile.privilege.HelperConnection
 import com.echoledger.mobile.update.SelfUpdate
@@ -42,14 +45,18 @@ import kotlin.coroutines.resumeWithException
 import kotlinx.coroutines.CompletableJob
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
@@ -58,9 +65,12 @@ import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
@@ -91,8 +101,21 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     @Volatile private var waitingReadAt: Long? = null
     val helper: StateFlow<HelperConnection.State> = graph.helper.state
 
-    private val _pending = MutableStateFlow<List<LocalRecording>>(emptyList())
-    val pending: StateFlow<List<LocalRecording>> = _pending.asStateFlow()
+    /** The recordings that wait on this phone as they were read last, in which sign-in that was, and whose. */
+    private class Waiting(val recordings: List<LocalRecording>, val signIns: Long, val whose: Owner?)
+
+    private val _pending = MutableStateFlow(Waiting(emptyList(), 0, null))
+
+    /**
+     * The recordings that wait on this phone, each as the person signed in here may see it ([asSeenBy]), in one step with the
+     * [settings] that say who that is. A sign-in marks those of the person before it on the storage and saves its key then: a list
+     * that was read before it has the same marks here, so that nothing of theirs shows until it is read again.
+     */
+    val pending: StateFlow<List<LocalRecording>> =
+        combine(_pending, settings.map { it.signIns to it.reader }.distinctUntilChanged()) { read, (signIns, reader) ->
+            val all = if (reader == null || read.signIns == signIns) read.recordings else Owner.marked(read.recordings, read.whose, reader)
+            all.map { it.asSeenBy(reader) }
+        }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
     /**
      * This phone's missed recordings (since v1.8): Activity's items with their fix button, only the signed-in account's
@@ -152,7 +175,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         // for every trigger: a newer trigger cancels an older load, so a slow stale read can never overwrite the list.
         viewModelScope.launch {
             combine(graph.recordings.changes, localReload) { _, _ -> Unit }.collectLatest {
-                _pending.value = withContext(Dispatchers.IO) { graph.recordings.all().filter { it.state != "uploaded" } }
+                _pending.value = withContext(Dispatchers.IO) {
+                    // Who is here first, then what waits: a sign-in marks the recordings before its key is there.
+                    val now = graph.settings.current()
+                    val whose = now.account ?: now.serverUrl?.let { Owner.of(it, null) }
+                    Waiting(graph.recordings.all().filter { it.state != "uploaded" }, now.signIns, whose)
+                }
             }
         }
         // Work that changed what the server counts (a call's end, an upload, a delete) reads Activity's number again (UX-08).
@@ -188,17 +216,30 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun moveView(id: String, delta: Int) = graph.views.move(id, delta)
 
     /**
-     * Signed out: the library, My views, the projects and the lists of the person go, and what a network call still on
-     * its way brings back for them is dropped ([sameAccount]). On the main thread, as every write of the projects and
-     * the lists is, so a check and its write never have a sign-out between them.
+     * Signed out, or somebody else signs in over the person who is here: the projects and the lists of that person go, and what
+     * a network call still on its way brings back for them is dropped ([sameAccount]); so does all the phone kept for them
+     * beside the settings ([com.echoledger.mobile.account.LastPerson.forget]). On the main thread, as every write of the
+     * projects and the lists is, so a check and its write never have a sign-out between them.
      */
     private suspend fun forgetAccount() = withContext(Dispatchers.Main.immediate) {
         newAccount()
         firstDaySync.reset()
         _syncedAccount.value = null
-        graph.library.clear()
-        graph.views.clear()
-        com.echoledger.mobile.calls.CallShotsStore.clearAccount(getApplication())
+        com.echoledger.mobile.account.LastPerson.forget(getApplication())
+    }
+
+    /**
+     * Both steps of a sign-out: the settings, then all else of the person who was here ([forgetAccount]). The second one comes
+     * also when the screen it was asked on is closed meanwhile. With [signIn], the phone's count of sign-ins taken before a server
+     * was asked and said that it is over, only while that one is still here: false once the person has signed out or somebody
+     * has signed in since, and nothing changes. [tellServer]: it was ended here, and its server hears of it.
+     */
+    private suspend fun signOutHere(signIn: Long? = null, tellServer: Boolean = false): Boolean = withContext(NonCancellable) {
+        if (!graph.settings.clearPairing(signIn, tellServer)) return@withContext false
+        graph.invalidateApi()
+        forgetAccount()
+        if (tellServer) SignOutWorker.start(getApplication())
+        true
     }
 
     /** Another account from now on (a sign-out, or a sign-in's start): its projects and lists go. Main thread only. */
@@ -323,16 +364,26 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val whose = Owner.of(serverUrl, email)
         // Surely somebody else: another server, or two known emails. Unclear while one of the two is not known yet.
         val another = previous != null && !previous.mayUploadAs(whose) && !whose.mayUploadAs(previous)
+        // Surely the same person, over their own sign-in or after it: what is theirs on this phone stays. For anybody else, and
+        // for one nobody knows yet, the last person is signed out first, as with Sign out.
+        val same = Owner.samePerson(previous, whose)
         // A new sign-in shows no one's views until its own account read says whose they are (confirmViews), and is
         // counted before its token is saved: an account read of the sign-in before it, landing from now on, confirms
         // nothing. The last sign-in's token goes in the same write, and none is here again until the phone names this
         // account and what was made under another one is marked as that one's.
         graph.views.use(null)
-        graph.settings.dropToken { it.copy(signIns = it.signIns + 1) }
-        graph.invalidateApi()
-        // No project or list of the last person stays, nor comes back from a read still on its way.
-        withContext(Dispatchers.Main.immediate) { newAccount() }
+        // No project or list of the last sign-in stays, nor comes back from a read still on its way. It is over, whatever becomes
+        // of this one: its server hears of it.
+        if (same) {
+            graph.settings.dropToken { it.copy(signIns = it.signIns + 1) }
+            graph.invalidateApi()
+            withContext(Dispatchers.Main.immediate) { newAccount() }
+            SignOutWorker.start(getApplication())
+        } else {
+            signOutHere(tellServer = true)
+        }
         val epoch = graph.accountEpoch.get()
+        val dictated = com.echoledger.mobile.dictation.DictationHistory.of(getApplication())
         // Recordings made under another account wait for it instead of uploading into this one; while nobody can say whether
         // it is another one, those in a project go only with their project. Looked at again once the phone names this
         // account, for one that was just being saved.
@@ -341,10 +392,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 val here = graph.recordings.all()
                 val marked = Owner.stamp(here, previous, whose) + Owner.stampUnsure(here, previous, whose)
                 marked.forEach { made -> graph.recordings.update(made.id) { it.copy(owner = it.owner ?: made.owner) } }
+                // And the pictures picked for their calls.
+                com.echoledger.mobile.calls.CallShotsStore.stamp(getApplication(), previous, whose)
             }
             mark()
             // Missed recordings found under the other account stay with it too (since v1.8).
             com.echoledger.mobile.calls.MissedRecordingStore.stamp(getApplication(), previous, whose)
+            // Dictated texts that name nobody yet are marked as theirs too.
+            dictated.settle()
             graph.settings.dropToken { it.copy(account = whose) }
             mark()
         }
@@ -384,6 +439,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             )
         }
         graph.invalidateApi()
+        // When this is surely somebody else, no dictated text of the person before stays. Until that is known none is shown.
+        withContext(Dispatchers.IO) { dictated.settle() }
+        // One that was saved a moment before this one is over as well. And the home screen shows nothing of the last person.
+        SignOutWorker.start(getApplication())
+        WidgetStateStore.refresh(getApplication())
         // The server starts every account in English. Told beside the read below, never before it: this account's waiting
         // recordings go after that read, and must not wait longer for it.
         if (language != null) setAccountLanguage(language)
@@ -675,6 +735,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
         kept?.let { confirmedLanguage = it }
         if (learned) retryPending()
+        // The dictated texts of the person before go now, or are the same person's again.
+        withContext(Dispatchers.IO) { com.echoledger.mobile.dictation.DictationHistory.of(getApplication()).settle() }
     }
 
     /**
@@ -768,11 +830,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Signs out every device and console session of the account, this phone too (back to the sign-in screen). */
     suspend fun signOutEverywhere(): Boolean {
+        val signIn = graph.settings.current().signIns
         workspaceCall("Signing out failed.") { it.signOutEverywhere() } ?: return false
-        graph.settings.clearPairing()
-        forgetAccount()
+        signOutHere(signIn)
         return true
     }
+
+    /** What a page that asks the server with the sign-in [signIn] does when the answer is that it is over (401). */
+    fun signedOutByServer(signIn: Long): () -> Unit = { viewModelScope.launch { signOutHere(signIn) } }
 
     /** Asks for the account's deletion (7 days to change one's mind); the day it will be deleted, or null. */
     suspend fun deleteAccount(password: String?, otp: String?): String? =
@@ -787,12 +852,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         WidgetStateStore.refresh(getApplication())
     }
 
-    fun unpair() = viewModelScope.launch {
-        graph.settings.clearPairing()
-        forgetAccount()
-        graph.invalidateApi()
-        WidgetStateStore.refresh(getApplication())
-    }
+    /** Sign out: here at once and always. The server hears of it in the background, as soon as it can be reached. */
+    fun unpair() = viewModelScope.launch { signOutHere(tellServer = true) }
 
     private val _syncing = MutableStateFlow(false)
 
@@ -812,7 +873,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         com.echoledger.mobile.calls.CallShotsStore.prune(
             getApplication(),
             sessions = items.mapTo(HashSet()) { it.id },
-            localIds = local + items.mapNotNull { it.clientRef }
+            localIds = local + items.mapNotNull { it.clientRef },
+            reader = settings.value.reader
         )
     }
 
@@ -858,6 +920,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun refresh() = viewModelScope.launch {
+        // Whose sync this is: a 401 to it says nothing about a sign-in that comes meanwhile.
+        val signIn = graph.settings.current().signIns
         firstDaySync.step(true, firstDayKey(), ok = true, hasSynced = false)
         _syncing.value = true
         try {
@@ -941,11 +1005,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             _offline.value = false
         } catch (e: NotPairedException) {
             // Revoked on the server: back to the pairing screen. Recordings waiting to upload stay on the phone.
-            graph.settings.clearPairing()
-            forgetAccount()
-            graph.invalidateApi()
-            WidgetStateStore.refresh(getApplication())
-            _message.value = "This phone was signed out on the server. Sign in again."
+            if (signOutHere(signIn)) _message.value = "This phone was signed out on the server. Sign in again."
         } catch (e: Exception) {
             _offline.value = true
             _message.value = "Offline: showing the last synced library"
@@ -1043,8 +1103,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     suspend fun playbackUrl(sessionId: String): String? = sessionDetail(sessionId)?.playbackUrl
 
     /** The session detail: the signed playback URL and the bookmarks; null when it cannot be read now. */
-    suspend fun sessionDetail(sessionId: String): SessionDetailDto? = withContext(Dispatchers.IO) {
-        runCatching { graph.api()?.sessionDetail(sessionId) }.getOrNull()
+    suspend fun sessionDetail(sessionId: String): SessionDetailDto? = readDetail(sessionId).getOrNull()
+
+    /** The same, or what went wrong ([com.echoledger.mobile.core.Problems.recording] has the words). */
+    suspend fun readDetail(sessionId: String): Result<SessionDetailDto> = withContext(Dispatchers.IO) {
+        attempt { (graph.api() ?: error("Sign in on this phone first.")).sessionDetail(sessionId) }
     }
 
     /** `GET /api/search`: matches in every transcript; empty when offline or the query is too short. */
@@ -1099,8 +1162,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         var file: File? = null
         try {
             val api = graph.api() ?: return@withContext null
-            val url = sessionDetail(sessionId)?.playbackUrl ?: run {
-                _message.value = "This recording has no voice on the server."
+            val detail = readDetail(sessionId).getOrElse {
+                _message.value = com.echoledger.mobile.core.Problems.recording(it)
+                return@withContext null
+            }
+            // Without an address nothing is fetched: a film somebody sent never comes to this phone.
+            val url = detail.playbackUrl ?: run {
+                val own = library.value.any { it.id == sessionId }
+                _message.value = com.echoledger.mobile.core.Problems.noSound(detail.sound, own)
                 return@withContext null
             }
             val folder = (dir ?: File(getApplication<Application>().cacheDir, "exports")).apply { mkdirs() }
@@ -1728,10 +1797,20 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     suspend fun sharedWithMe(): List<com.echoledger.mobile.data.SharedItemDto>? =
         workspaceCall("Shared with me could not be loaded.") { it.sharedWithMe() }
 
-    /** "Save to my library": a copy that is yours; the library is synced so it shows at once. */
+    /**
+     * "Save to my library": a copy that is yours; the library is synced so it shows at once. What of a project is not in it is
+     * said in the same line.
+     */
     suspend fun saveShared(id: String): Boolean {
-        workspaceCall("It could not be saved.") { it.saveShared(id) } ?: return false
-        say("Saved to your library", com.echoledger.mobile.core.NoticeTarget.Library)
+        val saved = workspaceCall("It could not be saved.") { it.saveShared(id) } ?: return false
+        say(
+            if (saved.leftOut > 0) {
+                "Saved to your library · ${saved.leftOut} without a transcript left out"
+            } else {
+                "Saved to your library"
+            },
+            com.echoledger.mobile.core.NoticeTarget.Library
+        )
         refresh()
         return true
     }
@@ -1968,6 +2047,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         // Making or moving a project into an archived one (UX-09, 2.0.0-ai).
         "project_archived" -> com.echoledger.mobile.core.Problems.PROJECT_ARCHIVED
 
+        // An edited line met newer words, and the answer did not bring them (the page shows them otherwise).
+        in com.echoledger.mobile.core.Problems.NEWER_TEXT -> failed
+
         // The server's own words; a connection's or a library's never reach the screen (P-024).
         else -> if (e is ApiException) {
             com.echoledger.mobile.core.VendorNames.plain(e.message, failed)
@@ -1978,9 +2060,87 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     suspend fun bundle(clientId: String) = workspaceCall("The text could not be made.") { it.bundle(clientId) }
 
-    /** A transcript line's new words; the transcript as it is afterwards (with its learn offers), null when it failed. */
-    suspend fun editLine(transcriptId: String, index: Int, text: String) =
-        workspaceCall("The line could not be saved.") { it.editLine(transcriptId, index, text) }
+    /** The words typed in transcripts' lines that are not saved yet, of every recording. */
+    val unsavedLines = graph.unsavedLines
+
+    /**
+     * What became of [line], for the page of its recording: its words are [saved], or they wait. [now]: the transcript as it is
+     * by now; null when it could not be read.
+     */
+    class LineCame(val line: com.echoledger.mobile.core.UnsavedLine, val saved: Boolean, val now: TranscriptDto?)
+
+    private val _lineCame = MutableSharedFlow<LineCame>(extraBufferCapacity = 16)
+    val lineCame: SharedFlow<LineCame> = _lineCame.asSharedFlow()
+
+    /** One edited line after the other: each answer brings the whole transcript, and an older one would take newer words back. */
+    private val lineTurn = Mutex()
+
+    /**
+     * Sends the words of [line] in the place of those that stand in it. It goes on when the sheet or the page closes. Words that
+     * were not saved wait ([unsavedLines]), and when their line is not on the screen any more the phone names the recording.
+     */
+    fun saveLine(line: com.echoledger.mobile.core.UnsavedLine) = viewModelScope.launch {
+        var sent = false
+        try {
+            lineTurn.withLock {
+                sent = true
+                sendLine(line)
+            }
+        } finally {
+            // The app's screen is gone for good: what was on its way waits like the rest, and nobody heard whether it arrived.
+            if (!isActive) graph.unsavedLines.waits(line.id, null, failed = true, unsure = sent)
+        }
+    }
+
+    /** How long the transcript is waited for after a line whose answer did not come (tests shorten it). */
+    internal var lineReadMs = LINE_READ_MS
+
+    private suspend fun sendLine(line: com.echoledger.mobile.core.UnsavedLine) {
+        val kept = graph.unsavedLines
+        // Signed out before its turn came: nobody sends it any more.
+        if (kept[line.id] == null) return
+        val at = line.line
+        val answer = withContext(Dispatchers.IO) {
+            attempt {
+                val api = graph.api() ?: error("Sign in on this phone first.")
+                api.editLine(at.transcriptId, at.index, line.text, was = at.segment.text)
+            }
+        }
+        val now = when (val came = answer.getOrNull()) {
+            is ApiClient.EditedLine.Saved -> came.transcript
+
+            is ApiClient.EditedLine.Newer -> came.now
+
+            // Perhaps only the answer got lost: the page must not go on showing the old words as the saved ones. The sheet and the
+            // next line wait for this, so the request itself has a limit: one that was sent can't be given up in any other way.
+            null -> withContext(Dispatchers.IO) { attempt { graph.api()?.transcript(at.transcriptId, lineReadMs) }.getOrNull() }
+        }
+        val stands = now?.let(at::on)?.segment?.text
+        val saved = answer.getOrNull() is ApiClient.EditedLine.Saved ||
+            (stands != null && com.echoledger.mobile.core.UnsavedLines.same(stands, line.text))
+        // Neither an answer nor the transcript: nobody can say that the words are not saved.
+        val unsure = now == null && com.echoledger.mobile.core.Problems.mayBeDone(answer.exceptionOrNull())
+        val theirs = if (saved) kept.drop(line.id) else kept.waits(line.id, now, failed = answer.isFailure, unsure = unsure)
+        // Signed out meanwhile: nobody is there to hear of them.
+        if (!theirs) return
+        val onScreen = kept.shown != null && (kept.shown == at.transcriptId || kept.shown == now?.id)
+        if (!saved && !onScreen) {
+            say(
+                if (unsure) {
+                    "Your changes to ${line.title} may not be saved. Open the recording to check."
+                } else {
+                    "Your changes to ${line.title} weren't saved. Open the recording to save them."
+                },
+                com.echoledger.mobile.core.NoticeTarget.Recording(line.recording)
+            )
+        } else if (!saved) {
+            answer.exceptionOrNull()?.let {
+                _message.value = workspaceProblem(it, if (unsure) "What you typed may not be saved." else "The line could not be saved.")
+            }
+        }
+        _lineCame.emit(LineCame(line, saved, now))
+        if (now != null && now.id != at.transcriptId) refreshQuietly()
+    }
 
     /** "Always write X as Y" for the project; null, the reason in the message, when it was refused. */
     suspend fun addReplacement(from: String, to: String, clientId: String?) =
@@ -2559,9 +2719,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         reloadLocal()
     }
 
+    /** The app was opened: a sign-out that its server could not be told of yet is told now, whoever is signed in. */
+    fun tellSignOuts() = viewModelScope.launch(Dispatchers.IO) { SignOutWorker.soon(getApplication()) }
+
     /** Restarts every upload that is waiting out a retry back-off, so opening the app never leaves one stuck. */
     fun retryPending() = viewModelScope.launch(Dispatchers.IO) {
         graph.recordings.all().filter { it.state == "queued" }.forEach { UploadWorker.retryNow(getApplication(), it.id) }
+        com.echoledger.mobile.calls.AddScreenshotsWorker.again(getApplication(), graph.settings.current().reader)
         reloadLocal()
     }
 
@@ -2571,21 +2735,35 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val _learn = MutableStateFlow<LearnLanguage?>(null)
     val learn: StateFlow<LearnLanguage?> = _learn.asStateFlow()
 
+    /**
+     * A change of what the waiting recording [id] says of itself: only its own person makes one. The recording as it is after
+     * it; null when it is somebody else's ([isReadableBy]) or gone, and then nothing changes.
+     */
+    private suspend fun changeWords(id: String, change: (LocalRecording) -> LocalRecording): LocalRecording? {
+        val reader = graph.settings.current().reader
+        var theirs = false
+        val now = graph.recordings.update(id) { rec ->
+            theirs = rec.isReadableBy(reader)
+            if (theirs) change(rec) else rec
+        }
+        return now?.takeIf { theirs }
+    }
+
     /** The title typed on a waiting call's card (blank = let the server name it; the server allows 200 characters). */
     fun setPendingTitle(id: String, title: String) = viewModelScope.launch(Dispatchers.IO) {
-        graph.recordings.update(id) { it.copy(title = title.trim().take(200).ifBlank { null }) } ?: return@launch
+        changeWords(id) { it.copy(title = title.trim().take(200).ifBlank { null }) } ?: return@launch
         reloadLocal()
     }
 
     /** The client chosen on a waiting call's card (null = no client). */
     fun setPendingClient(id: String, clientId: String?) = viewModelScope.launch(Dispatchers.IO) {
-        graph.recordings.update(id) { it.copy(clientId = clientId, pickedFile = null) } ?: return@launch
+        changeWords(id) { it.copy(clientId = clientId, pickedFile = null) } ?: return@launch
         reloadLocal()
     }
 
     /** The language chip of a waiting recording: Keep transcribes in it. */
     fun setPendingLanguage(id: String, language: String?) = viewModelScope.launch(Dispatchers.IO) {
-        val updated = graph.recordings.update(id) { it.copy(language = Languages.canonical(language)) } ?: return@launch
+        val updated = changeWords(id) { it.copy(language = Languages.canonical(language)) } ?: return@launch
         reloadLocal()
         val client = updated.clientId?.let { cid -> _clients.value.firstOrNull { it.id == cid } }
         val question = client?.let { Languages.learnPrompt(it.name, it.language, updated.language) }
@@ -2612,7 +2790,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
      * [transcribe] false keeps the audio only (Save all as audio only, 2.0.5); null leaves the server's default.
      */
     fun decide(id: String, keep: Boolean, title: String? = null, transcribe: Boolean? = null) = viewModelScope.launch(Dispatchers.IO) {
-        if (keep && title != null) graph.recordings.update(id) { it.copy(title = title.trim().take(200).ifBlank { null }) }
+        if (keep && title != null) changeWords(id) { it.copy(title = title.trim().take(200).ifBlank { null }) }
         Decisions.apply(getApplication(), id, keep, transcribe)
         reloadLocal()
         // A decided call the server counted (it had its session) leaves Activity's number.
@@ -3191,6 +3369,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     companion object {
         /** How often the live status reads the waiting calls at most. */
         const val WAITING_EVERY_MS = 30_000L
+
+        /** How long a transcript may take to be read again after an edit without an answer, until the phone says it failed. */
+        private const val LINE_READ_MS = 10_000L
 
         /** Recordings remembered for Sort by Recently opened. */
         private const val OPENED_KEEP = 300

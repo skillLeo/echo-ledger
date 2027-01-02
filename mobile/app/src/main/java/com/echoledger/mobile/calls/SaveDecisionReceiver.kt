@@ -6,6 +6,7 @@ import android.content.Intent
 import android.os.Handler
 import android.os.Looper
 import com.echoledger.mobile.EchoLedgerApp
+import com.echoledger.mobile.account.isReadableHere
 import com.echoledger.mobile.data.LocalRecording
 import com.echoledger.mobile.net.CallEndWorker
 import com.echoledger.mobile.net.DiscardWorker
@@ -85,8 +86,8 @@ class SaveDecisionReceiver : BroadcastReceiver() {
         val channel = if (notifies) com.echoledger.mobile.notify.AfterCallNotice.CHANNEL else Notifications.CHANNEL_DECISIONS
         // "Deleted · Undo" and the call on its way out in one uncancellable step, before anything that can wait: the
         // delete is never due without its Undo, and a slow widget never shortens it.
-        withContext(NonCancellable) { Decisions.discardWithNotification(context, id, lineMs, channel) } ?: return
-        if (notifies) AfterCallActions.counted(context, CallChoice.Pick.DELETE)
+        val gone = withContext(NonCancellable) { Decisions.discardWithNotification(context, id, lineMs, channel) } ?: return
+        if (notifies && gone.isReadableHere(context)) AfterCallActions.counted(context, CallChoice.Pick.DELETE)
         Decisions.refreshWidget(context)
     }
 
@@ -168,6 +169,7 @@ object Decisions {
             // Nothing is uploaded; a server session that captions opened is deleted, so no transcript is ever made.
             graph.recordings.get(recordingId)?.serverSessionId?.let { DiscardWorker.enqueue(context, recordingId, it) }
             graph.recordings.delete(recordingId)
+            CallShotsStore.forget(context, recordingId, null)
             com.echoledger.mobile.notify.AfterCallNotice.groupMemberDone(context, recordingId, ready = false)
         }
         WidgetStateStore.refresh(context)

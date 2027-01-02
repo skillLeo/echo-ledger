@@ -2,6 +2,8 @@
 @php
     $zone = app(\App\Services\SettingsRepository::class)->displayTimezone();
     $at = $session->started_at->copy()->setTimezone($zone)->locale(app()->getLocale());
+    // A day of another year with that year, as the list and Details say it.
+    $when = (\App\Filament\Support\ConsoleDates::isOtherYear($at) ? 'j M Y, ' : 'j M, ').\App\Filament\Support\Shell::timeFormat();
     $final = $session->finalTranscript;
     $ready = $final?->status === \App\Enums\TranscriptStatus::Completed;
 @endphp
@@ -9,7 +11,7 @@
     <x-el.v2.icon :name="$row['icon']" />
     <span><bdi>{{ $row['line'] }}</bdi></span>
     {{-- Each separator stays with the item after it, so a line never ends in "·". --}}
-    <span class="v2-meta-item"><span aria-hidden="true">·</span> <span>{{ \App\Filament\Support\ConsoleDates::format($at, 'j M, '.\App\Filament\Support\Shell::timeFormat(), 'j M, '.\App\Filament\Support\Shell::timeFormat()) }}</span></span>
+    <span class="v2-meta-item"><span aria-hidden="true">·</span> <span>{{ \App\Filament\Support\ConsoleDates::format($at, $when, $when) }}</span></span>
     @if ($row['length'] !== '')
         <span class="v2-meta-item"><span aria-hidden="true">·</span> <span class="v2-mono">{{ $row['length'] }}</span></span>
     @endif

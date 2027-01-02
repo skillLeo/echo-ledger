@@ -119,6 +119,9 @@ export function dayText(iso: string, lang: WindowLang, { short = false, year = f
   return [weekday && name(from(file.weekday, WEEKDAYS[day.getUTCDay()])), d, name(from(file.month, m)), year && y].filter(Boolean).join(" ");
 }
 
+/** Whether a day, "2026-12-01", is in another year than this one: what was agreed or promised then is said with its year. */
+export const isOtherYear = (iso: string): boolean => Number(iso.slice(0, 4)) !== new Date().getFullYear();
+
 /** A time of the clock, "17:20": 5:20 PM. */
 export function timeText(time: string, lang: WindowLang): string | undefined {
   const parts = /^([01]\d|2[0-3]):([0-5]\d)$/.exec(time);

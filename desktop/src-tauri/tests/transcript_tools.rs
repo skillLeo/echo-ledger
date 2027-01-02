@@ -37,9 +37,58 @@ async fn an_edit_patches_one_line() {
     let path = format!("/api/transcripts/{ID}");
     let server = MockServer::start(Router::new().fixed("PATCH", &path, Reply::json(200, json!({"id": ID, "segments": []}))));
 
-    client(&server).edit_transcript(ID, 3, "Corrected text").await.unwrap();
+    client(&server).edit_transcript(ID, 3, "Corrected text", "Corected text").await.unwrap();
 
-    assert_eq!(server.requests()[0].json(), json!({"edits": [{"index": 3, "text": "Corrected text"}]}));
+    assert_eq!(server.requests()[0].json(), json!({"edits": [{"index": 3, "text": "Corrected text", "was": "Corected text"}]}));
+}
+
+#[tokio::test]
+async fn an_edit_of_a_line_that_changed_meanwhile_brings_the_transcript_as_it_is_now() {
+    let path = format!("/api/transcripts/{ID}");
+    let now = json!({"id": ID, "segments": [{"text": "The other device's words"}]});
+    for (code, sentence) in [
+        ("line_changed", "This line has a newer text now. What you typed wasn't saved."),
+        ("transcript_replaced", "This recording has a newer version of its text now. What you typed wasn't saved."),
+    ] {
+        let server = MockServer::start(Router::new().fixed("PATCH", &path, Reply::json(409, json!({"code": code, "message": "the server's words", "index": 0, "transcript": now}))));
+        let refused = client(&server).edit_transcript(ID, 0, "mine", "theirs before").await.unwrap_err();
+        assert_eq!(serde_json::to_value(&refused).unwrap(), json!({"code": code, "message": sentence, "text": sentence, "transcript": now}));
+    }
+    // Every other refusal stays what it was: words, and no transcript.
+    let server = MockServer::start(Router::new().fixed("PATCH", &path, Reply::json(409, json!({"code": "transcript_not_ready", "message": "Not ready."}))));
+    let refused = client(&server).edit_transcript(ID, 0, "mine", "theirs").await.unwrap_err();
+    assert_eq!((refused.status(), refused.code()), (Some(409), Some("transcript_not_ready")));
+    assert!(serde_json::to_value(&refused).unwrap().is_string());
+}
+
+#[tokio::test]
+async fn a_press_on_a_version_that_was_replaced_brings_the_one_of_now_and_says_why_nothing_was_changed() {
+    let now = json!({"id": "01JB8Q4C1D2E3F4G5H6J7K8M9P", "segments": [{"text": "The price is four thousand."}], "suggestions": [{"id": 0}]});
+    let press = async |route: &str, status: u16, body: Value| {
+        let server = MockServer::start(Router::new().fixed("POST", &format!("/api/transcripts/{ID}/{route}"), Reply::json(status, body)));
+        let api = client(&server);
+        match route {
+            "replace" => api.replace_in_transcript(ID, "4,000", "5,000", false, true).await,
+            "restore" => api.restore_transcript(ID).await,
+            _ => api.decide_suggestion(ID, 0, true).await,
+        }
+        .unwrap_err()
+    };
+    for (route, sentence) in [
+        ("suggestions/0", "That suggestion is no longer open."),
+        ("replace", "This recording has a newer version of its text now. Nothing was changed."),
+        ("restore", "This recording has a newer version of its text now. Nothing was changed."),
+    ] {
+        let refused = press(route, 409, json!({"code": "transcript_replaced", "message": "the server's words", "transcript": now})).await;
+        assert_eq!(serde_json::to_value(&refused).unwrap(), json!({"code": "transcript_replaced", "message": sentence, "text": sentence, "transcript": now}));
+
+        // Every other refusal stays what it was: words, and no transcript.
+        let refused = press(route, 409, json!({"code": "transcript_not_ready", "message": "Not ready."})).await;
+        assert_eq!((refused.status(), refused.code()), (Some(409), Some("transcript_not_ready")));
+        assert!(serde_json::to_value(&refused).unwrap().is_string());
+    }
+    let closed = press("suggestions/0", 404, json!({"code": "suggestion_not_found", "message": "That suggestion is no longer open."})).await;
+    assert_eq!(serde_json::to_value(&closed).unwrap(), json!("That suggestion is no longer open."));
 }
 
 #[tokio::test]
@@ -66,10 +115,31 @@ async fn speakers_are_renamed_by_label() {
     names.insert("Client".into(), Value::from("Jane"));
     names.insert("Me".into(), Value::Null);
 
-    let answer = client(&server).rename_speakers(ID, &names, true).await.unwrap();
+    let answer = client(&server).rename_speakers(ID, "tr-1", &names, true).await.unwrap();
 
     assert_eq!(answer["speaker_names"]["Client"], "Jane");
-    assert_eq!(server.requests()[0].json(), json!({"names": {"Client": "Jane", "Me": null}, "remember_for_client": true}));
+    assert_eq!(server.requests()[0].json(), json!({"transcript_id": "tr-1", "names": {"Client": "Jane", "Me": null}, "remember_for_client": true}));
+}
+
+#[tokio::test]
+async fn names_for_a_version_that_was_replaced_are_refused_with_the_one_of_now() {
+    let now = json!({"id": "tr-2", "kind": "final", "segments": [{"speaker": "Speaker 1", "text": "That is too much."}]});
+    let server = MockServer::start(Router::new().fixed(
+        "PUT",
+        &format!("/api/sessions/{ID}/speakers"),
+        Reply::json(409, json!({"message": "Nothing was changed.", "code": "transcript_replaced", "transcript": now})),
+    ));
+    let mut names = serde_json::Map::new();
+    names.insert("Speaker 1".into(), Value::from("Ahmed Khan"));
+
+    match client(&server).rename_speakers(ID, "tr-1", &names, false).await {
+        Err(AppError::Coded { code, detail }) => {
+            assert_eq!(code, "transcript_replaced");
+            assert_eq!(detail["transcript"], now);
+            assert_eq!(detail["text"], "This recording has a newer version of its text now. Nothing was changed.");
+        }
+        other => panic!("expected the version of now, got {other:?}"),
+    }
 }
 
 #[tokio::test]

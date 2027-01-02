@@ -169,6 +169,9 @@ fun SessionScreen(
     var loadFailed by remember { mutableStateOf(false) }
     var attempt by remember { mutableStateOf(0) }
     var playbackUrl by remember { mutableStateOf<String?>(null) }
+    var sound by remember { mutableStateOf<com.echoledger.mobile.data.SoundKept?>(null) }
+    // Why its details did not come; null: they did, or are on their way.
+    var detailProblem by remember { mutableStateOf<String?>(null) }
     var bookmarks by remember { mutableStateOf<List<SessionMarkerDto>>(emptyList()) }
     var speakerNames by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
     var pendingSeek by remember { mutableStateOf(startAtMs) }
@@ -224,8 +227,11 @@ fun SessionScreen(
         loaded = true
         if (detailFor == item.id to attempt) return@LaunchedEffect
         detailFor = item.id to attempt
-        val detail = vm.sessionDetail(item.id)
+        val read = vm.readDetail(item.id)
+        detailProblem = read.exceptionOrNull()?.let { com.echoledger.mobile.core.Problems.recording(it) }
+        val detail = read.getOrNull()
         playbackUrl = detail?.playbackUrl
+        sound = detail?.sound
         bookmarks = detail?.markers.orEmpty().sortedBy { it.atMs }
         speakerNames = detail?.speakerNames.orEmpty()
     }
@@ -501,7 +507,8 @@ fun SessionScreen(
                                 com.echoledger.mobile.ui.design.EchoFilterChip(
                                     listOfNotNull(formatDuration(b.atMs), b.tag).joinToString(" "),
                                     active = false,
-                                    onClick = { if (player.ready) player.seekTo(b.atMs) }
+                                    onClick = { if (player.ready) player.seekTo(b.atMs) },
+                                    enabled = playbackUrl != null
                                 )
                             }
                         }
@@ -902,7 +909,23 @@ fun SessionScreen(
                 }
             }
         }
-        if (playbackUrl != null && !noAudio) RecordingPlayer(player)
+        when {
+            noAudio -> Unit
+
+            playbackUrl != null -> RecordingPlayer(player)
+
+            // Of a recording somebody sent it is said why there is nothing to play, and when only its words came, why.
+            library.none { it.id == item.id } -> {
+                sound?.let { NothingToPlay(com.echoledger.mobile.core.Problems.noSound(it)) }
+                detailProblem?.takeIf { t != null }?.let { problem ->
+                    NothingToPlay(problem, onRetry = {
+                        detailProblem = null
+                        loaded = false
+                        attempt++
+                    })
+                }
+            }
+        }
     }
 }
 
@@ -1145,7 +1168,7 @@ internal fun DecisionTimeoutSection(vm: MainViewModel, settings: AppSettings) {
 /**
  * The App lock group, always visible. When the phone has no screen lock the switch is disabled and the reason and a
  * shortcut to the security settings are shown. Switching the lock on takes one successful unlock, so nobody can lock
- * themselves out with a screen lock they cannot answer.
+ * themselves out with a screen lock they cannot answer; switching it off takes the same, so nobody else at the open app can.
  */
 @Composable
 internal fun AppLockSection(vm: MainViewModel, settings: AppSettings) {
@@ -1157,7 +1180,7 @@ internal fun AppLockSection(vm: MainViewModel, settings: AppSettings) {
     val prompter = LocalUnlockPrompter.current ?: rememberUnlockPrompter()
     val available = availability.method != Method.None
     val on = settings.appLockEnabled && available
-    var prompting by remember { mutableStateOf(false) }
+    val unlockFirst = rememberUnlockFirst(prompter, lockIsOn = on)
     SectionCard {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
@@ -1167,17 +1190,7 @@ internal fun AppLockSection(vm: MainViewModel, settings: AppSettings) {
             Switch(
                 checked = on,
                 enabled = available && prompter != null,
-                onCheckedChange = { wanted ->
-                    if (!wanted) {
-                        vm.updateSettings { it.copy(appLockEnabled = false) }
-                    } else if (prompter != null && !prompting) {
-                        prompting = true
-                        prompter.prompt { ok ->
-                            prompting = false
-                            if (ok) vm.updateSettings { it.copy(appLockEnabled = true) }
-                        }
-                    }
-                }
+                onCheckedChange = { wanted -> unlockFirst { vm.updateSettings { it.copy(appLockEnabled = wanted) } } }
             )
         }
         if (!available) {

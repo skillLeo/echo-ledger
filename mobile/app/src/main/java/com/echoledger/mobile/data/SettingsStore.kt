@@ -8,11 +8,13 @@ import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.echoledger.mobile.util.AppClock
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.builtins.ListSerializer
 
 private val Context.dataStore by preferencesDataStore(name = "echoledger_settings")
 
@@ -96,6 +98,11 @@ data class AppSettings(
     val privateCallsNotice: Boolean = false,
     /** Absent in settings stored before v1.1.1, which also reset the old default "hide content" (on) to off. */
     val settingsVersion: Int = 2,
+    /**
+     * These settings know of every sign-in this phone ever had: they were read whole, or there were none yet. False for the
+     * defaults that stand in until they are read, and for those in the place of stored ones that nobody could read ([reader]).
+     */
+    val settingsWhole: Boolean = false,
     /** What happens to a recording nobody decided on within 60 s: "keep", "discard" or "wait" (same as the desktop). */
     val decisionTimeout: String = "wait",
     /** True once the user picked an option in Settings; until then the phone waits (an older stored "keep" was only the default). */
@@ -290,6 +297,17 @@ data class AppSettings(
     val serverIsV1_1: Boolean get() = serverApiVersion != null
     val paired: Boolean get() = serverUrl != null && deviceId != null
 
+    /**
+     * The person signed in on this phone, by their server alone while their email is not known; null while nobody is. Where nobody
+     * has ever been, as far as the phone surely knows, it is whoever holds it ([com.echoledger.mobile.core.Owner.NOBODY_YET]).
+     */
+    val reader: com.echoledger.mobile.core.Owner?
+        get() = when {
+            paired -> account ?: serverUrl?.let { com.echoledger.mobile.core.Owner.of(it, null) }
+            settingsWhole && serverUrl == null && account == null && signIns == 0L -> com.echoledger.mobile.core.Owner.NOBODY_YET
+            else -> null
+        }
+
     /** The Opus bitrate per side actually used: one of [RECORDING_KBPS], 32 for anything else. */
     val opusBitsPerSide: Int get() = (recordingKbps.takeIf { it in RECORDING_KBPS } ?: 32) * 1000
 
@@ -359,7 +377,18 @@ data class CaptionStyle(
 }
 
 /**
- * Non-secret settings in DataStore; the device token is stored separately, encrypted with the Keystore keyset.
+ * A sign-in that is over on this phone ([endedAt], ms) while its server still takes its [key]: kept until that server has
+ * ended it too ([com.echoledger.mobile.net.SignOutWorker]), with the address and the pins it was signed in with.
+ */
+@Serializable
+data class EndedSignIn(val serverUrl: String, val pins: List<String>, val key: String, val endedAt: Long) {
+    /** Never the key, wherever this is written down. */
+    override fun toString(): String = "EndedSignIn"
+}
+
+/**
+ * Non-secret settings in DataStore; the device token is stored separately, encrypted with the Keystore keyset, and so are
+ * the sign-ins that ended here and still have to end on their servers.
  * [onSaved] hears every settings change [update] saved (the app graph passes it to screen-share privacy).
  */
 class SettingsStore(
@@ -372,7 +401,9 @@ class SettingsStore(
     private object Keys {
         val SETTINGS = stringPreferencesKey("settings_json")
         val TOKEN = stringPreferencesKey("device_token_enc")
+        val ENDED = stringPreferencesKey("ended_sign_ins_enc")
         val SETUP_SEEN = booleanPreferencesKey("setup_seen")
+        val LEAVING = booleanPreferencesKey("leaving")
     }
 
     /**
@@ -412,9 +443,9 @@ class SettingsStore(
         var saved: AppSettings? = null
         var write = 0L
         context.dataStore.edit { prefs ->
+            token(prefs)
             val next = transform(prefs.toSettings())
             prefs[Keys.SETTINGS] = ApiJson.encodeToString(AppSettings.serializer(), next)
-            token(prefs)
             saved = next
             write = nextWrite()
         }
@@ -429,24 +460,92 @@ class SettingsStore(
         // A new sign-in may be another account or another server: no picture of the last one is kept.
         com.echoledger.mobile.account.AvatarCache.clearAll(context)
         val enc = cipher.encrypt(token.toByteArray(), TOKEN_CONTEXT)
-        save({ it[Keys.TOKEN] = Base64.encodeToString(enc, Base64.NO_WRAP) }, transform)
+        save({
+            // Two sign-ins at the same moment: the one whose key is here by now is over.
+            if (it.secret(Keys.TOKEN, TOKEN_CONTEXT) != token) it.keepEnding()
+            it[Keys.TOKEN] = Base64.encodeToString(enc, Base64.NO_WRAP)
+            // Whoever is here now keeps what is on the phone: the last sign-out has nothing left to do.
+            it.remove(Keys.LEAVING)
+        }, transform)
     }
 
-    /** The token goes, and the device it was for, with what [transform] changes: nothing is sent until the next one is saved. */
-    suspend fun dropToken(transform: (AppSettings) -> AppSettings) = save({ it.remove(Keys.TOKEN) }) { transform(it).copy(deviceId = null) }
+    /**
+     * The token goes, and the device it was for, with what [transform] changes: nothing is sent until the next one is saved.
+     * The sign-in it was is kept for its server ([endedSignIns]).
+     */
+    suspend fun dropToken(transform: (AppSettings) -> AppSettings) = save({
+        it.keepEnding()
+        it.remove(Keys.TOKEN)
+    }) { transform(it).copy(deviceId = null) }
 
     suspend fun token(): String? = withToken().second
 
     /** The settings with the token beside them, read at once: a token never goes to the server of another sign-in. */
     suspend fun withToken(): Pair<AppSettings, String?> {
         val saved = context.dataStore.data.first()
-        val token = saved[Keys.TOKEN]?.let { enc ->
-            runCatching { String(cipher.decrypt(Base64.decode(enc, Base64.NO_WRAP), TOKEN_CONTEXT)) }.getOrNull()
-        }
-        return saved.toSettings().also { publishRead(it) } to token
+        return saved.toSettings().also { publishRead(it) } to saved.secret(Keys.TOKEN, TOKEN_CONTEXT)
     }
 
-    suspend fun clearPairing() {
+    /** What is stored encrypted under [key] for [purpose]; null when there is nothing, or nothing that can be read now. */
+    private fun Preferences.secret(key: Preferences.Key<String>, purpose: ByteArray): String? = this[key]?.let { enc ->
+        runCatching { String(cipher.decrypt(Base64.decode(enc, Base64.NO_WRAP), purpose)) }.getOrNull()
+    }
+
+    /** The sign-ins that ended here and still have to end on their servers, the oldest first. After 90 days one is forgotten. */
+    suspend fun endedSignIns(): List<EndedSignIn> {
+        val all = context.dataStore.data.first().ended()
+        val kept = all.filterNot { it.isOld() }
+        if (kept.size < all.size) context.dataStore.edit { prefs -> prefs.keepEnded(prefs.ended().filterNot { it.isOld() }) }
+        return kept
+    }
+
+    /** [signIn] has ended on its server: only it goes, whatever was kept meanwhile. */
+    suspend fun forgetEnded(signIn: EndedSignIn) {
+        context.dataStore.edit { prefs -> prefs.keepEnded(prefs.ended().filterNot { it.key == signIn.key }) }
+    }
+
+    private fun EndedSignIn.isOld(): Boolean = AppClock.millis() - endedAt > ENDED_KEPT_MS
+
+    private fun Preferences.ended(): List<EndedSignIn> = secret(Keys.ENDED, ENDED_CONTEXT)
+        ?.let { runCatching { ApiJson.decodeFromString(ENDED_LIST, it) }.getOrNull() }
+        .orEmpty()
+
+    private fun MutablePreferences.keepEnded(signIns: List<EndedSignIn>) {
+        if (signIns.isEmpty()) {
+            remove(Keys.ENDED)
+            return
+        }
+        val newest = ApiJson.encodeToString(ENDED_LIST, signIns.takeLast(ENDED_AT_MOST))
+        this[Keys.ENDED] = Base64.encodeToString(cipher.encrypt(newest.toByteArray(), ENDED_CONTEXT), Base64.NO_WRAP)
+    }
+
+    /** Before the token goes: the sign-in it is of. One that can't be read or kept now is not: signing out never fails for it. */
+    private fun MutablePreferences.keepEnding() {
+        val key = secret(Keys.TOKEN, TOKEN_CONTEXT) ?: return
+        val settings = toSettings()
+        val server = settings.serverUrl ?: return
+        runCatching {
+            keepEnded(ended().filterNot { it.key == key } + EndedSignIn(server, settings.pins, key, AppClock.millis()))
+        }
+    }
+
+    /** A sign-out has begun here ([clearPairing]), and its second step has not ended yet ([left]). */
+    suspend fun leaving(): Boolean = context.dataStore.data.first()[Keys.LEAVING] == true
+
+    /** What the phone kept for the person beside the settings is gone too: the sign-out is over. */
+    suspend fun left() {
+        context.dataStore.edit { it.remove(Keys.LEAVING) }
+    }
+
+    /**
+     * Signs the phone out: the token goes, its device, and what was the account's. With [signIn], the count of sign-ins as a
+     * question went to the server ([AppSettings.signIns]), only while that sign-in is the one here: a 401 that comes after a
+     * sign-out or another sign-in is not about what is here now. [tellServer]: the server has not ended it itself, so it is
+     * kept to be ended there ([endedSignIns]). Whether the phone was signed out. This is the first step: that the second one
+     * is still to come is written down with it ([leaving]).
+     */
+    suspend fun clearPairing(signIn: Long? = null, tellServer: Boolean = false): Boolean {
+        if (signIn != null && current().signIns != signIn) return false
         // A device report sent for this account is never attached to another account's support message.
         com.echoledger.mobile.help.DeviceReports(context).clear()
         // Nor the account's pictures, nor a two-step key or recovery codes still on the clipboard.
@@ -457,12 +556,16 @@ class SettingsStore(
         var cleared: AppSettings? = null
         var write = 0L
         context.dataStore.edit {
+            val before = it.toSettings()
+            // Asked again with the write: another sign-in may have been saved just now.
+            if (signIn != null && before.signIns != signIn) return@edit
+            if (tellServer) it.keepEnding()
             it.remove(Keys.TOKEN)
+            it[Keys.LEAVING] = true
             // Signed out: the account's language, colour, private-calls switch and bottom bar go with it (the next account
             // brings its own; every window starts Private until then), and a switch or bar choice not sent yet is never
-            // sent for another account. The sign-in count moves on too: a read begun before the sign-out changes nothing
-            // after it.
-            val before = it.toSettings()
+            // sent for another account. So do the words the person searched for. The sign-in count moves on too: a read
+            // begun before the sign-out changes nothing after it.
             val next = before.copy(
                 signIns = before.signIns + 1,
                 deviceId = null,
@@ -475,7 +578,8 @@ class SettingsStore(
                 privateCallsNotice = false,
                 phoneTabs = null,
                 phoneTabsPending = null,
-                sidebarVersion = null
+                sidebarVersion = null,
+                recentSearches = emptyList()
             )
             it[Keys.SETTINGS] = ApiJson.encodeToString(AppSettings.serializer(), next)
             cleared = next
@@ -483,13 +587,16 @@ class SettingsStore(
         }
         // Windows outside the app see the phone signed out at once (it is a write like any other).
         cleared?.let { publish(write, it) }
+        return cleared != null
     }
 
     private fun Preferences.toSettings(): AppSettings {
-        val raw = this[Keys.SETTINGS]
-        val parsed = raw?.let { runCatching { ApiJson.decodeFromString(AppSettings.serializer(), it) }.getOrNull() } ?: return AppSettings()
+        val raw = this[Keys.SETTINGS] ?: return AppSettings(settingsWhole = true)
+        val parsed = runCatching { ApiJson.decodeFromString(AppSettings.serializer(), raw) }.getOrNull() ?: return AppSettings()
+        // 2.4.1: older settings have no such key and are whole: since the first version a sign-out leaves its server in them.
+        val whole = if (raw.contains("\"settingsWhole\"")) parsed else parsed.copy(settingsWhole = true)
         // Settings written before the wizard existed have no such key: a phone that is already paired skips it.
-        val migrated = if (!raw.contains("\"onboardingDone\"") && parsed.paired) parsed.copy(onboardingDone = true) else parsed
+        val migrated = if (!raw.contains("\"onboardingDone\"") && whole.paired) whole.copy(onboardingDone = true) else whole
         // Until v1.1.1 "Hide content in Recents and screenshots" was on by default; screenshots are always allowed now
         // unless the person turns the option on themselves.
         val versioned = if (!raw.contains(
@@ -548,5 +655,11 @@ class SettingsStore(
     private companion object {
         const val SETTINGS_VERSION = 2
         val TOKEN_CONTEXT = "echoledger.device_token".toByteArray()
+
+        /** The sign-ins still to be ended on their servers: a key that nobody used for 90 days has run out there by itself. */
+        val ENDED_CONTEXT = "echoledger.ended_sign_ins".toByteArray()
+        val ENDED_LIST = ListSerializer(EndedSignIn.serializer())
+        const val ENDED_AT_MOST = 5
+        const val ENDED_KEPT_MS = 90 * 24 * 3_600_000L
     }
 }

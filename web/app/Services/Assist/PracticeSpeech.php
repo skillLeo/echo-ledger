@@ -10,6 +10,7 @@ use App\Exceptions\ApiError;
 use App\Models\AssistSession;
 use App\Models\Device;
 use App\Models\PracticeSpeechGrant;
+use App\Models\Scopes\WorkspaceScope;
 use App\Models\UsageLedgerEntry;
 use App\Models\User;
 use App\Services\SettingsRepository;
@@ -180,20 +181,15 @@ final class PracticeSpeech
      * Whether [$streamedMs] on [$provider] reported by [$device] counts as [$practice]'s speech, taken from the device's
      * [$grants] still open, oldest first, as much from each as it has left (a stream's report may outlast one token).
      * Never for a deleted practice, or one that stopped (endOf()) more than GRACE_SECONDS ago; never past the practice's
-     * own time and ALLOWANCE_SECONDS; never when its cost does not fit what Practice's budget has left.
+     * own time and ALLOWANCE_SECONDS; never when its cost does not fit what Practice's budget has left. What a next practice
+     * that runs already holds for its token is not spent: that token left this speech out (onItsWay()).
      *
      * @param  list<PracticeSpeechGrant>  $grants  the practice's grants, oldest first, locked
      */
     private function claim(Device $device, AssistSession $practice, array $grants, int $streamedMs, SttProviderKey $provider): bool
     {
         $now = now();
-        $end = $this->endOf($practice);
-        if ($practice->trashed() || ($end !== null && $end->lt($now->copy()->subSeconds(self::GRACE_SECONDS)))) {
-            return false;
-        }
-        $own = (int) max(0, $practice->started_at->diffInMilliseconds($end ?? $now)) + self::ALLOWANCE_SECONDS * 1000;
-        $used = array_sum(array_map(fn (PracticeSpeechGrant $g): int => $g->used_ms, $grants));
-        if ($used + $streamedMs > $own) {
+        if ($streamedMs > $this->mayStillReport($practice, $grants)) {
             return false;
         }
         $open = array_values(array_filter($grants, fn (PracticeSpeechGrant $g): bool => $g->device_id === $device->id && $g->open_until->gte($now) && $g->left() > 0));
@@ -210,7 +206,7 @@ final class PracticeSpeech
         if ($open === [] || $need > 0) {
             return false;
         }
-        $centsLeft = $this->plans->left($practice->workspace_id, $practice->user_id, true, $practice->id)['cents_left'];
+        $centsLeft = $this->plans->left($practice->workspace_id, $practice->user_id, true, $this->plans->onNow($practice->user_id)->id ?? $practice->id)['cents_left'];
         if ($centsLeft <= 0 || $this->cents($provider, $streamedMs) > $centsLeft) {
             return false;
         }
@@ -219,6 +215,47 @@ final class PracticeSpeech
         }
 
         return true;
+    }
+
+    /**
+     * US cents the speech of the person's practices before [$practice] may still cost: as much as claim() would still take
+     * from their tokens, also when a part is reported already. It is spent, and only its report is missing, so the token
+     * of [$practice] leaves it out (RelayToken::block()).
+     */
+    public function onItsWay(AssistSession $practice): int
+    {
+        $open = PracticeSpeechGrant::query()->where('user_id', $practice->user_id)->where('assist_session_id', '!=', $practice->id)
+            ->where('open_until', '>=', now())->whereColumn('used_ms', '<', 'lifetime_ms')->get();
+        $cents = 0.0;
+        foreach ($open->groupBy('assist_session_id') as $id => $tokens) {
+            $before = AssistSession::query()->withoutGlobalScope(WorkspaceScope::class)->find($id);
+            $ms = $before instanceof AssistSession ? $this->mayStillReport($before, PracticeSpeechGrant::query()->where('assist_session_id', $id)->get()->all()) : 0;
+            if ($ms > 0) {
+                // At the dearest engine it was heard with, and no more than its tokens have left.
+                $ms = min($ms, (int) $tokens->sum(fn (PracticeSpeechGrant $token): int => $token->left()));
+                $cents += $tokens->max(fn (PracticeSpeechGrant $token): float => $this->cents(SttProviderKey::from($token->provider), $ms));
+            }
+        }
+
+        return (int) ceil($cents);
+    }
+
+    /**
+     * Milliseconds of speech a report of [$practice] may still say now: its own time and ALLOWANCE_SECONDS, less what its
+     * [$grants] took; -1 once it is deleted, or stopped (endOf()) more than GRACE_SECONDS ago.
+     *
+     * @param  list<PracticeSpeechGrant>  $grants  all of the practice's
+     */
+    private function mayStillReport(AssistSession $practice, array $grants): int
+    {
+        $now = now();
+        $end = $this->endOf($practice);
+        if ($practice->trashed() || ($end !== null && $end->lt($now->copy()->subSeconds(self::GRACE_SECONDS)))) {
+            return -1;
+        }
+        $own = (int) max(0, $practice->started_at->diffInMilliseconds($end ?? $now)) + self::ALLOWANCE_SECONDS * 1000;
+
+        return max(-1, $own - array_sum(array_map(fn (PracticeSpeechGrant $g): int => $g->used_ms, $grants)));
     }
 
     /**

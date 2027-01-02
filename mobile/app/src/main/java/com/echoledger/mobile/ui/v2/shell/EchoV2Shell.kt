@@ -34,6 +34,7 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import com.echoledger.mobile.R
 import com.echoledger.mobile.calls.MissedFix
 import com.echoledger.mobile.core.Readiness
+import com.echoledger.mobile.data.isReadableBy
 import com.echoledger.mobile.madad.after.AfterHost
 import com.echoledger.mobile.madad.after.AfterTarget
 import com.echoledger.mobile.madad.after.WhatNowComes
@@ -63,6 +64,7 @@ import com.echoledger.mobile.ui.v2.home.HomeFacts
 import com.echoledger.mobile.ui.v2.home.HomeModel
 import com.echoledger.mobile.ui.v2.home.LibraryTop
 import com.echoledger.mobile.ui.v2.home.LibraryTopActions
+import com.echoledger.mobile.ui.v2.home.NeedsAction
 import com.echoledger.mobile.ui.v2.home.NeedsBanner
 import com.echoledger.mobile.ui.v2.home.V2LibraryTop
 import com.echoledger.mobile.ui.v2.home.setupShowsCapture
@@ -887,6 +889,9 @@ private fun ShellBody(
                                 val coachAvailable = flags.isOn(UiFlags.LIVE_ASSIST)
                                 // As the computer's Home: "2 notifications need you", the ones Activity lists as needing action.
                                 val needYou = remember(activityItems, missed) { ActivityBadge.notifications(activityItems, missed) }
+                                val someoneElses = remember(pending, settings.reader) {
+                                    pending.filterNot { it.isReadableBy(settings.reader) }.map { it.id }.toSet()
+                                }
                                 // Worked out again only when what it reads changes (not each second of a recording).
                                 val facts = remember(
                                     readiness,
@@ -897,7 +902,8 @@ private fun ShellBody(
                                     settings.transcriptionLanguage,
                                     firstDay,
                                     coachAvailable,
-                                    needYou
+                                    needYou,
+                                    someoneElses
                                 ) {
                                     HomeFacts(
                                         chip = readiness.chip,
@@ -915,7 +921,8 @@ private fun ShellBody(
                                         usedMinutes = null,
                                         monthlyMinutes = null,
                                         firstDay = FirstDay.input(firstDay, coachAvailable),
-                                        noticesNeedingYou = needYou
+                                        noticesNeedingYou = needYou,
+                                        someoneElses = someoneElses
                                     )
                                 }
                                 val home = remember(facts) { HomeModel.state(facts) }
@@ -924,7 +931,7 @@ private fun ShellBody(
                                     if (dayKey != null) setDay { FirstDay.decide(it, syncedAccount == dayKey, fresh) }
                                 }
                                 val badge = bell
-                                val failedIds = remember(pending) { pending.filter { it.state == "failed" }.map { it.id } }
+                                val failedIds = home.needsAction.filterIsInstance<NeedsAction.FailedUploads>().flatMap { it.ids }
                                 val extras = remember(
                                     home,
                                     readiness,

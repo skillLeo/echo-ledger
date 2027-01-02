@@ -635,6 +635,9 @@ account). It is the same prep the computer and phone apps use.
   each use one of those five too.
 - Start the call from the computer or phone app; the assistant uses this preparation.
 
+The report is made from the whole call. Of a very long one, or when little of your month's allowance is left, the middle
+can be left out: then the report says which minutes were not read.
+
 **After the call**, the report (Call Assistant → Sessions, then the call) adds:
 
 - a client or boss call: a short **Follow-up message** written from what was said in the call (what you showed, what
@@ -643,6 +646,10 @@ account). It is the same prep the computer and phone apps use.
 - an interview or Practice: **Practice the 3 hardest questions again** (the ones you missed first, then the weak ones);
 - both: **From your prep: 6 of 10 questions came up**, and **Use again for the next round**, which copies the prep's
   words into a new prep for the next interview or call.
+
+When the AI's part of a report is missing (the summary, the better answers, the email), the report says why. While another
+call is running, or while the AI is paused, it comes later by itself. Otherwise, when it can still be written, the report
+has **Try again**.
 
 ## 6c. Call Assistant on the computer: check your setup, and help during the call
 
@@ -785,8 +792,15 @@ WebM videos.
   marked **Already in your Library**.
 - Imports show under **Uploading** at the top of the Library until they are uploaded. Hold one that has not started
   to cancel it; tap a failed one to try again.
-- **Computer:** imported files are listed under **Importing** at the top of the Library, each with its own percent and
-  **Cancel**.
+- **Computer:** imported files stand under **Importing** at the top of the Library until you can read them. A thin ring
+  around a file's sign shows how far it is. On the right stands when you can read it, for example **Ready in about 6
+  min**: that is all that is left, the upload, the transcription and the improving. It comes once the app knows how fast
+  the file goes up, how long its sound is, and how long your last recordings took. Point at a file and **Cancel** comes
+  there. More than three files fold into one line; **Show all** opens it. When a file is ready it goes to its day. If it
+  has a title of its own by then, its old file name stands under it until you open it.
+- **Computer:** without internet, or when the server doesn't answer, a file waits and goes on by itself. If an upload
+  stops, its line is red: **Upload interrupted. Your file is safe on this computer.** Every line that failed has **Try
+  again** at its end, also a recording that could not be transcribed.
 - **Website:** press **Upload**, or drop files on the Library. Choose a project and a language for them, then **Upload
   files**. Each file stands under **Importing** at the top of the Library until you can read it. A thin ring around its
   sign shows how far it is. On the right stands when you can read it, for example **Ready in about 6 min**, once the page
@@ -801,9 +815,11 @@ WebM videos.
   server doesn't answer, the upload stops and **Try again** goes on where it stopped.
 
 **Where a recording is (computer, since v1.5).** Each recording goes through three steps: **Upload** (the percent sent),
-**Transcribing** (which part, and the time left, for example "Transcribing… part 2 of 3 · about 20 s left") and
-**Improving** (the Roman Urdu and other views). The Library row, the recording page and **Activity → In progress** say it
-the same way. The transcript shows as soon as it is ready, with a small spinner and **Converting to Roman Urdu… 60%**
+**Transcribing** (which part, for example "Transcribing… part 2 of 3") and **Improving** (the Roman Urdu and other
+views). The Library row and the recording page also say when you can read it, for example **Ready in about 6 min**, or
+**Taking longer than usual** when it takes much longer than your recordings do. **Activity → In progress** lists it too,
+and the line at the bottom of the side panel says what goes up or is transcribed. The transcript shows as soon as it is
+ready, with a thin ring and **Converting to Roman Urdu… 60%**
 (about a minute); the view swaps in where you are reading when it is made (unless you chose Original). If it could not
 be made you see **Couldn't convert to Roman Urdu · Try again**, on the recording and on its Library row. **Notify me when ready** on the recording page
 sends a notification when the transcript is ready, even if Transcription notifications are off.
@@ -828,6 +844,21 @@ the title field to have the automatic one again. Since v1.6 a title nobody chose
 "WhatsApp call" or a shared voice note's file name such as "PTT-20261108-WA0012" is replaced by an automatic title too,
 and older recordings got theirs from the first words of their transcript. The player always shows the recording's real length, in every view
 (Original, Roman Urdu, English and Urdu), also for a voice note whose length is not known yet.
+
+### Who said it
+
+When **Record now** records everyone in the room, EchoLedger tells the voices apart and calls them Speaker 1, Speaker 2. Where
+all voices are on one track and were not told apart, as in most imported files, every line says **Speaker**; **⋮ → Re-transcribe…**
+can tell them apart when you choose there how many speak. In a call your own side is **Me**, and the other side has the
+caller's name when the call says who it is, else **Client**.
+
+Choose **Speakers** at the transcript (on the website **Rename speakers**) and type who they are. The names stand in the
+transcript, and in what you copy, send or export.
+
+For a recording in a project you can choose **Remember these names for this project**. Your own name then stands at your side
+of its next calls by itself. The other names wait as answers, because the next recording can count the voices in another order
+and somebody else can call: on the website its page asks **Who is who?** where the voices were told apart, with something each
+voice says and the names, one press each. **Not sure** ends the question for that recording.
 
 ### Export and share
 
@@ -872,7 +903,8 @@ copied too, because a long transcript only fits in part. **Copy text** is there 
 **Send to a teammate** puts a recording or a project in the **Shared with me** folder of someone with an EchoLedger
 account. Type their email and, if you like, a note. People without an EchoLedger account will not receive it, and nothing
 tells you so: check with them if it matters. They can play and read it but not change it, and **Save to my library**
-gives them their own copy, which stays even if you delete yours.
+gives them their own copy, which stays even if you delete yours. Of a video you imported, or a sound file that cannot be
+checked, they get the transcript only, not the audio.
 
 A sent project holds the recordings that were in it when you sent it, while they stay there. A recording you file in it
 later is not sent until you send the project again; its brief, notes and files stay current.
@@ -953,6 +985,8 @@ folders are listed above the tabs.
   note is a recording: import it and pick the project. On the computer you can drop it on the project's Files.
 - **Ask.** Ask anything about the project ("When did we agree to launch?"). The answer is short and lists its sources:
   a call and the moment, or a file and the page. Answers can be in English or Roman Urdu.
+  You can ask in one language about a call in another, once its translations are made. When only a part of your
+  recordings was read for an answer, a line under it says so: which minutes were not read, or how many of how many.
 - **Rate or report an answer.** Under each answer, tap the thumbs up or thumbs down to say whether it helped (tap it
   again to take it back). If an answer is wrong, harmful or offensive, tap **Report this answer**, pick what is wrong
   and add a note if you like. Our staff review reports; the answer's text goes with a thumbs down or a report, is kept
@@ -1018,8 +1052,8 @@ changes. If you edit the transcript, make the views again. To open transcripts i
 Roman Urdu), choose it in **Settings → Engine per language → Open transcripts as**; the original stays one tap away.
 
 **Urdu is Roman Urdu by default.** An Urdu or mixed call opens in Roman Urdu: the transcript in Urdu letters comes
-first, and converting it takes about a minute, shown with a small spinner and **Converting to Roman Urdu… 60%** on the
-recording and its Library row. Once it is in, **Copy text**, **Copy with timestamps**, **Copy for AI** (its header then
+first, and converting it takes about a minute, shown as **Converting to Roman Urdu… 60%** on the recording and its
+Library row. Once it is in, **Copy text**, **Copy with timestamps**, **Copy for AI** (its header then
 says "Language: Roman Urdu"), WhatsApp text, **Share** and **Export** use Roman Urdu too; before that they use the words
 as transcribed. Its automatic title is in Roman Urdu as well; a title you gave it is never changed.
 
@@ -1064,10 +1098,12 @@ which task and on what terms is in the Privacy Policy.
 
 ## 13. App lock
 
-- **Windows:** **Account → This computer → App lock**. Set a PIN. Windows Hello can unlock it too. The
-  window locks after the time you choose. Recording carries on while it is locked.
+- **Windows and Mac:** **Account → This computer → App lock**. Set a PIN. Windows Hello, Touch ID or your Mac's password
+  can unlock it too. The window locks after the time you choose. Recording carries on while it is locked. Turning the
+  lock off or changing the PIN asks for your PIN first. Signing out turns the lock off: set a PIN again after you sign in.
 - **Phone:** **Settings → Privacy & security → App lock**. It uses your fingerprint, face or phone PIN, so your
-  phone needs a screen lock first. **Hide content in Recents and screenshots** keeps your recordings private.
+  phone needs a screen lock first. To keep EchoLedger's own screens out of screenshots and Recents too, turn on
+  **Settings → Privacy & security → Privacy & data → Block screenshots of EchoLedger**.
 - **Web console:** open **Security** to add a passkey, turn on two-step sign-in and see who signed in. Adding a
   passkey, linking or unlinking Google, turning on two-step sign-in or choosing a first password first asks
   **Confirm it's you**: your password, or a code from your authenticator app when
@@ -1386,8 +1422,8 @@ nothing is recorded or kept unless you switch saving on.
   Sign in again (section 3). Recordings waiting to upload stay on the device.
 
 **I forgot my app lock PIN**
-- On Windows, use **Windows Hello** if it is set up. Otherwise close EchoLedger, delete the file `app_lock.json` in
-  `%APPDATA%\com.echoledger.desktop`, and start it again. The lock is then off and you can set a new PIN.
-  Your recordings are not touched. On the phone, use your phone's own screen lock.
+- On a computer, use **Windows Hello**, or **Touch ID** or your Mac's password. Otherwise press **Forgot your PIN?** on
+  the lock screen: EchoLedger signs you out. Sign in again, then set a new PIN. Recordings that wait for their upload
+  stay on the computer and go up after you sign in. On the phone, use your phone's own screen lock.
 
 Still stuck? Open **Help → Contact support** in the console, or write to us from the **Contact** page on our website.

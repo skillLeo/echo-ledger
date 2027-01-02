@@ -335,8 +335,10 @@ final class ConnectorLibrary
     private function hitBlock(CaptureSession $session, array $hits, string $project): string
     {
         $block = ['- '.$session->displayTitle()." (id {$session->id}): ".$this->date($session->started_at).', '.$project];
-        $names = $this->editor->speakerNames($session);
+        $names = [];
         foreach ($hits as $hit) {
+            // A line of an earlier version has the names of that one.
+            $names = $this->editor->speakerNames($session, $session->transcripts->firstWhere('id', $hit['transcript_id']));
             $at = TranscriptExporter::clock((int) $hit['start_ms']);
             $speaker = (string) ($names[$hit['speaker']] ?? $hit['speaker']);
             $block[] = ($hit['kind'] ?? null) === 'screen'

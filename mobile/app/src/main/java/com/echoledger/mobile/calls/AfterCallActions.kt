@@ -2,6 +2,7 @@ package com.echoledger.mobile.calls
 
 import android.content.Context
 import com.echoledger.mobile.EchoLedgerApp
+import com.echoledger.mobile.account.isReadableHere
 import com.echoledger.mobile.calls.CallChoice.Pick
 import com.echoledger.mobile.data.AppSettings
 import com.echoledger.mobile.data.LocalRecording
@@ -19,7 +20,8 @@ import kotlinx.coroutines.launch
  * - [transcribe]: kept with its transcript and sent at once (expedited work), "Transcribing…" in its place;
  * - [swiped]: a swipe keeps the audio only, and nothing else shows;
  * - [always]: "Always transcribe" or "Always audio only" sets After each call, and this call gets it too.
- * A choice made here counts toward the "Always" offer ([counted]); nobody choosing does not.
+ * A choice made here counts toward the "Always" offer ([counted]); nobody choosing does not, nor does a choice about a call
+ * that somebody else made on this phone.
  */
 object AfterCallActions {
     private const val WAITING = "pending_decision"
@@ -53,7 +55,7 @@ object AfterCallActions {
         if (recs.isEmpty()) return
         recs.forEach { Decisions.apply(context, it.id, keep = true, transcribe = true) }
         if (ids.size > 1) AfterCallNotice.transcribingAll(context, recs) else AfterCallNotice.transcribing(context, recs.single())
-        counted(context, Pick.TRANSCRIBE)
+        if (recs.any { it.isReadableHere(context) }) counted(context, Pick.TRANSCRIBE)
     }
 
     /**
@@ -65,6 +67,7 @@ object AfterCallActions {
         val waiting = ids.mapNotNull { graph(context).recordings.get(it) }.filter { it.state == WAITING }
         if (waiting.isEmpty()) return
         waiting.forEach { Decisions.apply(context, it.id, keep = true, transcribe = false) }
+        if (waiting.none { it.isReadableHere(context) }) return
         if (postedAt == null || now - postedAt < CallChoice.NOTICE_MS - TIMEOUT_SLACK_MS) counted(context, Pick.AUDIO)
     }
 

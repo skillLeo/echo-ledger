@@ -9,6 +9,7 @@ use App\Exceptions\ApiError;
 use App\Mail\DeletionScheduledMail;
 use App\Models\User;
 use App\Services\AuditLog;
+use App\Services\Entitlements\PaymentProofs;
 use App\Services\SettingsRepository;
 use App\Support\MailDates;
 use Filament\Facades\Filament;
@@ -84,7 +85,7 @@ final class AccountDeletion
         }
     }
 
-    /** Starts the grace: signed out everywhere, the email with the date, the audit log. Returns when it is erased. */
+    /** Starts the grace: signed out everywhere, the email with the date, the audit log, staff about an open payment. Returns when it is erased. */
     public function schedule(User $user): Carbon
     {
         $this->assertNotOwnerOfTeam($user);
@@ -94,6 +95,8 @@ final class AccountDeletion
         $date = $deletesAt->copy()->setTimezone($this->settings->timezoneFor($user))->format('M j, Y');
         Mail::to($user->email)->locale($user->preferredLocale())->queue(new DeletionScheduledMail(MailDates::date($deletesAt, $user), Filament::getPanel('app')->getLoginUrl() ?? url('/app/login')));
         $this->audit->record('account_deletion_requested', $user->id, $user, "Account deletion asked for: erased on {$date}");
+        // They may have paid for a request that goes with the account: staff can see the receipt and write to them until then.
+        app(PaymentProofs::class)->tellOfDeletion($user);
 
         return $deletesAt;
     }
@@ -114,6 +117,7 @@ final class AccountDeletion
             $erasing->release();
         }
         $this->audit->record('account_deletion_cancelled', $user->id, $user);
+        app(PaymentProofs::class)->deletionCalledOff($user);
     }
 
     /** Held while the account is erased (EraseAccounts), so it cannot be kept halfway; an hour at most, should the run die. */

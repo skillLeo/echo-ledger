@@ -6,6 +6,7 @@ namespace App\Filament\Infolists;
 
 use App\Enums\TranscriptKind;
 use App\Enums\TranscriptStatus;
+use App\Filament\Support\ConsoleV2;
 use App\Models\CaptureSession;
 use App\Models\Screen;
 use App\Models\SessionMarker;
@@ -15,6 +16,7 @@ use App\Services\Screens\ScreenStore;
 use App\Services\TranscriptEditor;
 use App\Services\Views\CheckMarks;
 use App\Services\Views\TranscriptViews;
+use App\Services\VoiceNames;
 use App\Services\Workspaces\ConsoleAccess;
 use App\Stt\LanguageChoice;
 use App\Support\UnsureMarkers;
@@ -48,6 +50,14 @@ class TranscriptPlayerEntry extends Entry
         return $record->primaryRecording?->stored_path !== null && $record->audio_deleted_at->gt(now()->subHours(CaptureSession::binHours())) ? 'trash' : 'gone';
     }
 
+    /** A copy of what a teammate sent that was saved without its audio (Teammates::save()): nothing of it is on its way or was deleted. */
+    public function savedWithoutAudio(): bool
+    {
+        $record = $this->getRecord();
+
+        return $record instanceof CaptureSession && $record->origin === CaptureSession::ORIGIN_SAVED && $record->primaryRecording === null;
+    }
+
     /** Restore audio shows for someone who may bring the recording back (its owner), never in read-only access. */
     public function canRestoreAudio(): bool
     {
@@ -70,16 +80,17 @@ class TranscriptPlayerEntry extends Entry
     /**
      * Everything the player shows; also sent to it after an edit (`el-transcript-updated`).
      *
-     * @return array{audio_url: string|null, segments: list<array<string, mixed>>, speaker_names: array<string, string>, kind: string|null,
+     * @return array{id: string|null, audio_url: string|null, segments: list<array<string, mixed>>, speaker_names: array<string, string>, kind: string|null,
      *     status: string|null, status_label: string|null, editable: bool, edited: bool, language: string, language_code: string|null, markers: list<array{at_ms: int, tag: string|null, note: string|null}>,
      *     pauses: list<array{at_ms: int, paused_ms: int}>, views: array<string, mixed>|null, views_locked: bool, duration_ms: int, audio_bytes: int|null,
      *     suggestions: list<array{id: int, line: int, from: string, to: string, reason: string}>, client: string|null,
-     *     screens: list<array{id: string, index: int, at_ms: int, thumb: string, image: string, description: string|null}>}
+     *     screens: list<array{id: string, index: int, at_ms: int, thumb: string, image: string, description: string|null}>,
+     *     who?: array{voices: list<array{label: string, text: string, at_ms: int}>, names: list<string>, first?: true}}
      */
     public static function payload(?CaptureSession $record): array
     {
         if ($record === null) {
-            return ['audio_url' => null, 'segments' => [], 'speaker_names' => [], 'kind' => null, 'status' => null, 'status_label' => null, 'editable' => false,
+            return ['id' => null, 'audio_url' => null, 'segments' => [], 'speaker_names' => [], 'kind' => null, 'status' => null, 'status_label' => null, 'editable' => false,
                 'edited' => false, 'language' => LanguageChoice::label(null), 'language_code' => null, 'markers' => [], 'pauses' => [], 'views' => null, 'views_locked' => false, 'duration_ms' => 1,
                 'audio_bytes' => null, 'suggestions' => [], 'client' => null, 'screens' => []];
         }
@@ -119,6 +130,8 @@ class TranscriptPlayerEntry extends Entry
         }
 
         return [
+            // The version on screen: what a person types or decides in it is never taken for another one (ViewCaptureSession::saveSegment, decideFix).
+            'id' => $shown?->id,
             // Audio in the Trash (Free up space or retention, STO-B) plays nowhere: audioTrash() says so instead.
             'audio_url' => $primary?->isReady() && $record->audio_deleted_at === null ? route('admin.recordings.stream', ['recording' => $primary->id]) : null,
             'segments' => $segments,
@@ -150,7 +163,21 @@ class TranscriptPlayerEntry extends Entry
             'client' => $record->client?->name,
             // Screen moments (v1.5): shown between the lines at their moments and in the Screens tab.
             'screens' => self::screens($record),
+            ...self::whoIsWho($record, $final),
         ];
+    }
+
+    /**
+     * "Who is who?" for somebody who may answer it, on the new page: the voices that nobody has named (VoiceNames). Nothing when
+     * there is nothing to ask.
+     *
+     * @return array{who?: array{voices: list<array{label: string, text: string, at_ms: int}>, names: list<string>, first?: true}}
+     */
+    private static function whoIsWho(CaptureSession $record, ?Transcript $final): array
+    {
+        $question = ConsoleV2::library() && ! ConsoleAccess::readOnly() ? VoiceNames::question($record, $final) : null;
+
+        return $question === null ? [] : ['who' => $question];
     }
 
     /**

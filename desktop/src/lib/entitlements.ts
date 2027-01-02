@@ -10,6 +10,8 @@ import { language, wordsIn, type Lang } from "../i18n";
 let current: Entitlements | null | undefined = undefined;
 const listeners = new Set<() => void>();
 let reading: Promise<void> | null = null;
+/** Counts the accounts that were here: an answer asked for in another one isn't this one's. */
+let person = 0;
 
 function set(next: Entitlements | null | undefined) {
   current = next;
@@ -19,14 +21,19 @@ function set(next: Entitlements | null | undefined) {
 /** Reads the entitlements again; an error (offline) keeps the last answer. */
 export function refreshEntitlements(): Promise<void> {
   if (reading) return reading;
-  reading = api.entitlements().then((e) => set(e ? { ...e, upgrade_request: e.upgrade_request ? mergeRequest(current?.upgrade_request, e.upgrade_request) : null } : null), () => undefined).finally(() => {
-    reading = null;
+  const mine: Promise<void> = api.entitlements().then((e) => {
+    if (reading === mine) set(e ? { ...e, upgrade_request: e.upgrade_request ? mergeRequest(current?.upgrade_request, e.upgrade_request) : null } : null);
+  }, () => undefined).finally(() => {
+    if (reading === mine) reading = null;
   });
-  return reading;
+  reading = mine;
+  return mine;
 }
 
-/** Signed out: nothing is known about the next account. */
+/** Another sign-in, or none: nothing is known about the next account, and an answer on its way isn't about it. */
 export function forgetEntitlements(): void {
+  person++;
+  reading = null;
   promoMissing = false;
   set(undefined);
 }
@@ -62,8 +69,9 @@ export function noteUpgradeRequest(request: UpgradeRequest): void {
 
 /** Reads the newest request again (`GET /api/upgrade-requests/latest`), which carries the payment details in full. */
 export function refreshUpgradeRequest(): Promise<void> {
+  const whose = person;
   return api.latestUpgradeRequest().then((r) => {
-    if (r) noteUpgradeRequest(r);
+    if (r && whose === person) noteUpgradeRequest(r);
   }, () => undefined);
 }
 

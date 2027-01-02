@@ -90,8 +90,8 @@ internal class PeopleWords(val language: String, private val res: Resources, pri
         else -> values.proof(proof, language)?.shortPartsWhole()
     }
 
-    /** A day of the calendar: "Sunday 27 December". */
-    fun date(date: String): String? = values.day(date, language)
+    /** A day of the calendar: "Sunday 27 December", of another year "Sunday 27 December 2026". */
+    fun date(date: String): String? = values.dayNow(date, language)
 
     fun day(at: String): String? = values.dayOf(at, language)
 

@@ -7,6 +7,9 @@ use Illuminate\Support\Carbon;
 
 // W-212: one way to write the console's dates. English keeps its formats; Urdu has Urdu month names and the digits 0-9.
 
+beforeEach(fn () => Carbon::setTestNow(Carbon::parse('2026-11-18 12:00:00', 'UTC')));
+afterEach(fn () => Carbon::setTestNow());
+
 it('keeps the English formats', function () {
     $at = Carbon::parse('2026-11-17 09:05:00', 'UTC');
 
@@ -29,6 +32,17 @@ it('writes Urdu month names with the digits 0-9', function () {
         ->and(ConsoleDates::time($at, 'H:i', 'ur'))->toBe('21:30')
         ->and(ConsoleDates::dateTime($at, 'g:i A', 'ur'))->toBe('20 اکتوبر 2026 · رات 9:30')
         ->and(ConsoleDates::dateTime($at, 'g:i A', 'ur'))->not->toMatch('/[A-Za-z٠-٩۰-۹]/u');
+});
+
+it('says the year of a day that is not in this one, as the day is read there', function () {
+    Carbon::setTestNow(Carbon::parse('2026-12-31 20:30:00', 'UTC'));
+    $at = Carbon::parse('2026-11-17 09:05:00', 'UTC');
+    expect(ConsoleDates::day($at, 'en'))->toBe('Nov 17')
+        // It is 2027 in Karachi already.
+        ->and(ConsoleDates::day($at->copy()->setTimezone('Asia/Karachi'), 'en'))->toBe('Nov 17, 2026')
+        ->and(ConsoleDates::day($at->copy()->setTimezone('Asia/Karachi'), 'ur'))->toBe('17 نومبر 2026')
+        // A day of next year too.
+        ->and(ConsoleDates::day(Carbon::parse('2027-01-02 09:00:00', 'UTC'), 'en'))->toBe('Jan 2, 2027');
 });
 
 // W-213: the classic Library's day headings ("Sunday, Nov 15"), the year only when it is not this year.

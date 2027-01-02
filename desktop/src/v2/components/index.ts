@@ -19,6 +19,7 @@ export { Toggle, Checkbox, Radio, RadioGroup, PickBox } from "./choices";
 export { EmptyState } from "./EmptyState";
 export { Banner } from "./Banner";
 export { Skeleton, SkeletonRow, Loading, Progress } from "./Skeleton";
+export { Ring } from "./Ring";
 export { HealthCheckRow, SetupStep, Steps, type HealthState } from "./health";
 export { Tabs, Segmented } from "./Tabs";
 export { Breadcrumbs, type Crumb } from "./Breadcrumbs";

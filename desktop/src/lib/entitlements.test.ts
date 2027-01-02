@@ -1,11 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { act, renderHook } from "@testing-library/react";
-import { PAID_FEATURES, allFeatures, badgeText, featureWords, featuresSummary, forgetEntitlements, freeLine, isLocked, lowestPlan, needsOwnKey, offeredFreeLine, pendingRequest, planName, refreshEntitlements, resetEntitlementsForTests, useEntitlements } from "./entitlements";
+import { PAID_FEATURES, allFeatures, badgeText, featureWords, featuresSummary, forgetEntitlements, freeLine, isLocked, lowestPlan, needsOwnKey, offeredFreeLine, pendingRequest, planName, refreshEntitlements, refreshUpgradeRequest, resetEntitlementsForTests, useEntitlements } from "./entitlements";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { FEATURE_REGISTRY, makeEntitlements, sampleEntitlements } from "../test/fixtures";
-import { callsOf, fail, resetTauriMock, respond } from "../test/tauri";
+import { callsOf, fail, resetTauriMock, respond, respondWith } from "../test/tauri";
 import { resetLanguageForTests, setLanguage } from "../i18n";
 
 vi.mock("@tauri-apps/api/core", async () => (await import("../test/tauri")).coreModule);
@@ -99,6 +99,33 @@ describe("reading the entitlements", () => {
     expect(result.current).toBeNull();
     act(() => forgetEntitlements());
     expect(result.current).toBeUndefined();
+  });
+
+  it("a plan asked for before another sign-in is not the next one's, and the next one's is asked for at once", async () => {
+    const answers: ((e: unknown) => void)[] = [];
+    respondWith("entitlements_get", () => new Promise((resolve) => answers.push(resolve)));
+    const { result } = renderHook(() => useEntitlements());
+    void refreshEntitlements();
+    act(() => forgetEntitlements());
+    void refreshEntitlements();
+    expect(answers).toHaveLength(2);
+    await act(async () => answers[0]!(makeEntitlements({ plans: [] })));
+    expect(result.current).toBeUndefined();
+    const own = makeEntitlements();
+    await act(async () => answers[1]!(own));
+    expect(result.current?.plans).toHaveLength(own.plans.length);
+  });
+
+  it("nor is an upgrade request that was read before it", async () => {
+    let answer: (r: unknown) => void = () => undefined;
+    respondWith("upgrade_request_latest", () => new Promise((resolve) => { answer = resolve; }));
+    respond("entitlements_get", makeEntitlements());
+    const { result } = renderHook(() => useEntitlements());
+    await act(() => refreshEntitlements());
+    void refreshUpgradeRequest();
+    await act(async () => { forgetEntitlements(); await refreshEntitlements(); });
+    await act(async () => answer({ id: "r-before", status: "pending", plan: "business" }));
+    expect(result.current?.upgrade_request ?? null).toBeNull();
   });
 });
 

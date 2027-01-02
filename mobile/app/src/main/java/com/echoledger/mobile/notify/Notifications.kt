@@ -16,6 +16,8 @@ import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import com.echoledger.mobile.MainActivity
 import com.echoledger.mobile.R
+import com.echoledger.mobile.account.asSeenHere
+import com.echoledger.mobile.account.isReadableHere
 import com.echoledger.mobile.calls.DecisionTimeoutWorker
 import com.echoledger.mobile.calls.SaveDecisionReceiver
 import com.echoledger.mobile.core.NotifyCategory
@@ -25,6 +27,7 @@ import com.echoledger.mobile.core.StorageRules
 import com.echoledger.mobile.data.LocalRecording
 import com.echoledger.mobile.data.SegmentDto
 import com.echoledger.mobile.recording.RecordingService
+import com.echoledger.mobile.recording.RunningCall
 import com.echoledger.mobile.ui.formatDuration
 
 /**
@@ -347,6 +350,7 @@ object Notifications {
             .setStyle(NotificationCompat.BigTextStyle().bigText(text))
             .setAutoCancel(true)
             .setContentIntent(openApp(context))
+            .ofAccount()
         postAs(context, NotifyCategory.USAGE, EVERY_CALL_ID) { builder.build() }
     }
 
@@ -389,6 +393,7 @@ object Notifications {
      */
     fun recording(
         context: Context,
+        /** "Recording call with Omar"; drawn without the name while somebody else is here than it began under ([RunningCall]). */
         title: String,
         detail: String,
         paused: Boolean = false,
@@ -399,6 +404,8 @@ object Notifications {
         /** The Call Assistant's one action by its state (V23-10), on its own row; null: none. */
         assist: com.echoledger.mobile.assist.AssistQuickStart.NoticeAction? = null
     ): Notification {
+        @Suppress("NAME_SHADOWING") // the name is left out of everything below
+        val title = if (title.startsWith(CALL_WITH) && !RunningCall.namesCaller.value) CALL else title
         // A call's recording is deleted only in the app, after a question (one tap from Stop here was too easy); while
         // a delete runs, its Undo shows here too. A recording by hand keeps Discard, with its Undo.
         val deleteShown = !call || discarding
@@ -507,6 +514,27 @@ object Notifications {
                 }
             }
             .build()
+    }
+
+    private const val CALL = "Recording call"
+    private const val CALL_WITH = "$CALL with "
+
+    /**
+     * Somebody else is here than the person a call that still runs began under: its notice loses the caller's name at once, and
+     * nothing else of it changes. The recording service, which is not asked, draws it without the name from then on.
+     */
+    internal fun recordingNamesNobody(context: Context) {
+        val pill = RecordingService.pillState.value
+        if (pill.who == null) return
+        runCatching {
+            val manager = context.getSystemService(NotificationManager::class.java)
+            val notice = manager.activeNotifications.firstOrNull { it.id == ID_FOREGROUND }?.notification ?: return
+            val title = com.echoledger.mobile.notify.NoticeWords.say(context, if (pill.paused) "Paused · $CALL" else CALL)
+            notice.extras.putCharSequence(NotificationCompat.EXTRA_TITLE, title)
+            @Suppress("DEPRECATION")
+            listOfNotNull(notice.bigContentView, notice.headsUpContentView).forEach { it.setTextViewText(R.id.rec_title, title) }
+            manager.notify(ID_FOREGROUND, notice)
+        }
     }
 
     /**
@@ -628,7 +656,8 @@ object Notifications {
      * Transcribe, Save audio only and Delete, with the same preview as the desktop review card. Never shown before or
      * during a call. Nobody choosing keeps the audio only after [DecisionTimeoutWorker.WINDOW_SECONDS].
      */
-    fun showSaveDecision(context: Context, rec: LocalRecording, clientName: String?) {
+    fun showSaveDecision(context: Context, call: LocalRecording, clientName: String?) {
+        val rec = call.asSeenHere(context)
         fun decision(keep: Boolean, transcribe: Boolean?, code: Int) = PendingIntent.getBroadcast(
             context,
             code,
@@ -640,7 +669,8 @@ object Notifications {
         )
         // In the app language; the person's own words (names, the project) go in as they are.
         val words = com.echoledger.mobile.notify.AppWords.resources(context)
-        val text = com.echoledger.mobile.notify.NoticeWords.drawn(words, decisionText(words, rec, clientName))
+        val project = clientName?.takeIf { call.isReadableHere(context) }
+        val text = com.echoledger.mobile.notify.NoticeWords.drawn(words, decisionText(words, rec, project))
         fun choice(id: Int) = com.echoledger.mobile.notify.NoticeWords.drawn(words, words.getString(id))
         val public = NotificationCompat.Builder(context, CHANNEL_DECISIONS)
             .setSmallIcon(R.drawable.ic_stat_rec)
@@ -664,7 +694,7 @@ object Notifications {
         firstCaptionLine(words, rec.liveSegments)?.let { line ->
             builder.setStyle(NotificationCompat.BigTextStyle().bigText("$text\n$line"))
         }
-        builder.setTimeoutAfter(DecisionTimeoutWorker.WINDOW_SECONDS * 1000)
+        builder.setTimeoutAfter(DecisionTimeoutWorker.WINDOW_SECONDS * 1000).ofAccount()
         // Android 13+ needs the notification permission; without it the question is in the app's Record tab only.
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
             ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
@@ -678,7 +708,8 @@ object Notifications {
      * "Saved · Call with Omar · 4:12" with Undo (since v1.5, a call kept automatically, when the chip cannot be shown):
      * quiet, gone after the same 6 s the upload waits.
      */
-    fun savedWithUndo(context: Context, rec: LocalRecording) {
+    fun savedWithUndo(context: Context, call: LocalRecording) {
+        val rec = call.asSeenHere(context)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
             ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
         ) {
@@ -717,6 +748,7 @@ object Notifications {
             .setTimeoutAfter(com.echoledger.mobile.overlay.DecisionPopup.DONE_MS)
             .setContentIntent(openApp(context))
             .addAction(0, com.echoledger.mobile.notify.NoticeWords.say(context, "Undo"), undo)
+            .ofAccount()
         runCatching { NotificationManagerCompat.from(context).notify(rec.id.hashCode(), builder.build()) }
     }
 
@@ -728,13 +760,14 @@ object Notifications {
     @SuppressLint("MissingPermission") // checked by canPost() first
     fun discardedWithUndo(
         context: Context,
-        rec: LocalRecording,
+        call: LocalRecording,
         /** How long it stays: the time its file waits, less the delete's slack. */
         timeoutMs: Long = com.echoledger.mobile.overlay.DecisionPopup.DISCARDED_MS,
         /** The channel of the notification it replaces (v2.1: "After a call" for the after-call notification's Delete). */
         channel: String = CHANNEL_DECISIONS
     ): Boolean {
         if (!decisionsShow(context, channel)) return false
+        val rec = call.asSeenHere(context)
         val undo = PendingIntent.getBroadcast(
             context,
             rec.id.hashCode() + 3,
@@ -775,6 +808,7 @@ object Notifications {
             .setTimeoutAfter(timeoutMs)
             .setContentIntent(openApp(context))
             .addAction(0, com.echoledger.mobile.notify.NoticeWords.say(context, "Undo"), undo)
+            .ofAccount()
         return runCatching { NotificationManagerCompat.from(context).notify(rec.id.hashCode(), builder.build()) }.isSuccess
     }
 
@@ -785,8 +819,9 @@ object Notifications {
      * waits, so Undo always finds the call. False when it could not be posted.
      */
     @SuppressLint("MissingPermission") // checked by canPost() first
-    fun choiceLine(context: Context, rec: LocalRecording, transcribe: Boolean, timeoutMs: Long): Boolean {
+    fun choiceLine(context: Context, call: LocalRecording, transcribe: Boolean, timeoutMs: Long): Boolean {
         if (!decisionsShow(context)) return false
+        val rec = call.asSeenHere(context)
         val words = com.echoledger.mobile.notify.AppWords.resources(context)
         fun said(id: Int) = com.echoledger.mobile.notify.NoticeWords.drawn(words, words.getString(id))
         val undo = PendingIntent.getBroadcast(
@@ -818,6 +853,7 @@ object Notifications {
             .setAutoCancel(true)
             .setTimeoutAfter(timeoutMs)
             .setContentIntent(openApp(context))
+            .ofAccount()
         if (!transcribe) {
             val transcribeNow = PendingIntent.getBroadcast(
                 context,
@@ -857,6 +893,7 @@ object Notifications {
             .setTimeoutAfter(timeoutMs)
             .setContentIntent(review)
             .addAction(0, com.echoledger.mobile.notify.NoticeWords.drawn(words, words.getString(R.string.cc_grouped_review)), review)
+            .ofAccount()
         return runCatching { NotificationManagerCompat.from(context).notify(GROUPED_ID, builder.build()) }.isSuccess
     }
 
@@ -1203,6 +1240,28 @@ object Notifications {
         PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
     )
 
+    private const val OF_ACCOUNT = "com.echoledger.of_account"
+
+    /** Marks a notice that speaks of somebody's recordings or account: it goes with that person ([forgetAccount]). */
+    internal fun NotificationCompat.Builder.ofAccount(): NotificationCompat.Builder =
+        addExtras(android.os.Bundle().apply { putBoolean(OF_ACCOUNT, true) })
+
+    /** Held while a notice of the account is posted, and while they all go. */
+    private val shade = Any()
+
+    /**
+     * Nobody else reads in the shade what the last person's recordings are called, or what was said in them: after a sign-out,
+     * and when somebody signs in over them, those notices go. One that says how the phone records, or that a recording runs or
+     * waits for its upload, stays.
+     */
+    fun forgetAccount(context: Context) = synchronized(shade) {
+        val manager = context.getSystemService(NotificationManager::class.java) ?: return@synchronized
+        runCatching {
+            manager.activeNotifications.filter { it.notification.extras.getBoolean(OF_ACCOUNT) }.forEach { manager.cancel(it.tag, it.id) }
+        }
+        AfterCallNotice.forget(context)
+    }
+
     /**
      * One activity notification; tapping it opens [sessionId] (or the app). Hidden content on the lock screen. Held back
      * when [category]'s switch or quiet hours say so ([allows]), except one the person [asked] for on that recording
@@ -1219,7 +1278,9 @@ object Notifications {
         category: NotifyCategory = NotifyCategory.OTHER,
         asked: Boolean = false,
         /** Where a tap opens instead of [sessionId] ([MainActivity.OPEN_STORAGE] for a storage alert). */
-        opens: String? = null
+        opens: String? = null,
+        /** The phone's count of sign-ins when it was asked for: nothing is said to whoever has signed in since. */
+        signIn: Long? = null
     ) {
         val channel = when {
             allows(context, category) -> category.channelId
@@ -1247,9 +1308,13 @@ object Notifications {
             .setSilent(silent)
             .setAutoCancel(true)
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+            .ofAccount()
         // The Activity storage alert: the same Get more storage (or Upgrade) as the other storage notifications.
         if (opens == MainActivity.OPEN_STORAGE) addGetMore(context, builder, "activity:$key")
-        NotificationManagerCompat.from(context).notify(key.hashCode(), builder.build())
+        synchronized(shade) {
+            if (signIn != null && liveSettings(context)?.signIns != signIn) return
+            NotificationManagerCompat.from(context).notify(key.hashCode(), builder.build())
+        }
     }
 
     /**

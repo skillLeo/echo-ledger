@@ -38,6 +38,9 @@ final class FakePrepAi implements AssistPrepAi
     /** Runs while a build waits on the model (a test's way to change things meanwhile). */
     public ?Closure $duringBuild = null;
 
+    /** What the model makes of a preparation when it is corrected, besides the summary. */
+    public ?Closure $corrected = null;
+
     /** Seconds each PDF read takes (the clock moves): a slow reader. */
     public int $readSeconds = 0;
 
@@ -89,6 +92,7 @@ final class FakePrepAi implements AssistPrepAi
     public function correct(array $result, string $correction, array $input, string $model): array
     {
         $this->calls[] = ['call' => 'correct', 'model' => $model, 'input' => $correction];
+        $result = $this->corrected === null ? $result : ($this->corrected)($result);
         $result['summary'] = 'Corrected: '.$correction;
 
         return ['data' => $result, 'model' => $model, 'tokens' => self::tokens(6000, 1000)];

@@ -1287,7 +1287,7 @@ mod tests {
         let unpair = &unpair[..unpair.find("\n}\n").unwrap()];
         let (gone, emptied) = (unpair.find("*state.token.lock().unwrap() = None;").unwrap(), unpair.find("crate::taskbar::recent_now(&app);").unwrap());
         assert!(gone < emptied, "after the token went");
-        assert!(emptied < unpair.find("state.note_sign_out()?;").unwrap(), "before a later step can stop the sign-out");
+        assert!(emptied < unpair.find("state.note_sign_out();").unwrap(), "before a later step can stop the sign-out");
         // A Library sync that changes none of them writes nothing; the ones the person removed are honoured.
         assert!(code.contains("RECENT_WRITTEN.lock().unwrap_or_else(|p| p.into_inner()).as_ref() == Some(&now)"));
         assert!(code.contains("recent_entries(candidates, &removed_recordings(&removed)"));

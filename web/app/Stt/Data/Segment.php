@@ -24,12 +24,14 @@ final readonly class Segment
          * null when it did not. The apps can skip a language's lines.
          */
         public ?string $language = null,
+        /** Cut at an Urdu or Arabic full stop (TranscriptNormalizer::segmentWords): what this side said goes on in its next line. Not stored. */
+        public bool $goesOn = false,
     ) {}
 
     /** The same line heard in [$language] (null: not known). */
     public function withLanguage(?string $language): self
     {
-        return new self($this->channel, $this->speaker, $this->startMs, $this->endMs, $this->text, $this->words, $this->uncertain, $language);
+        return new self($this->channel, $this->speaker, $this->startMs, $this->endMs, $this->text, $this->words, $this->uncertain, $language, $this->goesOn);
     }
 
     /** @return array{channel: int, speaker: string, start_ms: int, end_ms: int, text: string, words: list<array<string, mixed>>, uncertain?: true, language?: string} */

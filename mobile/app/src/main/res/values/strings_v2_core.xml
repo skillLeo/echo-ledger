@@ -122,6 +122,7 @@
     <string name="v2_vm_restored_uploads">Restored: it uploads now</string>
     <string name="v2_vm_restored">Restored</string>
     <string name="v2_vm_saved_to_library">Saved to your library</string>
+    <string name="v2_vm_saved_left_out">Saved to your library · %1$s without a transcript left out</string>
     <string name="v2_vm_sent_one">Sent to 1 person</string>
     <string name="v2_vm_sent_admin">Sent to your admin</string>
     <string name="v2_vm_settings_imported">Settings imported</string>
@@ -151,7 +152,6 @@
     <string name="v2_vm_term_not_added">The term could not be added.</string>
     <string name="v2_vm_views_not_started">The views could not be started.</string>
     <string name="v2_vm_signed_out">This phone was signed out on the server. Sign in again.</string>
-    <string name="v2_vm_no_audio_on_server">This recording has no voice on the server.</string>
     <string name="v2_vm_one_updated">1 recording updated</string>
     <string name="v2_vm_welcome">Welcome to EchoLedger</string>
     <string name="v2_vm_ws_it_could_not_be_removed">It could not be removed.</string>
@@ -173,6 +173,8 @@
     <string name="v2_vm_ws_the_line_could_not_be_added">The line could not be added.</string>
     <string name="v2_vm_ws_the_line_could_not_be_removed">The line could not be removed.</string>
     <string name="v2_vm_ws_the_line_could_not_be_saved">The line could not be saved.</string>
+    <string name="v2_vm_line_waits">Your changes to %1$s weren\'t saved. Open the recording to save them.</string>
+    <string name="v2_vm_line_unsure">Your changes to %1$s may not be saved. Open the recording to check.</string>
     <string name="v2_vm_ws_the_links_could_not_be_loaded">The links could not be loaded.</string>
     <string name="v2_vm_ws_the_notes_could_not_be_started">The notes could not be started.</string>
     <string name="v2_vm_ws_the_project_could_not_be_deleted">The project could not be deleted.</string>
@@ -220,4 +222,6 @@
     <!-- A tap that came through another app's window was dropped: why (a toast has two lines). -->
     <string name="v2_tap_covered_window">Something is covering this button. Turn off the screen filter and tap again.</string>
     <string name="v2_tap_covered">Another app covers EchoLedger, so taps don\'t work. Turn off screen filters.</string>
+    <!-- A recording that waits on this phone and was made with another account: in the place of its words (MX-180). -->
+    <string name="v2_someone_elses">This recording may have been made with another account. You can keep it or delete it.</string>
 </resources>

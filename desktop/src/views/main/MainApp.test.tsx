@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, renderHook, screen, waitFor, within } from "@testing-library/react";
 import MainApp from "./MainApp";
 import { callsOf, emitEvent, fail, flushAsync, listenerCount, resetTauriMock, respond, respondWith } from "../../test/tauri";
-import { makeEntitlements, makeItem, sampleEntitlements, makeNavigate, makePendingItem, makeRecording, makeSettings, makeStatus } from "../../test/fixtures";
+import { makeEntitlements, makeItem, sampleEntitlements, makeNavigate, makePendingItem, makeRecording, makeSettings, makeStatus, makeUploadItem } from "../../test/fixtures";
 import { OPEN_SECTION_EVENT, closeUpgradeSheet, resetEntitlementsForTests, useUpgradeSheet } from "../../lib/entitlements";
 import type { AppStatus } from "../../lib/ipc";
 import { fakeAnimations, prefersReducedMotion } from "../../test/motion";
@@ -11,6 +11,8 @@ import { resetLanguageForTests, setLanguage, stripIsolates } from "../../i18n";
 import { speak } from "../../lib/speak";
 import { oldNameNow, runHas } from "../../test/caFlags";
 import { FLAGS_WAIT_MS } from "../../v2/flags";
+import { forgetTook, tookNow } from "../../lib/took";
+import { noteUploads, useLanding } from "../../lib/uploadsNow";
 
 vi.mock("@tauri-apps/api/core", async () => (await import("../../test/tauri")).coreModule);
 vi.mock("@tauri-apps/api/event", async () => (await import("../../test/tauri")).eventModule);
@@ -31,6 +33,13 @@ function mockBackend(status: Partial<AppStatus> = {}) {
 const sidebar = () => document.querySelector(".sidebar") as HTMLElement;
 /** A page's button in the sidebar (breadcrumbs and menus name the same pages). */
 const nav = (name: string) => within(sidebar()).getByRole("button", { name });
+
+/** The core says that nobody is signed in any more, and says so too when it is asked. */
+async function signedOut() {
+  const status = makeStatus({ paired: false });
+  respond("app_status", status);
+  await emitEvent("app:status", status);
+}
 
 async function renderPaired(status: Partial<AppStatus> = {}) {
   mockBackend(status);
@@ -120,15 +129,38 @@ describe("MainApp start-up and pairing gate", () => {
 
   it("goes back to the pairing form when the backend reports the device was unpaired", async () => {
     await renderPaired();
-    await emitEvent("app:status", makeStatus({ paired: false }));
+    await signedOut();
     expect(await screen.findByRole("heading", { name: "Sign in to EchoLedger" })).toBeInTheDocument();
+  });
+
+  it.each([
+    ["it is signed out", { paired: false }],
+    ["somebody signs in over the account that is there", { signIn: "sign-in-2" }],
+  ])("forgets the files on their way when %s: whoever signs in next reads no name of the account before (DS-11)", async (_, next) => {
+    await renderPaired();
+    const { result } = renderHook(() => useLanding().map((u) => u.title));
+    // Without internet the list can't say that it has it, so it waits.
+    fail("library_refresh", "You're offline. Check your internet connection and try again.");
+    act(() => noteUploads([makeUploadItem("u1", { imported: true, title: "Interview", state: "verifying", progress: 100, sessionId: "s1" })]));
+    act(() => noteUploads([]));
+    await act(flushAsync);
+    expect(result.current).toEqual(["Interview"]);
+    window.localStorage.setItem("echoledger-took", JSON.stringify({ at: Date.now(), took: [{ sound: 10, words: 90, views: 60 }] }));
+    forgetTook({ restart: true });
+    // The same sign-in's next status forgets nothing.
+    await act(() => emitEvent("app:status", makeStatus({ pendingUploads: 1 })));
+    expect([result.current, tookNow().length]).toEqual([["Interview"], 1]);
+    await act(() => emitEvent("app:status", makeStatus(next)));
+    await act(flushAsync);
+    expect(result.current).toEqual([]);
+    expect(tookNow(), "nor what its recordings took").toEqual([]);
   });
 
   // A6.DU1: the 401 "signed out on the server" error arrives together with the status that shows the sign-in form.
   it("keeps the 'signed out on the server' error visible on the sign-in form", async () => {
     await renderPaired();
     await emitEvent("app:error", "This computer was signed out on the server. Sign in again to upload.");
-    await emitEvent("app:status", makeStatus({ paired: false }));
+    await signedOut();
     expect(await screen.findByRole("heading", { name: "Sign in to EchoLedger" })).toBeInTheDocument();
     const toast = screen.getByRole("alert");
     expect(toast).toHaveTextContent("This computer was signed out on the server. Sign in again to upload.");
@@ -747,8 +779,12 @@ describe("MainApp top bar (v1.6, P4.3)", () => {
 
   it("signs out from the avatar menu after the confirmation", async () => {
     answerConfirm().mockReturnValue(true);
-    respond("unpair", makeStatus({ paired: false, serverUrl: null, deviceName: null }));
     await renderPaired();
+    respondWith("unpair", () => {
+      const status = makeStatus({ paired: false, serverUrl: null, deviceName: null });
+      respond("app_status", status);
+      return status;
+    });
     fireEvent.click(screen.getByRole("button", { name: /^Account menu:/ }));
     fireEvent.click(screen.getByRole("menuitem", { name: "Sign out" }));
     // The sign-in page is compiled when first shown: under load that took longer than the suite's 3 s wait.

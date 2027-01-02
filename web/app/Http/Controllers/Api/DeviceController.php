@@ -13,6 +13,8 @@ use App\Services\DeviceConfigPayload;
 use App\Services\PairingService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Http\Response;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 use Laravel\Sanctum\NewAccessToken;
 
@@ -65,6 +67,27 @@ final class DeviceController extends Controller
             'token' => $token->plainTextToken,
             'token_expires_at' => $token->accessToken->expires_at?->toAtomString(),
         ]);
+    }
+
+    /**
+     * POST /api/devices/sign-out — "Sign out" on the device itself. The app has signed out already and tells it here, perhaps
+     * days later and with a new sign-in in between, which took the same row with a new key: only while the key this message
+     * came with is still there, looked at under the lock, does the sign-in end.
+     */
+    public function signOut(Request $request): Response
+    {
+        /** @var Device $device */
+        $device = $request->user();
+        $key = $device->currentAccessToken()->getKey();
+        DB::transaction(function () use ($device, $key): void {
+            PairingService::onePersonAtATime($device->workspace_id, $device->user_id);
+            $now = Device::query()->withoutGlobalScopes()->whereKey($device->id)->lockForUpdate()->first();
+            if ($now?->tokens()->whereKey($key)->lockForUpdate()->first(['id']) !== null) {
+                $now->signOut('self');
+            }
+        });
+
+        return response()->noContent();
     }
 
     /** @return array<string, mixed> */

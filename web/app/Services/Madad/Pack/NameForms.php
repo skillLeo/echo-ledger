@@ -18,7 +18,9 @@ use App\Services\Usage\AiResting;
 use App\Services\Usage\BudgetGuard;
 use App\Services\Usage\PaidCall;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Str;
+use Throwable;
 
 /**
  * The names of a project in the other two alphabets: an engine that hears Arabic writes "خالد" when it was told "خالد",
@@ -38,6 +40,9 @@ final readonly class NameForms
     /** How many names one question holds. The rest comes with the next one, right behind it. */
     private const AT_ONCE = 40;
 
+    /** So often in a day a question about the same names may get no answer: each of them may have been paid. */
+    private const LOST_A_DAY = 3;
+
     public function __construct(private NameWriter $writer, private AiSteps $steps, private BudgetGuard $budget, private Spending $spending) {}
 
     /** The id of the topic that keeps the forms of [$name]: the same for every way to write its letters. */
@@ -53,6 +58,7 @@ final readonly class NameForms
 
     /**
      * What is to do for [$file]: the names nobody was asked about yet, the likeliest first, and the forms of names that are gone.
+     * Names that got no answer too often today are not among them, until tomorrow or until there is another name.
      *
      * @return array{new: array<string, array{string, string}>, gone: list<string>} by their id: the language of its letters, and the name as it was typed
      */
@@ -70,7 +76,9 @@ final readonly class NameForms
             }
         }
 
-        return ['new' => $new, 'gone' => array_keys(array_diff_key($asked, $there))];
+        $isLost = $new !== [] && RateLimiter::tooManyAttempts(self::lost($file, $new), self::LOST_A_DAY);
+
+        return ['new' => $isLost ? [] : $new, 'gone' => array_keys(array_diff_key($asked, $there))];
     }
 
     /** Has that done behind the page, at most once in ten minutes: a company that is down is not asked again and again. */
@@ -98,6 +106,7 @@ final readonly class NameForms
     {
         ['new' => $new, 'gone' => $gone] = self::todo($file);
         self::door($file)->dropNameForms($gone);
+        $lost = self::lost($file, $new);
         $new = array_slice($new, 0, self::AT_ONCE);
         $names = array_column($new, 1);
         // What is asked before a call, and the small model itself, both in Admin.
@@ -109,6 +118,10 @@ final readonly class NameForms
             $answer = PaidCall::forProject($file, null, fn (): array => $this->writer->write($names, (int) $may['timeout_ms']));
         } catch (AiResting) {
             return 0; // Nobody was asked: the page wants them again later (wanted()).
+        } catch (Throwable $e) {
+            PaidCall::lostOnTheWay($e) && RateLimiter::hit($lost, 86_400);
+
+            throw $e;
         }
         $this->bill($file, $answer['input_tokens'], $answer['output_tokens']);
         if ($answer['names'] === []) {
@@ -124,6 +137,19 @@ final readonly class NameForms
         }
 
         return count($names);
+    }
+
+    /**
+     * Counts the questions about [$new] that got no answer. Other names are another count.
+     *
+     * @param  array<string, array{string, string}>  $new
+     */
+    private static function lost(Client $file, array $new): string
+    {
+        $ids = array_keys($new);
+        sort($ids);
+
+        return "madad-names-lost:{$file->id}:".hash('xxh128', implode(',', $ids));
     }
 
     /** While this is there, nobody is asked about the names of [$file]. */

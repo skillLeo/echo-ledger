@@ -402,10 +402,11 @@ private fun NotificationKinds(settings: AppSettings, update: ((AppSettings) -> A
 
 /**
  * "Reset to defaults" at the end of a page whose choices have defaults (as today's pages): it asks first, then puts only
- * that page's choices back (SettingsReset; picked apps, games and words stay) and says so.
+ * that page's choices back (SettingsReset; picked apps, games and words stay) and says so. [first]: what has to go well
+ * before it (App lock's unlock).
  */
 @Composable
-fun PageReset(page: String, title: String, update: ((AppSettings) -> AppSettings) -> Unit) {
+fun PageReset(page: String, title: String, update: ((AppSettings) -> AppSettings) -> Unit, first: ((reset: () -> Unit) -> Unit)? = null) {
     val group = when (page) {
         "appearance", "notifications", "lock", "language" -> com.echoledger.mobile.core.SettingsGroup.General
         "voice" -> com.echoledger.mobile.core.SettingsGroup.VoiceNotes
@@ -431,8 +432,12 @@ fun PageReset(page: String, title: String, update: ((AppSettings) -> AppSettings
             confirmLabel = stringResource(R.string.v2_calls_reset_confirm),
             onConfirm = {
                 confirm = false
-                update { com.echoledger.mobile.core.SettingsReset.resetPage(page, group, it) }
-                scope.launch { toasts.show(done) }
+                val reset = {
+                    update { com.echoledger.mobile.core.SettingsReset.resetPage(page, group, it) }
+                    scope.launch { toasts.show(done) }
+                    Unit
+                }
+                if (first != null) first(reset) else reset()
             },
             dismissLabel = stringResource(R.string.v2_calls_reset_cancel),
             onDismiss = { confirm = false }

@@ -61,7 +61,9 @@ import com.echoledger.mobile.ui.v2.components.EchoIcons
 import com.echoledger.mobile.ui.v2.components.EchoSectionHeader
 import com.echoledger.mobile.ui.v2.components.EchoTextField
 import com.echoledger.mobile.ui.v2.theme.EchoV2
+import com.echoledger.mobile.ui.v2.theme.screenLocale
 import com.echoledger.mobile.ui.v2.tokens.EchoTokens
+import com.echoledger.mobile.util.AppClock
 import kotlinx.coroutines.launch
 
 /** The icons the recording page adds to the v2 set, from the same family (Material Symbols, outlined). */
@@ -620,14 +622,15 @@ private const val VERSION_GONE = "gone"
 @Composable
 private fun VersionRow(v: com.echoledger.mobile.data.TranscriptVersionDto, kind: String?, onUse: () -> Unit) {
     val c = EchoV2.colors
-    val made = shortDate(v.completedAt).takeIf { it.isNotEmpty() }
+    val locale = screenLocale()
+    val made = versionDay(v.completedAt, locale).takeIf { it.isNotEmpty() }
     val title = if (kind != null) listOfNotNull(kind, made).joinToString(" · ") else languageWords(v.language)
     val about = listOfNotNull(
         if (kind != null) languageWords(v.language) else made,
         when {
             v.current -> stringResource(R.string.v2_rec_versions_current)
 
-            !v.keptUntil.isNullOrEmpty() -> shortDate(v.keptUntil).takeIf { it.isNotEmpty() }?.let {
+            !v.keptUntil.isNullOrEmpty() -> versionDay(v.keptUntil, locale).takeIf { it.isNotEmpty() }?.let {
                 stringResource(R.string.v2_rec_versions_kept, it)
             }
 
@@ -657,13 +660,11 @@ private fun versionUseWords(code: String): String = stringResource(R.string.v2_r
     }
 )
 
-/** "12 Jan" for a time, in the screen's language; empty when there is none. */
-@Composable
-private fun shortDate(iso: String?): String {
-    val locale = androidx.compose.ui.platform.LocalConfiguration.current.locales[0]
-    return iso?.let { runCatching { java.time.OffsetDateTime.parse(it) }.getOrNull() }
-        ?.format(java.time.format.DateTimeFormatter.ofPattern("d MMM", locale)).orEmpty()
-}
+/** "12 Jan" ("12 Jan 2026" in another year) for a time as it is in the phone's time zone; empty when there is none. */
+internal fun versionDay(iso: String?, locale: java.util.Locale, zone: java.time.ZoneId = AppClock.zone()): String = runCatching {
+    val at = java.time.OffsetDateTime.parse(iso).atZoneSameInstant(zone)
+    at.format(java.time.format.DateTimeFormatter.ofPattern(AppClock.withYear("d MMM", at), locale))
+}.getOrDefault("")
 
 /** A main language choice in the screen's language (the v2 Language page's words). */
 @Composable

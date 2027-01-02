@@ -33,7 +33,7 @@ commands.allow = [
   "export_transcript", "fact_answer", "get_settings", "groq_console_open", "help_guide", "help_guides", "help_whats_new",
   "import_pick", "import_voice_notes", "input_devices", "last_device_report", "library_folder", "library_list",
   "library_refresh", "library_views", "library_views_version", "link_open", "links_resolve", "list_clients",
-  "list_create", "list_delete", "list_restore", "list_update", "lists_defaults", "lists_get", "lists_order", "live_translate_status", "lock_now",
+  "list_create", "list_delete", "list_restore", "list_update", "lists_defaults", "lists_get", "lists_order", "live_translate_status", "lock_forgotten", "lock_now", "lock_prove",
   "lock_set_pin", "lock_status", "lock_touch", "lock_unlock_os", "lock_unlock_pin", "mac_check_copy", "mac_check_last",
   "mac_check_run", "mac_check_send", "madad_headset", "madad_headsets", "main_view_get", "main_view_set",
   "mark_moment", "meeting_pack", "message_link_open", "mic_last_not_recorded", "mic_users", "native_menu_popup",
@@ -194,7 +194,7 @@ commands.allow = [
 identifier = "window-recording"
 description = "A recording in a window of its own (views/recording): its page, as the Library shows it."
 commands.allow = [
-  "client_create", "client_rules", "client_screens", "client_update", "entitlements_get", "error_report",
+  "app_status", "client_create", "client_rules", "client_screens", "client_update", "entitlements_get", "error_report",
   "export_for_ai", "export_transcript", "library_list", "library_refresh", "list_clients", "live_translate_status",
   "main_view_get", "main_view_set", "meeting_pack", "native_menu_popup", "notification_send", "notify_when_ready",
   "playable_audio", "save_audio", "screen_delete", "screen_image", "send_to_teammate", "sent_of",
@@ -203,11 +203,11 @@ commands.allow = [
   "session_use_version",
   "session_versions", "sessions_bulk", "sessions_export", "sessions_transcribe", "sessions_transcribe_estimate",
   "set_window_theme", "share_create", "share_link_create", "share_list", "share_revoke", "shares_of",
-  "speakers_rename", "stop_sharing", "title_double_click", "transcript_detail", "transcript_edit",
+  "speakers_rename", "stop_sharing", "storage_info", "storage_space", "title_double_click", "transcript_detail", "transcript_edit",
   "transcript_replace", "transcript_restore",
   "transcript_revisions", "transcript_suggestion", "transcript_views", "transcript_views_make", "translate_apps",
   "translate_start", "translate_status", "translate_stop", "translate_toggle_lock", "trash_keep_hours", "ui_flags",
-  "unsure_markers", "upgrade_request_latest", "vocabulary_add", "vocabulary_replace_add", "whatsapp_open",
+  "unsure_markers", "upgrade_request_latest", "upload_list", "upload_retry", "vocabulary_add", "vocabulary_replace_add", "whatsapp_open",
   "whatsapp_share_voice", "window_appearance", "window_ready", "window_titlebar",
 ]
 

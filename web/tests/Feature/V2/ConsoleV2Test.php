@@ -10,6 +10,7 @@ use App\Filament\Pages\Live;
 use App\Filament\Resources\CaptureSessions\CaptureSessionResource;
 use App\Filament\Resources\CaptureSessions\Pages\ListCaptureSessions;
 use App\Filament\Resources\CaptureSessions\Pages\ViewCaptureSession;
+use App\Filament\Support\AllProjectsV2;
 use App\Filament\Support\ConsoleV2;
 use App\Filament\Support\V2RecordingMoments;
 use App\Models\CaptureSession;
@@ -20,6 +21,7 @@ use App\Models\User;
 use App\Services\CredentialVault;
 use App\Services\InterfaceFlags;
 use Filament\Facades\Filament;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\RateLimiter;
 use Tests\Feature\Admin\Support\AdminTestHelpers;
 
@@ -176,6 +178,28 @@ describe('the recording page', function () {
             expect($html)->toContain($word);
         }
         expect($html)->toContain(e(Ask::getUrl(['project' => $client->id])));
+    });
+
+    it('says the year of a recording of another year under its title, as the list and Details do, in English and in Urdu', function () {
+        consoleV2For($this->admin);
+        $recording = v2Recording($this->admin);
+        $recording->forceFill(['started_at' => '2026-10-24 09:00:00'])->save();
+        $meta = function () use ($recording): string {
+            preg_match('~<span class="v2-rec-meta">.*?v2-mono~s', (string) $this->get(CaptureSessionResource::getUrl('view', ['record' => $recording]))->assertOk()->getContent(), $found);
+
+            return $found[0] ?? '';
+        };
+        $this->travelTo('2026-12-30 09:00:00');
+        expect($meta())->toContain('24 Oct, ');
+        $this->travelTo('2027-01-02 09:00:00');
+        expect($meta())->toContain('24 Oct 2026, ')
+            // And the last call on a project's card.
+            ->and(AllProjectsV2::day($recording->started_at, now()))->toBe('24 Oct 2026')
+            ->and(AllProjectsV2::day($recording->started_at, Carbon::parse('2026-12-30')))->toBe('24 Oct');
+        // The line as the page writes it in Urdu.
+        $row = ['icon' => 'phone', 'line' => '', 'length' => '18:24', 'important' => false, 'status' => null];
+        app()->setLocale('ur');
+        expect(view('filament.v2.recording-meta', ['row' => $row, 'session' => $recording])->render())->toContain('24 اکتوبر 2026, ');
     });
 
     it('says why a recording without a project has no summary, and offers to move it', function () {

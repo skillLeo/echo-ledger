@@ -24,7 +24,7 @@ const SIGNED_IN = "Signed in. Your library will sync now.";
 const WELCOME = "Welcome to EchoLedger. Your account is ready.";
 const GOOGLE_ONLY = "This account signs in with Google. Choose Continue with Google.";
 /** The plain promise under every sign-in card (no "token" or "keychain" for the person). */
-export const ENCRYPTED = "Your data is encrypted on this computer.";
+export const ENCRYPTED = "Your sign-in is kept encrypted on this computer.";
 
 /** A server address worth asking: more than the "https://" the field starts with. */
 function usableServer(url: string): boolean {

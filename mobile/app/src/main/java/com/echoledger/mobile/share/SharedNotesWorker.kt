@@ -27,6 +27,7 @@ class SharedNotesWorker(context: Context, params: WorkerParameters) : CoroutineW
         val ids = inputData.getStringArray(KEY_IDS)?.toList().orEmpty()
         val round = inputData.getInt(KEY_ROUND, 0)
         if (ids.isEmpty()) return Result.success()
+        val signIn = graph.settings.current().signIns
         runCatching { graph.library.refresh() }
         val local = graph.recordings.all()
         val library = graph.library.items.value
@@ -64,7 +65,8 @@ class SharedNotesWorker(context: Context, params: WorkerParameters) : CoroutineW
                 body = preview ?: status.text,
                 sessionId = status.sessionId,
                 silent = true,
-                category = NotifyCategory.TRANSCRIPTION
+                category = NotifyCategory.TRANSCRIPTION,
+                signIn = signIn
             )
             false
         }

@@ -3,20 +3,26 @@ package com.echoledger.mobile.testsupport
 import android.app.Activity
 import android.app.Service
 import android.content.Intent
+import android.os.Looper
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.test.core.app.ApplicationProvider
 import androidx.work.testing.WorkManagerTestInitHelper
 import com.echoledger.mobile.EchoLedgerApp
+import java.time.Duration
 import java.util.Locale
 import java.util.TimeZone
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Before
+import org.junit.Rule
+import org.junit.rules.ExternalResource
+import org.junit.rules.TestRule
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.android.controller.ActivityController
 import org.robolectric.android.controller.ServiceController
 import org.robolectric.annotation.Config
@@ -39,6 +45,18 @@ abstract class AppTest {
     private val activities = mutableListOf<ActivityController<*>>()
     private val services = mutableListOf<ServiceController<*>>()
     private val viewModels = mutableListOf<ViewModel>()
+
+    /**
+     * The very last of a test, after its own rules have closed their screens too: what the main thread was still given runs.
+     * Compose draws the floating windows through one dispatcher for the whole process. A task or a frame it has ordered and that
+     * goes away with a test is waited for from then on, and no window of a later test in that process is drawn any more.
+     */
+    @get:Rule(order = Int.MIN_VALUE)
+    val lastFrame: TestRule = object : ExternalResource() {
+        override fun after() {
+            runCatching { shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(50)) }
+        }
+    }
 
     @Before
     fun prepareApp() {
@@ -107,7 +125,7 @@ abstract class AppTest {
         // step it asked for reaches the next test.
         runCatching { com.echoledger.mobile.overlay.DecisionPopup.resetForTest() }
         runCatching { com.echoledger.mobile.overlay.DecisionPopup.drainForTest() }
-        runCatching { org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle() }
+        runCatching { shadowOf(Looper.getMainLooper()).idle() }
         runCatching { com.echoledger.mobile.overlay.DecisionPopup.resetForTest() }
         runCatching { com.echoledger.mobile.overlay.StartBanner.hide() }
         activities.asReversed().forEach { runCatching { it.pause().stop().destroy() } }

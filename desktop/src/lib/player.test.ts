@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { PLAYER_HINT, PLAYER_KEYS, activeIndex, activeWord, continuesTurn, findMatches, hasUncertainWords, markParts, newTerms, playerKey, skipTarget, snippetParts, speakerLabels, speakerName, suggestionSpan, timelinePercent, UNCERTAIN_BELOW, uncertainWord, waveformBars } from "./player";
+import { PLAYER_HINT, PLAYER_KEYS, activeIndex, activeWord, continuesTurn, findMatches, hasUncertainWords, markParts, newTerms, playerKey, saidBy, skipTarget, snippetParts, speakerLabels, speakerName, suggestionSpan, timelinePercent, UNCERTAIN_BELOW, uncertainWord, waveformBars } from "./player";
 import { setNumbersKept } from "./hintWords.ts";
 
 const segments = [
@@ -158,5 +158,28 @@ describe("the player's keys as people read them (D-047)", () => {
     expect(PLAYER_HINT).toBe("Space plays · ← / → 5 s · Shift+← / Shift+→ 10 s");
     // J, K and L belong to the list (or nothing), never the player.
     for (const key of ["j", "k", "l", "J", "K", "L"]) expect(playerKey(key, "DIV")).toBeNull();
+  });
+});
+
+describe("something a voice says, to know it by", () => {
+  const said = (...lines: [string, string][]) => lines.map(([speaker, text]) => ({ speaker, text }));
+
+  it("is its first line of a few words: a short answer tells nobody who it is", () => {
+    const lines = said(["Speaker 2", "Good morning to all of you."], ["Speaker 1", "Yes."], ["Speaker 1", "  The price is 4,000 for now.  "], ["Speaker 1", "And this is a much longer line that comes later."]);
+    expect(saidBy(lines, "Speaker 1")).toBe("The price is 4,000 for now.");
+    expect(saidBy(lines, "Speaker 2")).toBe("Good morning to all of you.");
+  });
+
+  it("is the longest of short ones, the first of two alike, and nothing of a voice without a word", () => {
+    expect(saidBy(said(["A", "Yes."], ["A", "That is right."], ["A", "I think so."]), "A")).toBe("That is right.");
+    expect(saidBy(said(["A", "Yes."], ["A", "No."]), "A")).toBe("Yes.");
+    expect(saidBy(said(["A", "  "]), "A")).toBe("");
+    expect(saidBy([], "A")).toBe("");
+  });
+
+  it("is cut when it is very long", () => {
+    const long = saidBy(said(["A", "word ".repeat(200)]), "A");
+    expect(long.length).toBeLessThanOrEqual(141);
+    expect(long).toMatch(/word…$/);
   });
 });

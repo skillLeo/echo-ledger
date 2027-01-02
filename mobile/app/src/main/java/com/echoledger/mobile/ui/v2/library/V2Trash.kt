@@ -37,15 +37,17 @@ import com.echoledger.mobile.ui.v2.shell.v2Text
 import com.echoledger.mobile.ui.v2.theme.EchoV2
 import com.echoledger.mobile.ui.v2.theme.screenLocale
 import com.echoledger.mobile.ui.v2.tokens.EchoTokens
+import com.echoledger.mobile.util.AppClock
 import java.time.OffsetDateTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 import kotlinx.coroutines.launch
 
-/** "19 Nov, 14:05" (Latin digits), when a binned recording is erased. */
-fun eraseDay(iso: String?, locale: Locale, zone: ZoneId = ZoneId.systemDefault()): String? = runCatching {
-    LibraryModel.latinDigits(OffsetDateTime.parse(iso).atZoneSameInstant(zone).format(DateTimeFormatter.ofPattern("d MMM, HH:mm", locale)))
+/** "19 Nov, 14:05" (Latin digits), in another year "2 Jan 2027, 14:05": when a binned recording is erased. */
+fun eraseDay(iso: String?, locale: Locale, zone: ZoneId = AppClock.zone()): String? = runCatching {
+    val at = OffsetDateTime.parse(iso).atZoneSameInstant(zone)
+    LibraryModel.latinDigits(at.format(DateTimeFormatter.ofPattern(AppClock.withYear("d MMM", at) + ", HH:mm", locale)))
 }.getOrNull()
 
 /** The server's Trash length when nothing says otherwise (docs/API.md 2.0.0-b, the privacy policy): 7 days. */
@@ -189,6 +191,7 @@ fun V2TrashContent(
                             ).joinToString(" · ").ifEmpty { null },
                             leading = { EchoAvatar(icon = EchoIcons.Delete) },
                             tall = true,
+                            metaWhole = AppClock.ofAnotherYear(bin.eraseAt),
                             onClick = { actionsFor = bin }
                         )
                     }

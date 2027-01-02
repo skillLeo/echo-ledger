@@ -156,6 +156,10 @@
     <string name="v2_rec_notify_set">تیار ہونے پر آپ کو اطلاع ملے گی۔</string>
     <string name="v2_rec_no_audio_title">کوئی آواز نہیں</string>
     <string name="v2_rec_no_audio_body">اس ریکارڈنگ میں کچھ سنائی نہیں دیا، اس لیے نہ چلانے کو کچھ ہے نہ ٹرانسکرائب کرنے کو۔ وجہ جاننے کے لیے کیپچر ٹیسٹ چلائیں، پھر اسے حذف کر دیں۔</string>
+    <string name="v2_rec_only_words_sent">آپ کو اس ریکارڈنگ کا صرف ٹرانسکرپٹ بھیجا گیا ہے، اس کی آڈیو نہیں۔</string>
+    <string name="v2_rec_audio_not_there">آڈیو دستیاب نہیں (ابھی اپ لوڈ ہو رہی ہے، حذف ہو گئی، یا محفوظ رکھنے کی مدت ختم ہو گئی)۔</string>
+    <string name="v2_rec_no_file">اس ریکارڈنگ میں آڈیو نہیں</string>
+    <string name="v2_rec_no_longer_there">یہ ریکارڈنگ اب دستیاب نہیں ہے۔</string>
     <string name="v2_rec_capture_test">کیپچر ٹیسٹ چلائیں</string>
     <string name="v2_rec_failed_title">ٹرانسکرپشن نہیں ہو سکی</string>
     <string name="v2_rec_fail_no_audio">اس ریکارڈنگ میں کوئی آواز ریکارڈ نہیں ہوئی۔ سیٹ اپ چیک کریں (ہیلپر چل رہا ہو) اور دوبارہ ریکارڈ کریں۔</string>

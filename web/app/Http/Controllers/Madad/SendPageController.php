@@ -29,14 +29,13 @@ use App\Services\MailSettings;
 use App\Services\SettingsRepository;
 use App\Services\Workspaces\ConsoleAccess;
 use App\Services\Workspaces\Workspaces;
-use DateTimeZone;
+use App\Support\OwnersClock;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Str;
-use IntlDateFormatter;
 use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 
 /**
@@ -224,9 +223,6 @@ final class SendPageController extends Controller
     /** A moment as its owner reads it: "Thu 14 Jan, 8:12 AM", in their own zone, with the digits of the whole app. */
     private function clock(Request $request, string $language): \Closure
     {
-        $format = new IntlDateFormatter($language.'@numbers=latn', IntlDateFormatter::NONE, IntlDateFormatter::NONE, new DateTimeZone($this->settings->timezoneFor($this->user($request))), IntlDateFormatter::GREGORIAN,
-            $language === 'en' ? "EEE d MMM, h:mm\u{A0}a" : "EEE d MMM، h:mm\u{A0}a");
-
-        return static fn (?int $at): string => $at === null ? '' : (string) $format->format($at);
+        return OwnersClock::moment($language, $this->settings->timezoneFor($this->user($request)));
     }
 }

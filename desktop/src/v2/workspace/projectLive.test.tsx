@@ -7,7 +7,10 @@ import type { ClientWorkspace, LibraryItem, UploadItem } from "../../lib/ipc";
 import { callsOf, emitEvent, flushAsync, resetTauriMock, respond } from "../../test/tauri";
 import { makeEntitlements, makeItem } from "../../test/fixtures";
 import { resetEntitlementsForTests } from "../../lib/entitlements";
+import { resetImporting } from "../../lib/importing";
+import { resetUploadsNow } from "../../lib/uploadsNow";
 import { LIVE_FALLBACK_MS } from "../library/liveLibrary";
+import { READY_MS } from "../library/QueueV2";
 import { WorkspaceV2 } from "./WorkspaceV2";
 
 vi.mock("@tauri-apps/api/core", async () => (await import("../../test/tauri")).coreModule);
@@ -45,6 +48,9 @@ const NO_WORDS = { final_status: null, final_transcript_id: null, live_available
 
 beforeEach(() => {
   resetTauriMock();
+  window.localStorage.clear();
+  resetImporting();
+  resetUploadsNow();
   resetEntitlementsForTests(makeEntitlements());
   respond("library_list", THREE);
   respond("library_refresh", THREE);
@@ -111,6 +117,25 @@ describe("a project's open page, live", () => {
     await act(() => emitEvent("uploads:changed", []));
     await changed([voiceNote(), ...THREE]);
     expect(screen.queryByRole("progressbar", { name: "Upload of Voice note from Downloads" })).toBeNull();
+    expect(titles()[0]).toBe("Voice note from Downloads");
+  });
+
+  it("a file brought into it stays above the list, in Importing, until its recording is ready; then it is the list's", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    respond("upload_list", [upload({ sessionId: "v", progress: 100 })]);
+    await show();
+    const above = () => Array.from(screen.queryByRole("list", { name: "Importing" })?.querySelectorAll(".el-rec__title") ?? [], (title) => title.textContent);
+    respond("upload_list", []);
+    await act(() => emitEvent("uploads:changed", []));
+    await changed([voiceNote({ status: "processing", transcript: { ...NO_WORDS, final_status: "processing" } }), ...THREE]);
+    expect(above()).toEqual(["Voice note from Downloads"]);
+    expect(titles()).toEqual(["Kickoff with Omar", "Pricing call", "Contract review"]);
+    expect(screen.getByRole("tab", { name: /^Recordings/ }), "it is one of the project's all the same").toHaveTextContent("4");
+    await changed([voiceNote({ status: "completed", transcript: { ...NO_WORDS, final_status: "completed", final_transcript_id: "t-v", preview: "The shipment leaves Kingston on Friday." } }), ...THREE]);
+    expect(above(), "ready where the eye has it").toEqual(["Voice note from Downloads"]);
+    expect(screen.getByText("Voice note from Downloads").closest("li")).toHaveClass("el-rec--ready");
+    await act(async () => void vi.advanceTimersByTime(READY_MS));
+    expect(above()).toEqual([]);
     expect(titles()[0]).toBe("Voice note from Downloads");
   });
 

@@ -534,8 +534,9 @@ class ControlPill internal constructor(
                 }
                 com.echoledger.mobile.ui.v2.shell.OverlayLook(com.echoledger.mobile.ui.v2.shell.overlaySettings(context)) {
                     val pillPrivate = LiveWindow.PILL in ShareGuard.captureHidden.collectAsState().value
+                    val namesCaller = com.echoledger.mobile.recording.RunningCall.namesCaller.collectAsState().value
                     com.echoledger.mobile.ui.v2.live.V2RecordingPill(
-                        s,
+                        if (namesCaller) s else s.copy(who = null),
                         now,
                         title = null,
                         onEvent = onEvent,

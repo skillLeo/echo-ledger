@@ -45,6 +45,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -81,7 +82,6 @@ import com.echoledger.mobile.privilege.AppCallCapture
 import com.echoledger.mobile.privilege.Capabilities
 import com.echoledger.mobile.recording.LiveRecording
 import com.echoledger.mobile.recording.RecordingService
-import com.echoledger.mobile.ui.design.AlertDialog
 import com.echoledger.mobile.ui.design.BannerKind
 import com.echoledger.mobile.ui.design.ButtonKind
 import com.echoledger.mobile.ui.design.CompactBarIcon
@@ -94,7 +94,6 @@ import com.echoledger.mobile.ui.design.ModalBottomSheet
 import com.echoledger.mobile.ui.design.SectionHeader
 import com.echoledger.mobile.ui.design.SettingsRow
 import com.echoledger.mobile.ui.design.SourceAppTile
-import com.echoledger.mobile.ui.design.TextButton
 import com.echoledger.mobile.ui.design.tabular
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -300,7 +299,7 @@ fun RecordScreen(
     val waiting = pending.filter { it.state == "pending_decision" }
     // Import (since 1.4): pick one file or many, then one client and language for all of them in the sheet.
     var picked by remember { mutableStateOf<List<com.echoledger.mobile.share.FileImport.Picked>>(emptyList()) }
-    var discardingHeld by remember { mutableStateOf<Pair<Owner, List<String>>?>(null) }
+    var discardingHeld by remember { mutableStateOf<String?>(null) }
     var deletingFailed by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
     val import = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
@@ -364,33 +363,30 @@ fun RecordScreen(
                 }
             }
         }
-        // Since v1.5: recordings made under another account wait for it (core/Owner) instead of uploading here.
-        val waiting = pending.filter { it.state in setOf("queued", "uploading", "failed") }
-        val held = waiting.mapNotNull { rec -> Owner.heldFor(rec.owner, settings.account)?.let { rec to it } }
-        held.groupBy({ it.second }, { it.first }).forEach { (owner, recordings) ->
-            InlineBanner(
-                Owner.waitingLine(recordings.size, owner),
-                Modifier.padding(horizontal = Space.screen, vertical = Space.s2),
-                kind = BannerKind.Info,
-                action = "Discard",
-                onAction = { discardingHeld = owner to recordings.map { it.id } }
-            )
+        // Since v1.5: recordings made under another account wait for it (core/Owner) instead of uploading here. Each says what it
+        // says in the Library, with its app, its day and its length, and never whose it is.
+        val held = pending.filter {
+            it.state in setOf("queued", "uploading", "failed") && Owner.heldFor(it.owner, settings.account) != null
         }
-        discardingHeld?.let { (owner, ids) ->
-            AlertDialog(
-                onDismissRequest = { discardingHeld = null },
-                title = { Text(Owner.discardTitle(ids.size)) },
-                text = { Text(Owner.discardLine(owner)) },
-                confirmButton = {
-                    TextButton(onClick = {
-                        discardingHeld = null
-                        ids.forEach { vm.decide(it, keep = false) }
-                    }) { Text("Discard", color = Brand.Danger) }
-                },
-                dismissButton = { TextButton(onClick = { discardingHeld = null }) { Text("Keep") } }
-            )
+        held.forEach { rec ->
+            key(rec.id) {
+                val about = listOf(SourceApp.from(rec.sourceApp).label, formatWhen(rec.startedAt), formatDuration(rec.durationMs))
+                InlineBanner(
+                    about.filter { it.isNotEmpty() }.joinToString(" · ") + "\n" + SOMEONE_ELSES,
+                    Modifier.padding(horizontal = Space.screen, vertical = Space.s2),
+                    kind = BannerKind.Info,
+                    action = "Delete",
+                    onAction = { discardingHeld = rec.id }
+                )
+            }
         }
-        val heldIds = held.map { it.first.id }.toSet()
+        discardingHeld?.let { id ->
+            ConfirmDialog(DELETE_NOT_UPLOADED, "Delete", onConfirm = {
+                discardingHeld = null
+                vm.decide(id, keep = false)
+            }, onDismiss = { discardingHeld = null })
+        }
+        val heldIds = held.map { it.id }.toSet()
         val queued = pending.filter { it.state in setOf("queued", "uploading") && it.id !in heldIds }
         if (queued.isNotEmpty()) {
             InlineBanner(
@@ -561,7 +557,7 @@ private fun Waveform(levels: List<Float>, running: Boolean, modifier: Modifier) 
  * A finished call waiting for its choice (since v1.3 look; the copy deck's words since 2.0.5): the call's title (typed
  * here, or "WhatsApp call · 2:05" left to the server), when it was, the client and the language, then Delete, Save
  * audio only and Transcribe (primary); an optional learning question underneath. The after-call card uses the same
- * words.
+ * words. One that somebody else made on this phone ([someoneElses]) says only that, with its app, its day and its length.
  */
 @Composable
 fun KeepDiscardCard(
@@ -580,17 +576,21 @@ fun KeepDiscardCard(
     onTitle: (String) -> Unit = {},
     clients: List<ClientDto> = emptyList(),
     clientId: String? = null,
-    onClient: (String?) -> Unit = {}
+    onClient: (String?) -> Unit = {},
+    someoneElses: Boolean = false
 ) {
     val c = LocalEchoColors.current
     val type = LocalEchoType.current
-    var text by remember { mutableStateOf(typedTitle.orEmpty()) }
+    // What the person has typed here; null until then, and the field shows the title as it is, also one that comes a moment after
+    // the page. Somebody else signs in while it is typed: nothing of it stays in the field.
+    var changed by remember(someoneElses) { mutableStateOf<String?>(null) }
+    val text = changed ?: typedTitle.orEmpty()
     val titleFocus = remember { FocusRequester() }
     // Kept when leaving without a decision; Keep itself always carries the words typed so far.
-    LaunchedEffect(text) {
-        if (text != typedTitle.orEmpty()) {
+    LaunchedEffect(changed) {
+        changed?.takeIf { it != typedTitle.orEmpty() && !someoneElses }?.let {
             delay(600)
-            onTitle(text)
+            onTitle(it)
         }
     }
     Column(
@@ -606,29 +606,35 @@ fun KeepDiscardCard(
             Column(Modifier.padding(start = Space.s3).weight(1f)) {
                 Box {
                     if (text.isEmpty()) Text(title, style = type.bodyL, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    BasicTextField(
-                        value = text,
-                        onValueChange = { text = it.take(200) },
-                        singleLine = true,
-                        textStyle = type.bodyL.copy(color = c.text),
-                        cursorBrush = SolidColor(c.accentText),
-                        modifier = Modifier.fillMaxWidth().focusRequester(titleFocus).semantics { contentDescription = "Title" }
-                    )
+                    if (!someoneElses) {
+                        BasicTextField(
+                            value = text,
+                            onValueChange = { changed = it.take(200) },
+                            singleLine = true,
+                            textStyle = type.bodyL.copy(color = c.text),
+                            cursorBrush = SolidColor(c.accentText),
+                            modifier = Modifier.fillMaxWidth().focusRequester(titleFocus).semantics { contentDescription = "Title" }
+                        )
+                    }
                 }
                 whenText?.let { Text(it, style = type.labelM, color = c.textMuted) }
             }
             // The title is typed in place; the pencil says so and puts the cursor there.
-            CompactBarIcon(Icons.Rounded.Edit, "Rename", { runCatching { titleFocus.requestFocus() } })
+            if (!someoneElses) CompactBarIcon(Icons.Rounded.Edit, "Rename", { runCatching { titleFocus.requestFocus() } })
         }
-        if (clients.isNotEmpty()) ClientChip(clients, clientId, onClient)
-        LanguageChips(language, onLanguage)
+        if (someoneElses) {
+            Text(SOMEONE_ELSES, style = type.labelM, color = c.textMuted)
+        } else {
+            if (clients.isNotEmpty()) ClientChip(clients, clientId, onClient)
+            LanguageChips(language, onLanguage)
+        }
         // The three choices wrap onto a second row when they don't fit (a small phone, large text, Urdu).
         androidx.compose.foundation.layout.FlowRow(
             Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(Space.s2, Alignment.End),
             verticalArrangement = Arrangement.spacedBy(Space.s2)
         ) {
-            val typed = { text.takeIf { it != typedTitle.orEmpty() } }
+            val typed = { changed?.takeIf { it != typedTitle.orEmpty() && !someoneElses } }
             EchoButton(androidx.compose.ui.res.stringResource(com.echoledger.mobile.R.string.cc_delete), onDiscard, kind = ButtonKind.Text)
             EchoButton(
                 androidx.compose.ui.res.stringResource(com.echoledger.mobile.R.string.cc_save_audio_only),
@@ -646,6 +652,9 @@ fun KeepDiscardCard(
         }
     }
 }
+
+/** In the place of a recording's words when somebody else made it on this phone (the new design's words, v2_someone_elses). */
+internal const val SOMEONE_ELSES = "This recording may have been made with another account. You can keep it or delete it."
 
 /** "Project ▾" (or the project's name): picks the project a waiting call is filed under. */
 @Composable

@@ -118,6 +118,12 @@ class SettingsTransferTest {
     }
 
     @Test
+    fun `a file cannot turn the lock off`() {
+        val text = """{"format":"echoledger-settings","version":1,"settings":{"appLockEnabled":false,"captionsEnabled":false}}"""
+        assertEquals(AppSettings(appLockEnabled = true, captionsEnabled = false), applied(text, AppSettings(appLockEnabled = true)))
+    }
+
+    @Test
     fun `a file cannot smuggle in a pairing or turn the lock on`() {
         val text = """
             {"format":"echoledger-settings","version":1,"settings":{

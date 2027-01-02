@@ -18,7 +18,20 @@ const NO_ANSWER: readonly string[] = [
   "The connection to the server was lost. Try again.",
 ];
 
-const says = (sentences: readonly string[], text: string) => sentences.some((sentence) => text.trim() === sentence || text.trim() === t(sentence));
+/** Whether a text is one of the core's `sentences`, in English or in the window's language. */
+export const says = (sentences: readonly string[], text: string) => sentences.some((sentence) => text.trim() === sentence || text.trim() === t(sentence));
+
+/** The sentence for a computer without a network, and the one for a network that reads the traffic (as some hotels' do). */
+const [OFFLINE, , , CERTIFICATE] = CONNECTION_WORDS;
+
+/**
+ * What kept a request from getting through, by the core's sentence for it: this computer is offline, the server doesn't
+ * answer (not reached, too slow, lost on the way), or this network can't be trusted; null for any other text.
+ */
+export function connectionFault(text: string | null | undefined): "offline" | "server" | "network" | null {
+  if (!text || !isConnectionText(text)) return null;
+  return says([OFFLINE], text) ? "offline" : says([CERTIFICATE], text) ? "network" : "server";
+}
 
 /** Whether a failure's text is the core's connection sentence, in English or in the window's language. */
 export const isConnectionText = (text: string): boolean => says(CONNECTION_WORDS, text);

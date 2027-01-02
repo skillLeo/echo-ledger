@@ -102,6 +102,9 @@ pub enum SessionEvent {
     Warmed { session: String, model: String, cost_micros: u64, error: Option<&'static str> },
     /// A shown answer's language line in the wrong letters (`line`: `urdu_not_in_urdu_script`, …). A metric: no words.
     LanguageScript { session: String, suggestion: String, model: String, line: &'static str },
+    /// A model ended without a word: what it cost us, and whether the person doesn't pay for it (`free`), so that no usage
+    /// record has it.
+    EmptyAnswer { session: String, model: String, output_tokens: u32, cost_micros: u64, free: bool },
     /// One of the relay's own calls: a practice question, facts, or the summary (no content).
     Background { session: String, task: &'static str, model: String, cost_micros: u64, error: Option<&'static str> },
     /// A screen-help model refused after its words were shown: they were replaced. `refusals`: this session's count.
@@ -198,6 +201,9 @@ impl TelemetrySink for LogSink {
             }
             SessionEvent::Refused { reason } => {
                 tracing::warn!(target: "assist_relay::telemetry", event = "connection_refused", reason);
+            }
+            SessionEvent::EmptyAnswer { session, model, output_tokens, cost_micros, free } => {
+                tracing::info!(target: "assist_relay::telemetry", event = "empty_answer", session = %session, model = %model, output_tokens, cost_micros, free);
             }
             SessionEvent::Background { session, task, model, cost_micros, error } => {
                 tracing::info!(target: "assist_relay::telemetry", event = "background", session = %session, task, model = %model, cost_micros, error);

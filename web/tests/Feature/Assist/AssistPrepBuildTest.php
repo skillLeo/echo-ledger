@@ -156,6 +156,75 @@ it('keeps an answer the person edited as their own words, in the result and the 
         ->and($prep['pack'])->toContain('Forty shops, every week. (Your words)');
 });
 
+describe('an answer in the person\'s own words', function () {
+    beforeEach(function () {
+        $this->ai = fakePrepAi();
+        [$this->prepApi, $this->prepId] = readyPrep($this);
+        $this->prepApi->postJson("/api/assist/preps/{$this->prepId}/prepare", [])->assertStatus(202);
+        $this->prepApi->postJson("/api/assist/preps/{$this->prepId}/answers/1", ['text' => 'Forty shops, every week.'])->assertOk();
+        /** What our AI answers next, with these questions in place of its usual ones; then Get ready, or a correction. */
+        $this->again = function (array $questions, ?string $correct = null): array {
+            $this->ai->builds = [[...prepInterviewResult(), 'questions' => $questions]];
+            $correct === null ? $this->prepApi->postJson("/api/assist/preps/{$this->prepId}/prepare", [])->assertStatus(202)
+                : $this->prepApi->postJson("/api/assist/preps/{$this->prepId}/correct", ['text' => $correct])->assertStatus(202);
+            $prep = $this->prepApi->getJson("/api/assist/preps/{$this->prepId}")->json('prep');
+
+            return [array_map(fn (array $q): array => [$q['q'], $q['answer'], $q['own']], $prep['result']['questions']), $prep['pack']];
+        };
+        $this->mine = ['How big was your route?', 'Forty shops, every week.', true];
+        $this->asked = fn (string $q, string $answer = 'The words of our AI.'): array => ['q' => $q, 'why' => '', 'answer' => $answer, 'type' => 'duty'];
+    });
+
+    it('stays when our AI words its question differently or leaves it out, and goes into the call', function () {
+        [$questions, $pack] = ($this->again)([($this->asked)('How many shops did you visit?'), ($this->asked)('Why this job?')]);
+
+        expect($questions)->toBe([['How many shops did you visit?', 'The words of our AI.', false], $this->mine, ['Why this job?', 'The words of our AI.', false]])
+            ->and($pack)->toContain('How big was your route?')->toContain('Forty shops, every week. (Your words)');
+        // And the next time too.
+        expect(($this->again)([])[0])->toBe([$this->mine]);
+    });
+
+    it('stands behind its question as before, whatever its capitals, and takes the place of a question that our AI gave its words to', function () {
+        expect(($this->again)([($this->asked)('Why this job?'), ($this->asked)('How big was  your ROUTE?')])[0])
+            ->toBe([['Why this job?', 'The words of our AI.', false], ['How big was  your ROUTE?', 'Forty shops, every week.', true]])
+            ->and(($this->again)([($this->asked)('What was your route?', 'Forty shops,  every week.')])[0])->toBe([['How big was  your ROUTE?', 'Forty shops, every week.', true]]);
+    });
+
+    it('never stands at another question, though the words are the same', function () {
+        $this->prepApi->postJson("/api/assist/preps/{$this->prepId}/answers/2", ['text' => 'Forty shops, every week.'])->assertOk();
+
+        // The first own question is left out, the second one is there: no answer moves over to it, and a question of our AI gets no "Your words".
+        expect(($this->again)([($this->asked)('Have you used SAP?'), ($this->asked)('Did you travel much?', 'Forty shops, every week.'), ($this->asked)('Why this job?')])[0])
+            ->toBe([['Have you used SAP?', 'Forty shops, every week.', true], $this->mine, ['Why this job?', 'The words of our AI.', false]]);
+        // And when our AI answers the second one with the words of the first.
+        $this->prepApi->postJson("/api/assist/preps/{$this->prepId}/answers/0", ['text' => 'No, never.'])->assertOk();
+        expect(($this->again)([($this->asked)('Have you used SAP?', 'Forty shops, every week.')])[0])->toBe([['Have you used SAP?', 'No, never.', true], $this->mine]);
+    });
+
+    it('takes the place of the last questions of our AI, when there are twelve', function () {
+        $twelve = ['one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve'];
+
+        [$questions] = ($this->again)(array_map(fn (string $n): array => ($this->asked)("Is this question {$n}?"), $twelve));
+
+        expect(array_column($questions, 0))->toBe(['Is this question one?', $this->mine[0], ...array_map(fn (string $n): string => "Is this question {$n}?", array_slice($twelve, 1, 10))])
+            ->and(array_column($questions, 2))->toBe([false, true, ...array_fill(0, 10, false)]);
+    });
+
+    it('stays after a correction in which our AI loses it', function () {
+        $this->ai->corrected = fn (array $result): array => [...$result, 'questions' => [($this->asked)('Why this job?')]];
+
+        expect(($this->again)([], correct: 'The job is in Lahore.')[0])->toBe([['Why this job?', 'The words of our AI.', false], $this->mine]);
+    });
+
+    it('stays when it is saved while our AI writes', function () {
+        $this->ai->duringBuild = fn () => $this->prepApi->postJson("/api/assist/preps/{$this->prepId}/answers/2", ['text' => 'I learn a new program in a week.'])->assertOk();
+
+        [$questions] = ($this->again)([($this->asked)('Why this job?')]);
+
+        expect($questions)->toBe([['Why this job?', 'The words of our AI.', false], $this->mine, ['Have you used SAP?', 'I learn a new program in a week.', true]]);
+    });
+});
+
 it('marks a ready preparation stale when its bubbles change', function () {
     fakePrepAi();
     [$api, $id] = readyPrep($this);

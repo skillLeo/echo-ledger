@@ -25,6 +25,7 @@ use App\Models\UsageLedgerEntry;
 use App\Models\User;
 use App\Models\Workspace;
 use App\Services\Accounts\EmailPreferences;
+use App\Services\Accounts\ErasedPeople;
 use App\Services\Assist\AssistBudgetAlerts;
 use App\Services\ClientAi\ClientWorkspace;
 use App\Services\Entitlements\UnusualUsage;
@@ -117,6 +118,13 @@ final class ActivityFeed
     public static function listen(): void
     {
         $feed = fn (): self => app(self::class);
+        // Whom an item is about, beside its words: what others have of an erased account is found by it (ErasedPeople).
+        DatabaseNotification::saving(static function (DatabaseNotification $item): void {
+            $person = ErasedPeople::personOf($item->data['viewData']['actor_id'] ?? null) ?: null;
+            if ($item->isDirty('data') && $person !== $item->getAttribute('actor_id')) {
+                $item->setAttribute('actor_id', $person);
+            }
+        });
         Transcript::created(fn (Transcript $t) => $feed()->transcriptChanged($t, true));
         Transcript::updated(fn (Transcript $t) => $feed()->transcriptChanged($t, false));
         // Since 2.0.0-r (BE-02 review): a deleted recording's upload failure is over.

@@ -8,11 +8,10 @@ use Anthropic\Client;
 use App\Services\CredentialVault;
 use App\Services\Documents\DocumentText;
 use App\Services\Documents\PopplerTool;
-use App\Services\Madad\CompanyRoom;
+use App\Services\Usage\AiClient;
 use App\Services\Usage\PaidCall;
 use App\Services\Usage\UnusableAnswer;
 use App\Services\Views\TranscriptViews;
-use GuzzleHttp\Client as Http;
 use RuntimeException;
 
 /**
@@ -38,7 +37,7 @@ abstract class PageQuestion
     /** The largest picture that is sent; as base64 it stays under the provider's 10 MB. */
     private const PICTURE_BYTES = 7_000_000;
 
-    /** How long the answer of this question may take. The company's library knows a `timeout` too, and does not keep to it: only the transport does. */
+    /** How long the answer of this question may take. */
     private float $seconds = self::SECONDS;
 
     /** What is asked, and the most output tokens the answer about one page may take. */
@@ -119,7 +118,7 @@ abstract class PageQuestion
 
     protected function client(string $key): Client
     {
-        return new Client(apiKey: $key, requestOptions: ['transporter' => new Http(['timeout' => $this->seconds, 'connect_timeout' => 10]), 'middleware' => [CompanyRoom::listener()]]);
+        return AiClient::within($this->seconds, $key);
     }
 
     /**

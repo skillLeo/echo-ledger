@@ -167,6 +167,44 @@ describe("while no card is open", () => {
     }
   });
 
+  it("lets a number that is longer than its tile go on after one of its commas, and nowhere else", () => {
+    const price = (value: number, unit = "SAR") => ({ kind: "amount", value, unit }) as const;
+    const names = { en: "Website", ar: "الموقع", ur: "ویب سائٹ" };
+    const items = [{ id: "1", version: 1, topic: { id: "w", names }, deal: { value: price(375000000), proof: [] }, offer: { value: price(1250000), by: "them", state: "proposed", proof: [] } },
+      { id: "2", version: 1, topic: { id: "p", names }, deal: { value: { kind: "text", names: { en: "Logo, 3 pages,900", ar: "-", ur: "-" } }, proof: [] } }] as unknown as AgreedItem[];
+    const pieces = (place: string) => [...document.querySelectorAll(place)].map((value) => value.innerHTML.replace(/<\/?span[^>]*>/g, "").split("<wbr>"));
+    draw({ call: { state, agreed: { state: "draft", items } } });
+    expect(pieces(".mds-tile-value")).toEqual([["375,", "000,", "000 SAR"], ["Logo, 3 pages,900"]]);
+    expect(pieces(".mds-asks > span:last-child")).toEqual([["1,", "250,", "000 SAR"]]);
+    cleanup();
+    draw({ lang: "ar", choices: { ...base.choices, digits: "local" }, call: { state, agreed: { state: "draft", items: items.slice(0, 1) } } });
+    expect(pieces(".mds-tile-value")[0]).toEqual(["٣٧٥٬", "٠٠٠٬", expect.stringMatching(/^٠٠٠/)]);
+  });
+
+  it("writes each number in one piece, a day and a time whole, and the words that may give way apart from it", () => {
+    const price = (value: number, unit = "SAR") => ({ kind: "amount", value, unit }) as const;
+    const names = { en: "Website", ar: "الموقع", ur: "ویب سائٹ" };
+    const day = (year: number) => ({ kind: "date", value: { day: 14, month: 12, year } }) as const;
+    const values = [[price(150000000), price(125000000)], [day(2026), day(2028)], [{ kind: "time", value: { min: 210, half: "pm" } }, { kind: "duration", value: 30, unit: "day" }],
+      [{ kind: "text", names: { en: "Logo, 3 pages", ar: "الشعار و3 صفحات", ur: "لوگو، 3 صفحات" } }, { kind: "percent", value: 50 }]];
+    const items = values.map(([deal, offer], n) => ({ id: String(n), version: 1, topic: { id: String(n), names }, deal: { value: deal, proof: [] }, offer: { value: offer, by: "them", state: "proposed", proof: [] } })) as unknown as AgreedItem[];
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date(2027, 0, 2, 12) });
+    for (const lang of ["en", "ar", "ur"] as const) {
+      draw({ lang, call: { state, agreed: { state: "draft", items } } });
+      const pieces = (place: string, which: string) => [...document.querySelectorAll(place)].map((value) => [...value.querySelectorAll(which)].map((piece) => piece.textContent));
+      const [agreed, asked] = [".mds-tile-value", ".mds-asks > span:last-child"];
+      expect([pieces(agreed, ".mds-number"), pieces(asked, ".mds-number")], lang).toEqual([
+        [["150,000,000"], [expect.stringMatching(/^14 \S+ 2026$/)], [expect.stringMatching(/3:30.*\S/)], ["3"]],
+        [["125,000,000"], [expect.stringMatching(/^14 \S+ 2028$/)], ["30"], [expect.stringMatching(/^50[%٪]$/)]],
+      ]);
+      // The unit, and what else is said beside a number; nothing of a day or a time is there.
+      expect(pieces(agreed, ".mds-rest").map((words) => words.length), lang).toEqual([1, 0, 0, 2]);
+      // With a wish at every point the heading gives its line to the last one (strip.css).
+      expect(document.querySelector(".mds-quiet + .mds-tiles")!.getAttribute("data-asks"), lang).toBe("4");
+      cleanup();
+    }
+  });
+
   it("shows the deal so far: what both agreed, what one side said, and what nobody said yet", () => {
     const topic = (en: string) => ({ id: en, names: { en, ar: en, ur: en } });
     const sar = (value: number) => ({ kind: "amount", value, unit: "SAR" }) as const;
@@ -178,17 +216,21 @@ describe("while no card is open", () => {
       { id: "4", version: 1, topic: topic("Go live") },
       { id: "5", version: 1, topic: topic("Logo") },
     ];
+    // The day of an older deal, in another year with that year.
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date(2027, 0, 2, 12) });
     draw({ call: { state, agreed: { state: "draft", items } } });
     expect(screen.getAllByRole("listitem").map((tile) => [...tile.children].map((part) => part.textContent))).toEqual([
-      ["Website", "5,000 SAR", "Agreed 1 Dec"], ["App", "3,000 SAR", "James: 2,000 SAR"], ["First payment", "50%", "You said"], ["Go live", "…", "Not said yet"],
+      // Its day is one piece, which goes to the next line whole.
+      ["Website", "5,000 SAR", "Agreed 1 Dec 2026"], ["App", "3,000 SAR", "James: 2,000 SAR"], ["First payment", "50%", "You said"], ["Go live", "…", "Not said yet"],
     ]);
     expect(screen.getByText("4/5")).toBeTruthy();
+    expect(screen.getByText("1 Dec 2026")).toHaveClass("mds-tile-day");
     cleanup();
     // They say the very price that is agreed: that is no other wish. While it is read back it waits; a day of another year is another day.
     const day = (year: number) => ({ kind: "date", value: { day: 14, month: 1, year } }) as const;
     const again = (state: "proposed" | "read_back" | "yes_me") => ({ ...items[0], offer: { value: sar(5000), by: "them", state, proof: [] } }) as AgreedItem;
     draw({ call: { state, agreed: { state: "reading_back", items: [again("proposed"), again("read_back"), again("yes_me"), { ...items[0], deal: { ...items[0].deal!, value: day(2027) }, offer: { value: day(2028), by: "them", state: "proposed", proof: [] } } as AgreedItem] } } });
-    expect(screen.getAllByRole("listitem").map((tile) => tile.children[2].textContent)).toEqual(["Agreed 1 Dec", "Waiting", "Waiting", expect.stringMatching(/^James: /)]);
+    expect(screen.getAllByRole("listitem").map((tile) => tile.children[2].textContent)).toEqual(["Agreed 1 Dec 2026", "Waiting", "Waiting", expect.stringMatching(/^James: /)]);
     cleanup();
     draw({ lang: "ar", choices: { ...base.choices, digits: "local" }, call: { state, agreed: { state: "draft", items: items.slice(0, 1) } } });
     expect(screen.getByRole("listitem").textContent).toContain("٥٬٠٠٠");

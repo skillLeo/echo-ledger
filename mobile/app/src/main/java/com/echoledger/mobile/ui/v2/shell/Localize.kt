@@ -44,6 +44,12 @@ object VmMessages {
         com.echoledger.mobile.core.Problems.PROJECT_NOT_FOUND to R.string.v2_vm_project_not_found,
         com.echoledger.mobile.core.Problems.AI_PAUSED to R.string.v2_vm_ai_paused,
         com.echoledger.mobile.core.Problems.VIEWS_PAUSED to R.string.v2_vm_views_paused,
+        com.echoledger.mobile.core.Problems.ONLY_WORDS_SENT to R.string.v2_rec_only_words_sent,
+        com.echoledger.mobile.core.Problems.AUDIO_IN_TRASH to R.string.sto_audio_trash,
+        com.echoledger.mobile.core.Problems.AUDIO_GONE to R.string.sto_audio_gone,
+        com.echoledger.mobile.core.Problems.AUDIO_NOT_THERE to R.string.v2_rec_audio_not_there,
+        com.echoledger.mobile.core.Problems.NO_AUDIO to R.string.v2_rec_no_file,
+        com.echoledger.mobile.core.Problems.RECORDING_GONE to R.string.v2_rec_no_longer_there,
         "The project could not be archived." to R.string.v2_vm_project_not_archived,
         "The project could not be unarchived." to R.string.v2_vm_project_not_unarchived,
         "The project could not be pinned." to R.string.v2_vm_project_not_pinned,
@@ -94,7 +100,6 @@ object VmMessages {
         "The term could not be added." to R.string.v2_vm_term_not_added,
         "The views could not be started." to R.string.v2_vm_views_not_started,
         "This phone was signed out on the server. Sign in again." to R.string.v2_vm_signed_out,
-        "This recording has no voice on the server." to R.string.v2_vm_no_audio_on_server,
         "1 recording updated" to R.string.v2_vm_one_updated,
         "Sign in on this phone first." to R.string.v2_vm_sign_in_first,
         "The link could not be revoked." to R.string.v2_vm_link_not_revoked,
@@ -122,6 +127,7 @@ object VmMessages {
         "The line could not be added." to R.string.v2_vm_ws_the_line_could_not_be_added,
         "The line could not be removed." to R.string.v2_vm_ws_the_line_could_not_be_removed,
         "The line could not be saved." to R.string.v2_vm_ws_the_line_could_not_be_saved,
+        "What you typed may not be saved." to R.string.v2_line_unsure,
         "The links could not be loaded." to R.string.v2_vm_ws_the_links_could_not_be_loaded,
         "The notes could not be started." to R.string.v2_vm_ws_the_notes_could_not_be_started,
         "The project could not be deleted." to R.string.v2_vm_ws_the_project_could_not_be_deleted,
@@ -166,6 +172,11 @@ object VmMessages {
         Template("Signed in as \$email", Regex("""Signed in as (.+)"""), R.string.v2_vm_signed_in_as),
         Template("Sent to \$sent people", Regex("""Sent to (\d+) people"""), R.string.v2_vm_sent_many),
         Template(
+            "Saved to your library · \${saved.leftOut} without a transcript left out",
+            Regex("""Saved to your library · (\d+) without a transcript left out"""),
+            R.string.v2_vm_saved_left_out
+        ),
+        Template(
             " · \${countLabel(answer.movedSessions)} moved to No project",
             Regex("""Project deleted · (\d+ recordings?) moved to No project"""),
             R.string.v2_vm_project_deleted_moved,
@@ -173,6 +184,16 @@ object VmMessages {
         ),
         Template("\$changed deleted", Regex("""(\d+) deleted"""), R.plurals.v2_vm_many_deleted, plural = true),
         Template("\$changed recordings updated", Regex("""(\d+) recordings updated"""), R.string.v2_vm_many_updated),
+        Template(
+            "Your changes to \${line.title} weren't saved. Open the recording to save them.",
+            Regex("""Your changes to (.+) weren't saved\. Open the recording to save them\."""),
+            R.string.v2_vm_line_waits
+        ),
+        Template(
+            "Your changes to \${line.title} may not be saved. Open the recording to check.",
+            Regex("""Your changes to (.+) may not be saved\. Open the recording to check\."""),
+            R.string.v2_vm_line_unsure
+        ),
         Template("Added “\${term.trim()}” to the vocabulary", Regex("""Added “(.+)” to the vocabulary"""), R.string.v2_vm_term_added)
     )
 

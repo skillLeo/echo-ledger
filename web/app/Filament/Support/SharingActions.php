@@ -340,7 +340,8 @@ final class SharingActions
     {
         return match ($link->audience) {
             'password' => __('Password'),
-            'people' => implode(', ', $link->people ?? []),
+            // None is left when the account of the only one was erased: then it opens for nobody.
+            'people' => ($link->people ?? []) !== [] ? implode(', ', $link->people) : __('Only the people chosen'),
             default => __('Anyone with the link'),
         };
     }

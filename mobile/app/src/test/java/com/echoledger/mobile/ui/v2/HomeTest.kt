@@ -95,6 +95,16 @@ class HomeTest {
         assertTrue(HomeModel.needsAction(HomeFixtures.facts(library = false)).isEmpty())
     }
 
+    /** Somebody else's upload that failed is sent again on its own row: it is in neither the number nor what Retry touches. */
+    @Test
+    fun aFailedUploadOfSomebodyElseIsNotCountedWithOnesOwn() {
+        val (own, hers) = listOf("r2", "r3").map { HomeFixtures.waiting(it, "Bilal Ahmed", 61_000, state = "failed") }
+        fun needs(vararg theirs: String) =
+            HomeModel.needsAction(HomeFixtures.facts(library = false, pending = listOf(own, hers)).copy(someoneElses = theirs.toSet()))
+        assertEquals(listOf(NeedsAction.FailedUploads(listOf("r2"))), needs("r3"))
+        assertEquals(emptyList<NeedsAction>(), needs("r2", "r3"))
+    }
+
     @Test
     fun theRecentPartHasItsLoadingErrorAndEmptyStates() {
         assertEquals(RecentState.Loading, HomeModel.recentState(HomeFixtures.facts(library = false, syncing = true, hasSynced = false)))

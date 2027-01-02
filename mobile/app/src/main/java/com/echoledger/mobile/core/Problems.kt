@@ -1,5 +1,6 @@
 package com.echoledger.mobile.core
 
+import com.echoledger.mobile.data.SoundKept
 import com.echoledger.mobile.net.ApiException
 import com.echoledger.mobile.net.EMPTY_ANSWER
 import com.echoledger.mobile.net.HTTPS_ONLY
@@ -33,6 +34,34 @@ object Problems {
 
     /** The same for a transcript's views. */
     const val VIEWS_PAUSED = "Views are paused for now. Your recording and transcript are safe: try again later."
+
+    /** A sound is kept and the server gives no address to it: a film somebody imported, sent to this person. */
+    const val ONLY_WORDS_SENT = "Only the transcript of this recording was sent to you, not its audio."
+    const val AUDIO_IN_TRASH = "Audio is in the Trash. The transcript stays."
+    const val AUDIO_GONE = "This audio was deleted for good. The transcript stays."
+    const val AUDIO_NOT_THERE = "Audio is not available (still uploading, deleted, or retention expired)."
+    const val NO_AUDIO = "No audio in this recording"
+
+    /** `404` on a recording: it was deleted, or the person who sent it has taken it back. */
+    const val RECORDING_GONE = "This recording is no longer available."
+
+    /** Why there is no address to play a recording from, save its audio or send it on, by where its sound is; [own]: the person's. */
+    fun noSound(sound: SoundKept, own: Boolean = false): String = when (sound) {
+        SoundKept.Stored -> ONLY_WORDS_SENT
+        SoundKept.Trash -> AUDIO_IN_TRASH
+        SoundKept.Gone -> AUDIO_GONE
+        SoundKept.None -> AUDIO_NOT_THERE
+        SoundKept.NoFile -> if (own) NO_AUDIO else AUDIO_NOT_THERE
+    }
+
+    /** Why a recording's details did not come. */
+    fun recording(e: Throwable?): String = if ((e as? ApiException)?.status == 404) RECORDING_GONE else text(e, SERVER)
+
+    /**
+     * The codes of an edited line that nothing was saved of, since 2.0.0-dk: it says something else by now (`409
+     * line_changed`), or the recording has another version (`409 transcript_replaced`). The page shows what is there now.
+     */
+    val NEWER_TEXT = setOf("line_changed", "transcript_replaced")
 
     /** The sentence for [e]; [fallback] says what did not work ("The link could not be made.") when nothing better is known. */
     fun text(e: Throwable?, fallback: String): String = when (e) {
@@ -78,6 +107,20 @@ object Problems {
      * that answered (an error status, not signed in) or an answer that couldn't be read.
      */
     fun isOffline(e: Throwable?): Boolean = e != null && text(e, "") == OFFLINE
+
+    /**
+     * Whether what was asked may have been done all the same, although [e] is all that came back: the server was reached, and
+     * only its answer did not come, or something in front of it gave up waiting (5xx). Its own no (4xx) is one, and where no
+     * connection was made nothing was asked.
+     */
+    fun mayBeDone(e: Throwable?): Boolean = when (e) {
+        is ApiException -> e.status >= 500
+
+        is NotPairedException, is java.net.UnknownHostException, is java.net.ConnectException, is java.net.NoRouteToHostException,
+        is javax.net.ssl.SSLHandshakeException, is javax.net.ssl.SSLPeerUnverifiedException -> false
+
+        else -> e is IOException
+    }
 
     private fun causedByCertificate(e: Throwable): Boolean =
         generateSequence(e.cause) { it.cause }.take(8).any { it is java.security.cert.CertificateException }

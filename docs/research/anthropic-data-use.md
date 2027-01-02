@@ -31,8 +31,9 @@ approach: files and instructions go into the context; no fine-tuning).
 
 ## What EchoLedger does on its side
 
-- Only the passages that match a question go to Ask (about 12), not the whole library; notes send one transcript;
-  the brief sends the client's own files.
+- Ask about a project, or across recordings, sends the passages that match the question (about 12), a project's with its
+  brief and memory, never the whole library. Ask about one recording sends all of its lines and its notes. A call's
+  report and a question about the call send the call; notes send one transcript; the brief sends the client's own files.
 - Every request is logged per client (model, tokens, cost) and capped by the monthly AI budget (default $5).
 - AI notes can be switched off per client; with them off and no question asked, nothing of that client is sent.
 - Files stay encrypted at rest on the server (the recordings key); their extracted text is encrypted in the database.

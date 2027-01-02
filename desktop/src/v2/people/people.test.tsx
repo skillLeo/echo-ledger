@@ -5,12 +5,13 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { onDay } from "../../test/day";
 import { People, type PeopleProps } from "./People";
 import { CHECK_AT_ONCE, firstLetter, matches, PeopleError, shortName, shownTopics, type PersonRow, type RuleMeaning, type Proof, type Topic, type TryAnswer } from "./data";
 import { WriteRule } from "./dialogs";
 import { SAMPLE_NOW, sampleSource, type SampleOptions } from "./sample";
 import { inOrder, proofsWords } from "./parts";
-import { clockThere, lastWhen, nextWhen } from "./when";
+import { clockThere, dayShort, lastWhen, nextWhen } from "./when";
 import { ALL_COUNTS, ALL_LINES, wordsOf, type PeopleLang } from "./words";
 
 afterEach(cleanup);
@@ -859,6 +860,8 @@ describe("the three languages", () => {
 });
 
 describe("small rules", () => {
+  onDay(SAMPLE_NOW);
+
   it("names, letters and days", () => {
     expect([shortName("James · Harbor Foods"), shortName("Website team"), firstLetter("“jo”"), firstLetter("…")]).toEqual(["James", "Website team", "J", ""]);
     const words = wordsOf("en");
@@ -867,6 +870,12 @@ describe("small rules", () => {
     expect(nextWhen(new Date(2027, 0, 13, 16).toISOString(), words, SAMPLE_NOW)).toBe("Wednesday, 4:00\u00a0PM");
     expect(lastWhen(new Date(2027, 0, 6, 15).toISOString(), words, SAMPLE_NOW)).toBe("yesterday");
     expect(lastWhen(new Date(2027, 0, 3, 10).toISOString(), words, SAMPLE_NOW)).toBe("Sunday 3 January");
+    // A day of another year always has it.
+    expect(lastWhen(new Date(2026, 11, 29, 10).toISOString(), words, SAMPLE_NOW)).toBe("Tuesday 29 December 2026");
+    expect(nextWhen(new Date(2027, 1, 14, 16).toISOString(), words, SAMPLE_NOW)).toBe("14 February, 4:00\u00a0PM");
+    expect(nextWhen(new Date(2028, 0, 14, 16).toISOString(), words, SAMPLE_NOW)).toBe("14 January 2028, 4:00\u00a0PM");
+    const day = (year: number) => new Date(year, 10, 24, 10).toISOString();
+    expect([dayShort(day(2027), "en"), dayShort(day(2026), "en"), dayShort(day(2026), "ar"), dayShort(day(2026), "ur")]).toEqual(["24 Nov", "24 Nov 2026", "24 نوفمبر 2026", "24 نومبر 2026"]);
   });
 
   it("searches without capitals, accents or commas, every word somewhere", () => {
@@ -881,6 +890,8 @@ describe("small rules", () => {
     const mail: Proof = { kind: "email", opens: true, at: new Date(2026, 10, 20, 9).toISOString(), ms: null, page: null, name: null };
     const said = (...proofs: Proof[]) => plain(proofsWords(proofs, words));
     expect(said(paper, call(1, 872_000))).toBe("Quotation-v2.pdf · page 2 · Call · 1 Dec 2026 · minute 14:32");
+    expect(said(call(15, 224_000), call(8, null))).toBe("Calls · 8 Dec 2026 · 15 Dec 2026, minute 3:44");
+    vi.setSystemTime(new Date(2026, 11, 28));
     expect(said(call(15, 224_000), call(8, null))).toBe("Calls · 8 Dec · 15 Dec, minute 3:44");
     expect(said(mail, call(1, null))).toBe("Old email · 20 Nov 2026 · Call · 1 Dec 2026");
     expect(said({ ...call(1, 1), opens: false })).toBe("");

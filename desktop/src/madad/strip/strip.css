@@ -33,19 +33,32 @@
 .mds-tile > *, .mds-tile-state > bdi { min-inline-size: 0; overflow-x: clip; overflow-y: visible; text-overflow: ellipsis; white-space: nowrap; }
 .mds-tile-about, .mds-tile-state { color: var(--el-role-text-secondary); font-size: var(--el-text-caption-size); }
 .mds-tile-value { align-self: flex-start; max-inline-size: 100%; font-weight: 600; font-variant-numeric: tabular-nums; }
+/* In the short list (below) a value has the room of its number at least, which is never cut: a part of it is another number, and in
+   Arabic and Urdu its front would go first. The words beside it give way, and end in "…". */
+:is(.mds-tile-value, .mds-asks > span:last-child) { display: var(--mds-pieces, inline); column-gap: var(--el-space-4); min-inline-size: var(--mds-room, 0); }
+.mds-number { flex: none; }
+:is(.mds-rest, .mds-asks > span:first-child) { display: var(--mds-words, inline); -webkit-box-orient: vertical; -webkit-line-clamp: 1; overflow: var(--mds-words-over, visible); white-space: var(--mds-words-line, inherit); overflow-wrap: var(--mds-words-break, inherit); }
 /* "Separate price" takes a second line where one is too short; where it comes from stays at the bottom, in one row with the others. */
-.mdf:not([data-strip="stack"]) .mds-tile-value { white-space: normal; }
+.mdf:not([data-strip="stack"]) .mds-tile-value { white-space: var(--mds-line, normal); }
 .mdf:not([data-strip="stack"]) .mds-tile-state { margin-block-start: auto; }
+/* A very full tile never makes the row higher than the strip: what stands at the bottom of the others would go out of sight with it. */
+.mdf:not([data-strip="stack"]) :is(.mds-tiles, .mds-tile) { min-block-size: 0; }
 /* Before and after a call the strip is lower: what the tiles are stands beside "Nothing to fix", and each value has one line. */
 .mdf:is([data-moment="before"], [data-moment="after"]):not([data-strip="stack"]) .mds-good { flex-flow: row wrap; align-content: flex-start; align-items: center; gap: var(--el-space-8) var(--el-space-16); }
 .mdf:is([data-moment="before"], [data-moment="after"]):not([data-strip="stack"]) .mds-tiles { flex: 1 0 100%; }
 .mdf:is([data-moment="before"], [data-moment="after"]):not([data-strip="stack"]) .mds-tile { padding-block: var(--el-space-4); }
 .mdf:is([data-moment="before"], [data-moment="after"]):not([data-strip="stack"]) .mds-tile-value { white-space: nowrap; }
 .mds-tile-state { display: flex; align-items: center; gap: var(--el-space-4); }
-/* A number is whole or not there at all: the name in front of it ends in "…". */
-.mds-tile-state > .mds-asks { display: flex; gap: var(--el-space-4); }
-.mds-asks > span:first-child { min-inline-size: 0; overflow-x: clip; overflow-y: visible; text-overflow: ellipsis; }
-.mds-asks > span:last-child { flex: none; }
+/* "Agreed 1 Dec 2026" takes a second line where one is too short, its day in one piece: half a day would be read as another one. */
+.mds-tile > .mds-tile-state, .mds-tile > .mds-tile-state > bdi { overflow-x: var(--mds-clip, visible); white-space: var(--mds-line, normal); }
+.mds-tile-day { display: inline-block; max-inline-size: 100%; }
+/* What somebody asks for is whole: beside their name, or on the lines under it. Only a name that is longer than its line ends in "…". */
+.mds-tile-state > .mds-asks { display: flex; flex-wrap: var(--mds-line, wrap); column-gap: var(--el-space-4); }
+.mds-asks > span { max-inline-size: 100%; }
+.mds-asks > span:first-child { flex-shrink: 1000; min-inline-size: 0; overflow: var(--mds-words-over, clip visible); text-overflow: ellipsis; white-space: var(--mds-words-line, nowrap); }
+.mds-tile > .mds-tile-state { min-inline-size: var(--mds-state, 0); }
+.mds-tile > .mds-tile-state:has(> .mds-asks) { min-inline-size: var(--mds-room, 0); }
+.mds-tile wbr { display: var(--mds-break, inline); }
 .mds-tile-state > .mdf-icon { flex: none; inline-size: var(--el-icon-sm); block-size: var(--el-icon-sm); }
 .mds-tile[data-tone="good"] > .mds-tile-state { color: var(--el-role-success-default); }
 .mds-tile[data-tone="care"] > .mds-tile-state { color: var(--el-role-warning-default); }
@@ -122,13 +135,18 @@
 .mdf[data-strip="stack"] .mds-in .mdc:not(.mdc--say) .mdc-proof { min-block-size: calc(var(--el-space-40) + var(--el-space-4)); }
 .mdf[data-strip="stack"] :is(.mds-good, .mds-ask) { padding-block: var(--el-space-8); gap: var(--el-space-4); }
 /* The deal as a short list, and only its heading while there is something to say. Beside the open panel the card is as narrow as here,
-   and four tiles would cut their own words: the same list. */
+   and four tiles would cut their own words: the same list. Each point has one line of it, or the last ones are out of sight: the name
+   of who asks gives way first, and whatever is cut ends in "…", but never a number. Only what somebody asks for now stands on a line of
+   its own, under what was agreed: two values in one line leave no room for who it is. */
 .mdf[data-strip="stack"] .mds-good > .mds-tiles,
-.mdf:is([data-moment="live"], [data-moment="paused"]):not([data-stacked], [data-side]) .mdf-page:has(> .mdf-panel--over) .mds-good > .mds-tiles { grid-template-columns: minmax(0, 1fr) auto auto; gap: 0 var(--el-space-12); }
+.mdf:is([data-moment="live"], [data-moment="paused"]):not([data-stacked], [data-side]) .mdf-page:has(> .mdf-panel--over) .mds-good > .mds-tiles { --mds-line: nowrap; --mds-clip: clip; --mds-break: none; --mds-pieces: flex; --mds-room: min-content; --mds-state: calc(var(--el-space-64) + var(--el-space-12)); --mds-words: -webkit-box; --mds-words-over: hidden; --mds-words-line: normal; --mds-words-break: anywhere; grid-template-columns: minmax(var(--el-space-40), 1fr) auto auto; gap: 0 var(--el-space-12); }
 .mdf[data-strip="stack"] .mds-good .mds-tile,
 .mdf:is([data-moment="live"], [data-moment="paused"]):not([data-stacked], [data-side]) .mdf-page:has(> .mdf-panel--over) .mds-good .mds-tile { display: contents; }
 .mdf[data-strip="stack"] .mds-good .mds-tile > *,
 .mdf:is([data-moment="live"], [data-moment="paused"]):not([data-stacked], [data-side]) .mdf-page:has(> .mdf-panel--over) .mds-good .mds-tile > * { align-self: center; margin-block: 0; }
+.mds-tile:has(.mds-asks) > :is(.mds-tile-value, .mds-tile-state) { grid-column: 2 / -1; }
+/* Beside the open panel the card has one height: with a wish at each of the four points the last one has the line of the heading. */
+.mdf:is([data-moment="live"], [data-moment="paused"]):not([data-stacked], [data-side]) .mdf-page:has(> .mdf-panel--over) .mds-good > .mds-quiet:has(+ .mds-tiles[data-asks="4"]) { display: none; }
 /* A value such as "50%" has its own direction; its place in the row is the window's. */
 .mdf[data-strip="stack"] .mds-good .mds-tile-value,
 .mdf:is([data-moment="live"], [data-moment="paused"]):not([data-stacked], [data-side]) .mdf-page:has(> .mdf-panel--over) .mds-good .mds-tile-value { justify-self: start; }

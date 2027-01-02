@@ -89,6 +89,7 @@ internal object AssistCardWindow {
                     // once (CA-A4), so the card is Private again while "Live Assist ended" stays a moment, and the next
                     // session starts Private.
                     val ended = showing ?: away
+                    val whose = AssistHub.whose
                     endSession()
                     ending = ended
                     try {
@@ -96,6 +97,8 @@ internal object AssistCardWindow {
                     } finally {
                         if (ending === ended) ending = null
                     }
+                    // Its person has signed out meanwhile ([personLeft]): it doesn't come back for whoever is here now.
+                    if (AssistHub.whose != whose) return@collectLatest
                     // Screen help's answers of the call stay on the card, with Copy all, until the person closes it;
                     // a card away for a picture then comes back with them once the picture is taken.
                     if (ended != null && keepsAnswers(app, ended)) {
@@ -149,6 +152,7 @@ internal object AssistCardWindow {
                 val hidden = LiveWindow.ASSIST in ShareGuard.captureHidden.collectAsState().value
                 // The recording under the card, each second: read only by the header's time.
                 val recording = com.echoledger.mobile.recording.RecordingService.live.collectAsState()
+                val namesCaller = com.echoledger.mobile.recording.RunningCall.namesCaller.collectAsState()
                 val flags = (app as? com.echoledger.mobile.EchoLedgerApp)?.graph?.liveSettings?.collectAsState()?.value
                 // The window's own room, read again when the screen turns or changes size.
                 val config = LocalConfiguration.current
@@ -174,7 +178,7 @@ internal object AssistCardWindow {
                         // From the answer on (a ringing call has no time yet).
                         call = {
                             recording.value.takeIf { it.active && !it.waitingForAnswer }?.let {
-                                com.echoledger.mobile.ui.v2.assist.CardCall(it.elapsedMs, it.who, it.source)
+                                com.echoledger.mobile.ui.v2.assist.CardCall(it.elapsedMs, it.who.takeIf { namesCaller.value }, it.source)
                             }
                         },
                         // After the call, Close on screen help's answers: the card goes (a newer session's card stays).
@@ -210,6 +214,16 @@ internal object AssistCardWindow {
         params = layout
         showing = adapter
         return true
+    }
+
+    /** The person signs out, or somebody else signs in over them: nothing of their card stays, whether its session runs or not. */
+    fun personLeft() {
+        running = null
+        away = null
+        ending = null
+        stays = null
+        endSession()
+        hide()
     }
 
     /** The session ended: the card's Private or Visible choice ends with it. */

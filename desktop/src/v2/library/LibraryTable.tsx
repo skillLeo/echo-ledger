@@ -11,7 +11,8 @@ import { Badge, Icon, Icons, PickBox } from "../components";
 import { RECOVERED_CHIP } from "../../lib/recovered";
 import type { MenuItem } from "../components/Menu";
 import { SourceAvatar, sourceOneWords } from "./SourceAvatar";
-import { groupTitle } from "./model";
+import { groupTitle, rowModel } from "./model";
+import { RowMetaText, WayLine } from "./RecordingRow";
 import { t } from "../../i18n";
 
 export type Layout = "list" | "table";
@@ -75,16 +76,19 @@ function deviceWords(device: string): string {
   }
 }
 
-function cell(item: LibraryItem, column: Column, views: ViewsSummary | null): ReactNode {
+function cell(item: LibraryItem, column: Column, views: ViewsSummary | null, again: ReactNode): ReactNode {
   switch (column) {
     case "date": return rowDate(item.started_at);
     case "length": return <span className="el-num">{formatDuration(item.duration_ms)}</span>;
     case "app": return <span dir="auto">{sourceOneWords(item)}</span>;
     case "project": return item.client?.name ?? t("No project");
     case "status": {
-      // A ready transcript whose default view is still written: "Converting to Roman Urdu… 60%" (U19).
+      // On its way: the ring and the words of the list's row ("Uploading… 42%", "Converting to Roman Urdu… 60%", U19).
+      const r = rowModel(item, undefined, views);
+      if (r.way) return <WayLine item={item} r={r} />;
+      // One that failed: the sign, the words and the Try again of the list's row.
+      if (r.state?.tone === "danger") return <span className="el-converting"><RowMetaText r={r} />{again}</span>;
       const converting = itemState(item) === "ready" ? rowViewsLine(views) : null;
-      if (converting?.state === "making") return <span className="el-converting"><span className="el-spinner" aria-hidden="true" />{converting.text}</span>;
       if (converting?.state === "failed") return <span className="el-converting el-converting--danger" data-testid="table-convert-failed"><Icon icon={Icons.ErrorIcon} size="sm" />{converting.text}</span>;
       return statusWords(itemState(item));
     }
@@ -101,7 +105,7 @@ export function columnsMenu(columns: readonly Column[], onChange: (c: Column[]) 
   }));
 }
 
-export function LibraryTable({ groups, columns, collapsed, onFold, selecting, picked, onRow, onRowMenu, onRowPointerDown, rowActions, recovered, viewsOf, onPick, onPickAll }: {
+export function LibraryTable({ groups, columns, collapsed, onFold, selecting, picked, onRow, onRowMenu, onRowPointerDown, rowActions, recovered, viewsOf, onPick, onPickAll, again }: {
   /** A checkbox before each row that picks it (the Library: no Select button); Shift ticks the range. */
   onPick?: (item: LibraryItem, e: MouseEvent<HTMLInputElement>) => void;
   /** The header's box: every row shown picked, or none (mixed while some are). */
@@ -121,6 +125,8 @@ export function LibraryTable({ groups, columns, collapsed, onFold, selecting, pi
   /** A press that may become a drag onto a project or the Inbox (lib/dragMove.ts), as a list row. */
   onRowPointerDown?: (item: LibraryItem, e: PointerEvent<HTMLButtonElement>) => void;
   rowActions: (item: LibraryItem) => ReactNode;
+  /** A failed recording's Try again (tryAgain.tsx). */
+  again?: (item: LibraryItem) => ReactNode;
 }) {
   const span = columns.length + 2 + (onPick ? 1 : 0);
   return (
@@ -177,7 +183,7 @@ export function LibraryTable({ groups, columns, collapsed, onFold, selecting, pi
                     </button>
                     {recovered?.has(item.id) && <Badge tone="accent">{t(RECOVERED_CHIP)}</Badge>}
                   </td>
-                  {columns.map((c) => <td key={c} dir="auto">{cell(item, c, viewsOf ? viewsOf(item) : item.transcript?.views ?? null)}</td>)}
+                  {columns.map((c) => <td key={c} dir="auto">{cell(item, c, viewsOf ? viewsOf(item) : item.transcript?.views ?? null, again?.(item))}</td>)}
                   <td className="el-table__actions">{selecting ? null : rowActions(item)}</td>
                 </tr>
               );

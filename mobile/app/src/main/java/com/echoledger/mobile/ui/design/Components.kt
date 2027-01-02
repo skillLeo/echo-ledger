@@ -315,7 +315,14 @@ fun SearchPill(placeholder: String, onClick: () -> Unit, modifier: Modifier = Mo
  * with brand text and the number of choices.
  */
 @Composable
-fun EchoFilterChip(label: String, active: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier, count: Int = 0) {
+fun EchoFilterChip(
+    label: String,
+    active: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    count: Int = 0,
+    enabled: Boolean = true
+) {
     val c = LocalEchoColors.current
     val shape = RoundedCornerShape(Radius.sm)
     Row(
@@ -325,7 +332,7 @@ fun EchoFilterChip(label: String, active: Boolean, onClick: () -> Unit, modifier
             .clip(shape)
             .background(if (active) c.accentSoft else Color.Transparent)
             .border(BorderStroke(1.dp, if (active) Color.Transparent else c.borderStrong), shape)
-            .combinedClickable(role = Role.Checkbox, onClick = onClick)
+            .combinedClickable(enabled = enabled, role = Role.Checkbox, onClick = onClick)
             .semantics { selected = active }
             .padding(horizontal = Space.s3),
         verticalAlignment = Alignment.CenterVertically
@@ -339,7 +346,11 @@ fun EchoFilterChip(label: String, active: Boolean, onClick: () -> Unit, modifier
                 label
             },
             style = LocalEchoType.current.labelM,
-            color = if (active) c.accentText else c.textMuted,
+            color = when {
+                !enabled -> c.textFaint
+                active -> c.accentText
+                else -> c.textMuted
+            },
             maxLines = 1
         )
     }
@@ -387,7 +398,9 @@ fun RecordingRow(
     /** 56 dp with a smaller tile (since v1.6, the Library's Density Compact). */
     compact: Boolean = false,
     /** At the row's end after the time (since v1.8.1: an upload's ⋮ menu). */
-    trailing: (@Composable () -> Unit)? = null
+    trailing: (@Composable () -> Unit)? = null,
+    /** [meta] says a day with its year: it takes all the lines it needs and is never cut. */
+    metaWhole: Boolean = false
 ) {
     val c = LocalEchoColors.current
     val type = LocalEchoType.current
@@ -447,7 +460,9 @@ fun RecordingRow(
             Spacer(Modifier.width(Space.s3))
             // P-028: at 150 % text and more the title takes two lines and the time moves under it, into the meta line,
             // so the title has the row's width (at 200 % it was cut to "Invoice questi…" beside a wide date).
-            val large = LocalDensity.current.fontScale >= 1.5f
+            // A time with its year is longer: it moves with any text larger than normal.
+            val scale = LocalDensity.current.fontScale
+            val large = scale >= 1.5f || (scale > 1f && saysItsYear(time))
             Column(Modifier.weight(1f)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
@@ -495,7 +510,7 @@ fun RecordingRow(
                         meta,
                         style = type.labelM.copy(fontWeight = FontWeight.Normal),
                         color = metaColor,
-                        maxLines = 1,
+                        maxLines = if (metaWhole) Int.MAX_VALUE else 1,
                         overflow = TextOverflow.Ellipsis
                     )
                 }

@@ -90,7 +90,7 @@ class AssistHubPrepTest {
         }
         api.start()
         closing += api
-        return ApiClient(api.url("/").toString(), emptyList(), "7|token")
+        return ApiClient(api.url("/").toString(), emptyList(), "7|token", whose = AssistHub.whose)
     }
 
     private fun json(code: Int, body: String) =
@@ -104,14 +104,14 @@ class AssistHubPrepTest {
     fun `a prep is armed from its window's start until its end, and only that prep is let go`() {
         var now = 1_000L
         AssistHub.now = { now }
-        AssistHub.arm("p1", 0, 5_000)
+        AssistHub.arm("p1", 0, 5_000, AssistHub.whose)
         assertEquals("p1", AssistHub.armedNow())
         AssistHub.disarm("p2")
         assertEquals("p1", AssistHub.armedNow())
         now = 5_000
         assertNull("its time passed", AssistHub.armedNow())
         // A later time: not before its window.
-        AssistHub.arm("p1", 8_000, 9_000)
+        AssistHub.arm("p1", 8_000, 9_000, AssistHub.whose)
         assertNull(AssistHub.armedNow())
         now = 8_000
         assertEquals("p1", AssistHub.armedNow())
@@ -122,9 +122,10 @@ class AssistHubPrepTest {
     @Test
     fun `the arms are rebuilt from the server's times, the ones over left out`() {
         AssistHub.now = { 10_000L }
-        AssistHub.arm("old", 0, 20_000)
+        AssistHub.arm("old", 0, 20_000, AssistHub.whose)
         AssistHub.rearm(
-            listOf(AssistHub.Armed("p1", 9_000, 12_000), AssistHub.Armed("gone", 0, 9_000), AssistHub.Armed("p2", 50_000, 60_000))
+            listOf(AssistHub.Armed("p1", 9_000, 12_000), AssistHub.Armed("gone", 0, 9_000), AssistHub.Armed("p2", 50_000, 60_000)),
+            AssistHub.whose
         )
         assertEquals(listOf("p1", "p2"), AssistHub.armed.value.map { it.prepId })
         assertEquals("p1", AssistHub.armedNow())
@@ -143,7 +144,7 @@ class AssistHubPrepTest {
     fun `a start on the call uses the armed prep, it is read, its brief and style reach the session, and it is let go`() = runBlocking {
         val api = server()
         AssistHub.recordingSession("rec-1")
-        AssistHub.arm("p1", 0, System.currentTimeMillis() + 60_000)
+        AssistHub.arm("p1", 0, System.currentTimeMillis() + 60_000, AssistHub.whose)
         val started = AssistHub.start(api, emptyList(), scope)
         assertTrue(started is AssistHub.Start.Started)
         assertEquals("/api/assist/preps/p1", next().url.encodedPath)

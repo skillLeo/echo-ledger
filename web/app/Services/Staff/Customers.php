@@ -6,6 +6,7 @@ namespace App\Services\Staff;
 
 use App\Enums\WorkspaceRole;
 use App\Filament\Auth\EditProfile;
+use App\Filament\Support\ConsoleDates;
 use App\Mail\SecurityChangeMail;
 use App\Models\AdminNote;
 use App\Models\CaptureSession;
@@ -85,7 +86,7 @@ final class Customers
             return 'Trial, '.Str::plural('day', Trials::daysLeft($end), true).' left';
         }
 
-        return 'Trial ended '.$workspace->trial_ends_at->copy()->setTimezone($this->settings->displayTimezone())->format('M j');
+        return 'Trial ended '.ConsoleDates::day($workspace->trial_ends_at->copy()->setTimezone($this->settings->displayTimezone()), 'en');
     }
 
     /** "Active", "Suspended", "Not confirmed", "Being deleted". */

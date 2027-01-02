@@ -13,7 +13,7 @@ use App\Services\Assist\AssistRoutes;
 use App\Services\Assist\Http\Pricing;
 use App\Services\Assist\Http\Prompt\Prompt;
 use App\Services\CredentialVault;
-use App\Services\Madad\CompanyRoom;
+use App\Services\Usage\AiClient;
 use App\Services\Usage\AiRest;
 use App\Services\Usage\AiResting;
 use Psr\Http\Client\ClientInterface;
@@ -58,7 +58,7 @@ class AnthropicModels
             throw new ModelFailure(ModelFailure::RESTING);
         }
         $deadline = new Deadline($request->firstTokenSeconds, $request->stallSeconds);
-        $stream = $this->open($this->client($key, $this->transport ?? new TimedTransport($deadline)), $request);
+        $stream = $this->open($key, $this->transport ?? new TimedTransport($deadline), $request);
         // Closes the response once this generator ends or is destroyed. Not a `finally`: PHP 8.3.30+ and 8.4.17+ can
         // crash when they destroy a suspended generator that has one.
         $closer = new class($stream)
@@ -274,7 +274,7 @@ class AnthropicModels
 
     protected function client(string $key, ClientInterface $transport): Client
     {
-        return new Client(apiKey: $key, requestOptions: ['transporter' => $transport, 'streamingTransporter' => $transport, 'maxRetries' => 0, 'middleware' => [CompanyRoom::listener()]]);
+        return AiClient::over($transport, $key);
     }
 
     /**
@@ -282,8 +282,9 @@ class AnthropicModels
      *
      * @return BaseStream<mixed>
      */
-    private function open(Client $client, ModelRequest $request): BaseStream
+    private function open(string $key, ClientInterface $transport, ModelRequest $request): BaseStream
     {
+        $client = $this->client($key, $transport);
         $params = self::params($request);
         for ($attempt = 0; ; $attempt++) {
             try {

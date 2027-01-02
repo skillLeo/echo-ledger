@@ -272,6 +272,6 @@ describe("speakers on the classic page", () => {
     expect(within(panel).getByLabelText("Name for Client")).toHaveValue("Omar");
     fireEvent.change(within(panel).getByLabelText("Name for Me"), { target: { value: "Sana" } });
     fireEvent.click(within(panel).getByRole("button", { name: "Save names" }));
-    await waitFor(() => expect(callsOf("speakers_rename")).toEqual([{ sessionId: "a", names: { Me: "Sana" }, rememberForClient: false }]));
+    await waitFor(() => expect(callsOf("speakers_rename")).toEqual([{ sessionId: "a", transcriptId: "tr-a", names: { Me: "Sana" }, rememberForClient: false }]));
   });
 });

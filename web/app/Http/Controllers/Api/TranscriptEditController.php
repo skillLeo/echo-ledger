@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers\Api;
 
+use App\Enums\DevicePlatform;
 use App\Exceptions\ApiError;
 use App\Http\Controllers\Controller;
 use App\Http\Resources\TranscriptResource;
@@ -24,7 +25,10 @@ final class TranscriptEditController extends Controller
 {
     public function __construct(private readonly TranscriptEditor $editor, private readonly RememberedNames $names) {}
 
-    /** PATCH /api/transcripts/{id}: new text for some segments (timings stay). */
+    /**
+     * PATCH /api/transcripts/{id}: new text for some segments (timings stay). Since 2.0.0-dk `was`, the words that stood there in
+     * front of the person: when others do by now, nothing is saved and the 409 has them (TranscriptEditor::assertSeen).
+     */
     public function update(Request $request, string $id): JsonResponse
     {
         $data = $request->validate([
@@ -32,22 +36,27 @@ final class TranscriptEditController extends Controller
             'edits.*' => ['array'],
             'edits.*.index' => ['required', 'integer', 'min:0'],
             'edits.*.text' => ['required', 'string', 'max:'.TranscriptEditor::MAX_SEGMENT_CHARS],
+            'edits.*.was' => ['sometimes', 'nullable', 'string', 'max:'.TranscriptEditor::MAX_SEEN_CHARS],
         ]);
-        $edits = [];
+        $edits = $was = [];
         foreach ($data['edits'] as $edit) {
             $edits[(int) $edit['index']] = (string) $edit['text'];
+            // Of two edits of one line the last text counts, and the words that stood there before the first one.
+            if (array_key_exists('was', $edit)) {
+                $was[(int) $edit['index']] ??= (string) $edit['was'];
+            }
         }
         $transcript = $this->transcript($request, $id);
         $before = [];
         foreach (array_keys($edits) as $index) {
             $before[$index] = (string) (($transcript->segments ?? [])[$index]['text'] ?? '');
         }
-        $saved = $this->editor->edit($transcript, $edits, $this->author($request));
+        /** @var Device $device */
+        $device = $request->user();
+        $saved = $this->editor->edit($transcript, $edits, $this->author($request), was: $was, isAndroid: $device->platform === DevicePlatform::Android);
         // Since v1.4: for a client's recording, the words changed are offered as rules for that client.
         $client = $saved->captureSession->client;
         $learn = $client === null ? [] : TranscriptEditor::learnable($before, $edits, TextReplacements::rules($client->replacements));
-        /** @var Device $device */
-        $device = $request->user();
         if ($client !== null && $this->names->isOn($device->user, (int) $client->workspace_id)) {
             $learn = $this->names->offered($client, $learn);
         }
@@ -79,7 +88,7 @@ final class TranscriptEditController extends Controller
             'match_case' => ['sometimes', 'boolean'],
             'whole_word' => ['sometimes', 'boolean'],
         ]);
-        [$transcript, $count] = $this->editor->replace(
+        [$transcript, $count, $left] = $this->editor->replace(
             $this->transcript($request, $id),
             (string) $data['find'],
             (string) ($data['replace'] ?? ''),
@@ -88,7 +97,8 @@ final class TranscriptEditController extends Controller
             $this->author($request),
         );
 
-        return response()->json(['replaced' => $count, 'transcript' => (new TranscriptResource($transcript))->resolve($request)]);
+        // `left` only when there is something to tell: lines that stay as they are because they would get too long.
+        return response()->json(['replaced' => $count, ...($left > 0 ? ['left' => $left] : []), 'transcript' => (new TranscriptResource($transcript))->resolve($request)]);
     }
 
     /** POST /api/transcripts/{id}/restore: back to the provider's original text. */
@@ -108,11 +118,13 @@ final class TranscriptEditController extends Controller
     /**
      * PUT /api/sessions/{id}/speakers: rename speakers, optionally remembered for the session's client. An empty name
      * removes the rename; null leaves that speaker as it is (BW-123): the desktop up to 2.2.0 sends every speaker, and null
-     * for each blank field, also when it had not read the names yet.
+     * for each blank field, also when it had not read the names yet. `transcript_id`: the version in front of the person, whose
+     * voices the names are for; when the recording shows another one by now, nothing is saved.
      */
     public function speakers(Request $request, string $id): JsonResponse
     {
         $data = $request->validate([
+            'transcript_id' => ['sometimes', 'nullable', 'string', 'max:40'],
             'names' => ['required', 'array', 'min:1', 'max:20'],
             'names.*' => ['present', 'nullable', 'string', 'max:'.TranscriptEditor::MAX_SPEAKER_CHARS],
             'remember_for_client' => ['sometimes', 'boolean'],
@@ -130,8 +142,9 @@ final class TranscriptEditController extends Controller
             Log::warning('Speaker names left as they are, the app sent null for them', ['kept' => $kept, 'sent' => count($data['names']), 'app' => $request->user()?->app_version]);
         }
         $rename = array_diff_key($data['names'], $blank);
-        $names = $rename === [] ? $this->editor->speakerNames($session)
-            : $this->editor->renameSpeakers($session, $rename, (bool) ($data['remember_for_client'] ?? false));
+        $version = $data['transcript_id'] ?? null;
+        $names = $rename === [] && $version === null ? $this->editor->speakerNames($session)
+            : $this->editor->renameSpeakers($session, $rename, (bool) ($data['remember_for_client'] ?? false), $version);
 
         return response()->json(['speaker_names' => (object) $names]);
     }

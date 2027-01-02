@@ -1,4 +1,5 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import { onDay } from "../../test/day";
 import type { WindowLang } from "../words";
 import { beforeFrom, findPlaces, whereAnswer, type BeforeAnswer, type Choices } from "./beforeAnswer";
 
@@ -21,6 +22,8 @@ const texts = (more: Partial<BeforeAnswer> = {}, lang: WindowLang = "en") => bef
 const [promise, yes, offer] = answer.open;
 
 describe("the server's answer before a call", () => {
+  onDay(new Date(2026, 11, 28, 12));
+
   it("has the sentences in the language of the calls, with their meaning in the window's own", () => {
     const item = { id: "s0", lang: "ar", text: "متى ستصل الدفعة؟", meaning: { en: "When will the payment come?", ur: "ادائیگی کب آئے گی؟" } } as const;
     const of = (sentences: BeforeAnswer["sentences"], lang: WindowLang = "en") => beforeFrom({ ...answer, sentences }, lang).sentences;
@@ -45,6 +48,9 @@ describe("the server's answer before a call", () => {
     expect(texts({ open: [{ ...promise, by: "me", times: 1, late: true }, { ...promise, times: undefined, due: undefined }, { ...promise, by: undefined, times: 1, due: undefined }] })).toEqual([
       "Logo payment: you promised it, it was due Sunday 27 December", "Logo payment: James promised it", "Logo payment: promised",
     ]);
+    // A day of another year has its year.
+    vi.setSystemTime(new Date(2027, 0, 2, 12));
+    expect(texts({ open: [{ ...promise, by: "me", times: 1, late: true }] })).toEqual(["Logo payment: you promised it, it was due Sunday 27 December 2026"]);
   });
 
   it("never shows a yes or an offer without its value, nor a kind it does not know", () => {

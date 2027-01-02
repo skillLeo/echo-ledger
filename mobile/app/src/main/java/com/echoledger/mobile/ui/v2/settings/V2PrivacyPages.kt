@@ -41,6 +41,7 @@ import com.echoledger.mobile.ui.Method
 import com.echoledger.mobile.ui.REASON_NO_SCREEN_LOCK
 import com.echoledger.mobile.ui.REASON_SECURITY_UPDATE
 import com.echoledger.mobile.ui.lockAvailability
+import com.echoledger.mobile.ui.rememberUnlockFirst
 import com.echoledger.mobile.ui.rememberUnlockPrompter
 import com.echoledger.mobile.ui.v2.components.EchoBanner
 import com.echoledger.mobile.ui.v2.components.EchoBannerKind
@@ -72,9 +73,9 @@ private fun Note(words: String, modifier: Modifier = Modifier) {
 /**
  * App lock (Privacy & security, IA 5.4). The lock is the phone's own screen lock (fingerprint, face, PIN, pattern or
  * password; the app keeps no PIN of its own): without one, why not and Open security settings, where the PIN is set or
- * changed (checked again on coming back). Turning the lock on asks for an unlock first and stays off if it's refused;
- * when on, Lock after and Hide content; when off, Hide recording titles on the widget. Reset to defaults asks first.
- * Every control and state of today's page (PrivacyPagesParityTest).
+ * changed (checked again on coming back). Turning the lock on or off asks for an unlock first and changes nothing if it's
+ * refused; when on, Lock after and Hide content; when off, Hide recording titles on the widget. Reset to defaults asks first,
+ * and for an unlock too while the lock is on. Every control and state of today's page (PrivacyPagesParityTest).
  */
 @Composable
 fun AppLockPage(
@@ -93,7 +94,7 @@ fun AppLockPage(
     val prompter = LocalUnlockPrompter.current ?: rememberUnlockPrompter()
     val available = availability.method != Method.None
     val on = settings.appLockEnabled && available
-    var prompting by remember { mutableStateOf(false) }
+    val unlockFirst = rememberUnlockFirst(prompter, lockIsOn = on)
     val title = stringResource(R.string.v2_set_page_lock)
     // With the lock on the widget shows no recordings, so its titles matter only while it's off.
     val widgetTitles: @Composable () -> Unit = {
@@ -109,17 +110,7 @@ fun AppLockPage(
         EchoGroupCard(Modifier.padding(top = EchoTokens.Space.s8)) {
             EchoSwitch(
                 checked = on,
-                onCheckedChange = { wanted ->
-                    if (!wanted) {
-                        update { it.copy(appLockEnabled = false) }
-                    } else if (prompter != null && !prompting) {
-                        prompting = true
-                        prompter.prompt { ok ->
-                            prompting = false
-                            if (ok) update { it.copy(appLockEnabled = true) }
-                        }
-                    }
-                },
+                onCheckedChange = { wanted -> unlockFirst { update { it.copy(appLockEnabled = wanted) } } },
                 label = stringResource(R.string.v2_priv_lock_title),
                 supporting = stringResource(R.string.v2_priv_lock_line),
                 enabled = available && prompter != null,
@@ -162,7 +153,7 @@ fun AppLockPage(
         } else if (!available) {
             EchoGroupCard { widgetTitles() }
         }
-        PageReset("lock", title, update)
+        PageReset("lock", title, update, first = if (on) unlockFirst else null)
     }
 }
 

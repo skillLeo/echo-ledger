@@ -463,7 +463,7 @@ pub async fn madad_who(window: WebviewWindow) -> AppResult<Value> {
     let state = window.state::<AppState>();
     let known = {
         let info = state.capture.info().filter(|info| info.mode == RecordingMode::Call);
-        let caller = info.as_ref().and_then(|info| state.recording_caller.of(&info.client_ref));
+        let caller = info.as_ref().and_then(|info| crate::actions::caller_here(&state, &info.client_ref));
         known(info.as_ref().map(|info| info.source_app.as_str()), caller.as_ref())
     };
     state.api()?.who_may_be_on_the_call(&known).await.map_err(for_page)

@@ -312,7 +312,7 @@ class AssistTransportsTest {
                 }
             }
         }
-        val client = ApiClient(api.url("/").toString(), emptyList(), "7|token")
+        val client = ApiClient(api.url("/").toString(), emptyList(), "7|token", whose = AssistHub.whose)
         AssistHub.recordingSession("rec-1")
         // The phone offers the relay first; the server falls back to HTTP mode, which needs no relay pins.
         val started = AssistHub.start(client, emptyList(), scope) as AssistHub.Start.Started
@@ -339,7 +339,7 @@ class AssistTransportsTest {
         AssistHub.recordingSession("rec-1")
 
         val old = rest(426 to """{"code":"app_update_required","message":"Live Assist needs the latest version of the app."}""", requests)
-        val tooOld = AssistHub.start(ApiClient(old.url("/").toString(), emptyList(), "7|token"), pins, scope)
+        val tooOld = AssistHub.start(ApiClient(old.url("/").toString(), emptyList(), "7|token", whose = AssistHub.whose), pins, scope)
         assertEquals(AssistHub.Start.UpdateApp, tooOld)
         val offered = Json.parseToJsonElement(requests.poll(5, TimeUnit.SECONDS)!!.body!!.utf8()).jsonObject
         assertEquals(listOf("relay", "http"), offered["transports"]!!.jsonArray.map { it.jsonPrimitive.content })
@@ -347,7 +347,7 @@ class AssistTransportsTest {
         // Without relay pins the phone still offers the relay first, so an app too old reads the same.
         assertEquals(
             AssistHub.Start.UpdateApp,
-            AssistHub.start(ApiClient(old.url("/").toString(), emptyList(), "7|token"), emptyList(), scope)
+            AssistHub.start(ApiClient(old.url("/").toString(), emptyList(), "7|token", whose = AssistHub.whose), emptyList(), scope)
         )
         val again = Json.parseToJsonElement(requests.poll(5, TimeUnit.SECONDS)!!.body!!.utf8()).jsonObject
         assertEquals(listOf("relay", "http"), again["transports"]!!.jsonArray.map { it.jsonPrimitive.content })
@@ -357,7 +357,7 @@ class AssistTransportsTest {
                 503 to """{"code":"relay_unavailable","message":"Live Assist can't connect right now. Try again in a few minutes."}""",
                 requests
             )
-        val relayDown = AssistHub.start(ApiClient(down.url("/").toString(), emptyList(), "7|token"), pins, scope)
+        val relayDown = AssistHub.start(ApiClient(down.url("/").toString(), emptyList(), "7|token", whose = AssistHub.whose), pins, scope)
         assertEquals(AssistHub.Start.CantConnect, relayDown)
         assertNull(AssistHub.active.value)
         assertFalse(requests.any { it.url.encodedPath.endsWith("/end") })

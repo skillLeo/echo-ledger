@@ -23,11 +23,20 @@ function fakeClientAi(): object
         /** @var list<array{0: string, 1: mixed}> */
         public array $calls = [];
 
+        /** Runs while the brief is being written. */
+        public ?Closure $duringBrief = null;
+
+        /** @var array<string, list<array<string, mixed>>>|null other notes than the fixed ones */
+        public ?array $sections = null;
+
+        /** @var list<array{line: int, from: string, to: string, reason: string}>|null other fixes than the fixed ones */
+        public ?array $fixes = null;
+
         public function callNotes(string $clientName, array $brief, array $lines, string $language): array
         {
             $this->calls[] = ['notes', $lines];
 
-            return ['sections' => [
+            return ['sections' => $this->sections ?? [
                 'asked_for' => [['text' => 'A login page', 'lines' => [1], 'verify' => false]],
                 'changes' => [['text' => 'Dark mode', 'lines' => [2], 'verify' => false, 'kind' => 'add']],
                 'new_items' => [],
@@ -42,6 +51,7 @@ function fakeClientAi(): object
         public function brief(string $clientName, array $documents, array $callNotes): array
         {
             $this->calls[] = ['brief', ['documents' => $documents, 'notes' => $callNotes]];
+            $this->duringBrief?->__invoke();
 
             return ['sections' => ['goal' => 'An online shop', 'scope' => ['Login', ' '], 'constraints' => [], 'deadlines' => ['Nov 15'], 'budget' => [], 'people' => ['Ali (owner)'], 'glossary' => []],
                 'input_tokens' => 5_000, 'output_tokens' => 500, 'model' => 'claude-sonnet-5-5'];
@@ -73,7 +83,7 @@ function fakeClientAi(): object
         {
             $this->calls[] = ['fixes', $terms];
 
-            return ['fixes' => [
+            return ['fixes' => $this->fixes ?? [
                 ['line' => 1, 'from' => 'login page', 'to' => 'Login page', 'reason' => 'product name'],
                 // Not in that line: dropped.
                 ['line' => 0, 'from' => 'La ravel', 'to' => 'Laravel', 'reason' => 'framework'],

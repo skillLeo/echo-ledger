@@ -21,6 +21,8 @@ import androidx.lifecycle.setViewTreeLifecycleOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import com.echoledger.mobile.EchoLedgerApp
 import com.echoledger.mobile.MainActivity
+import com.echoledger.mobile.account.asSeenHere
+import com.echoledger.mobile.account.isReadableHere
 import com.echoledger.mobile.calls.CallChoice
 import com.echoledger.mobile.calls.CallChoice.Pick
 import com.echoledger.mobile.calls.CallLines
@@ -125,7 +127,10 @@ object DecisionPopup {
     /** The app the card last opened for: where a Deleted line held behind it shows once the card goes. */
     private var lastApp: Context? = null
 
-    /** A choice made on the card, counted toward "Always do this?" only once its line closes without Undo. */
+    /**
+     * A choice made on the card, counted toward "Always do this?" only once its line closes without Undo; never one about a
+     * call that somebody else made on this phone.
+     */
     private var picked: Pick? = null
 
     /** This card's question and line times: 8 s and 5 s, or longer when the phone asks for more time. */
@@ -207,12 +212,14 @@ object DecisionPopup {
             return true
         }
         val settings = settings(app)
-        val always = CallChoice.alwaysOffer(settings)
-        val hint = !settings.callChoiceHintShown
+        // What becomes of somebody else's call is no habit of the person who is here: nothing is offered or explained on it.
+        val mine = rec.isReadableHere(app)
+        val always = CallChoice.alwaysOffer(settings)?.takeIf { mine }
+        val hint = !settings.callChoiceHintShown && mine
         if (hint || always != null) {
             update(app) { if (hint) it.copy(callChoiceHintShown = true) else it.copy(callChoiceAlwaysOffered = true) }
         }
-        val question = CallCardScreen.Ask(callCardTitle(app.resources, rec), rec.durationMs, rec.sourceApp, hint, always.takeIf { !hint })
+        val question = ask(app, rec).copy(hint = hint, always = always.takeIf { !hint })
         if (isShowing) {
             // A kept call's line gives way to the new question (one line at a time); its choice counts as made.
             commitPick(app)
@@ -288,7 +295,7 @@ object DecisionPopup {
         val app = context.applicationContext
         teardown()
         val shown = when (mode) {
-            Mode.ASK -> CallCardScreen.Ask(callCardTitle(app.resources, rec), rec.durationMs, rec.sourceApp)
+            Mode.ASK -> ask(app, rec)
             Mode.TRANSCRIBING -> CallCardScreen.Done(Pick.TRANSCRIBE)
             Mode.AUDIO -> CallCardScreen.Done(Pick.AUDIO)
             Mode.DELETED -> CallCardScreen.Done(Pick.DELETE)
@@ -296,6 +303,10 @@ object DecisionPopup {
         }
         return open(app, rec, themeMode, shown)
     }
+
+    /** The question about [rec], as whoever is signed in may see the call ([asSeenHere]). */
+    private fun ask(app: Context, rec: LocalRecording) =
+        CallCardScreen.Ask(callCardTitle(app.resources, rec.asSeenHere(app)), rec.durationMs, rec.sourceApp)
 
     private fun modeOf(shown: CallCardScreen): Mode = when (shown) {
         is CallCardScreen.Ask -> Mode.ASK
@@ -508,7 +519,7 @@ object DecisionPopup {
 
     internal fun transcribe(app: Context) {
         val rec = current ?: return
-        val counted = showingMode == Mode.ASK
+        val counted = showingMode == Mode.ASK && rec.isReadableHere(app)
         if (home(app) != Home.CARD) return out(app, rec, Pick.TRANSCRIBE, counted)
         picked = if (counted) Pick.TRANSCRIBE else null
         go(app, Mode.TRANSCRIBING, CallCardScreen.Done(Pick.TRANSCRIBE))
@@ -517,16 +528,18 @@ object DecisionPopup {
 
     internal fun audio(app: Context, chosen: Boolean) {
         val rec = current ?: return
-        if (home(app) != Home.CARD) return out(app, rec, Pick.AUDIO, counted = chosen)
-        picked = if (chosen) Pick.AUDIO else null
+        val counted = chosen && rec.isReadableHere(app)
+        if (home(app) != Home.CARD) return out(app, rec, Pick.AUDIO, counted)
+        picked = if (counted) Pick.AUDIO else null
         go(app, Mode.AUDIO, CallCardScreen.Done(Pick.AUDIO))
         step(app, { Decisions.keepFor(app, rec.id, transcribe = false, uploadAfterMs = doneMs, widget = false) })
     }
 
     internal fun delete(app: Context) {
         val rec = current ?: return
-        if (home(app) != Home.CARD) return out(app, rec, Pick.DELETE, counted = true)
-        picked = Pick.DELETE
+        val counted = rec.isReadableHere(app)
+        if (home(app) != Home.CARD) return out(app, rec, Pick.DELETE, counted)
+        picked = if (counted) Pick.DELETE else null
         go(app, Mode.DELETED, CallCardScreen.Done(Pick.DELETE))
         // The file waits for the line and a little longer; this process applies it only while its Undo is reachable.
         val afterMs = doneMs + Decisions.DISCARD_GRACE_MS
@@ -543,8 +556,7 @@ object DecisionPopup {
         picked = null
         // A moved line's choice (the rest of an app's Deleted line on the card) no longer counts either.
         choices.remove(rec.id)
-        val question = CallCardScreen.Ask(callCardTitle(app.resources, rec), rec.durationMs, rec.sourceApp)
-        go(app, Mode.ASK, question)
+        go(app, Mode.ASK, ask(app, rec))
         step(app, {
             if (was == Mode.DELETED) Decisions.undoDiscard(app, rec.id, widget = false) else Decisions.undoKeep(app, rec.id, widget = false)
         }) { back ->

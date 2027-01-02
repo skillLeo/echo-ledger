@@ -124,6 +124,32 @@ data class LocalRecording(
     val pickedFile: String? = null
 )
 
+/** Whether [reader] ([AppSettings.reader]) may read what this recording says of itself ([com.echoledger.mobile.core.Owner.mayRead]). */
+fun LocalRecording.isReadableBy(reader: com.echoledger.mobile.core.Owner?): Boolean =
+    com.echoledger.mobile.core.Owner.mayRead(owner, reader)
+
+/**
+ * This recording as [reader] may see it. One of somebody else's stays in every list with its app, its day and its length, and
+ * says no more: no title, nobody's name or number, no project, no language and no word. Only a picture of it: what is stored
+ * stays whole, and its own person finds all of it again.
+ */
+fun LocalRecording.asSeenBy(reader: com.echoledger.mobile.core.Owner?): LocalRecording = if (isReadableBy(reader)) {
+    this
+} else {
+    copy(
+        title = null,
+        clientId = null,
+        pickedFile = null,
+        callerName = null,
+        callerSource = null,
+        callerNumber = null,
+        language = null,
+        languageMarks = emptyList(),
+        liveSegments = emptyList(),
+        markers = emptyList()
+    )
+}
+
 /**
  * Encrypted recordings live in `noBackupFilesDir/recordings/<id>.elr` (Tink streaming AEAD) with a JSON metadata file.
  * Never a shared folder. Plain sound exists only while it is recorded and until it is saved here, in the app's own

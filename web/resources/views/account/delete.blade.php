@@ -8,7 +8,7 @@
         <h1>{{ __('Delete your account') }}</h1>
         @if ($user === null)
             <div class="card">
-                <p style="margin: 0;">{{ __('Deleting your :brand account erases, after 7 days, everything only it owns: your recordings with their audio, transcripts and screens, your projects with their files and notes, and your devices. Recordings you sent to teammates stay in their libraries.', ['brand' => \App\Support\Brand::name()]) }}</p>
+                <p style="margin: 0;">{{ __('Deleting your :brand account erases, after 7 days, everything only it owns: your recordings with their audio, transcripts and screens, your projects with their files and notes, and your devices.', ['brand' => \App\Support\Brand::name()]) }} {{ __('A recording you sent that a teammate saved stays with that teammate.') }}</p>
                 <p class="hint">{!! __('Until then you can change your mind: sign in and choose "Keep my account". To keep a copy first, use Settings → Privacy & data → Export my data in the console.') !!}</p>
                 <div class="actions"><a class="button" href="{{ route('account.delete', ['sign_in' => 1]) }}">{{ __('Sign in to continue') }}</a></div>
             </div>

@@ -53,7 +53,7 @@ describe("the recording page's right-click menus (UX-22)", () => {
     fireEvent.click(within(menu).getByRole("menuitem", { name: "Merge with" }));
     fireEvent.click(within(screen.getByRole("menu", { name: "Merge with" })).getByRole("menuitem", { name: "Me" }));
     await act(flushAsync);
-    expect(callsOf("speakers_rename")).toEqual([{ sessionId: "bilal", names: { Client: "Me" }, rememberForClient: false }]);
+    expect(callsOf("speakers_rename")).toEqual([{ sessionId: "bilal", transcriptId: "tr-1", names: { Client: "Me" }, rememberForClient: false }]);
   });
 
   it("Merge with sends only the one speaker, with the other's name, and waits until the names are read (BW-123)", async () => {
@@ -74,7 +74,7 @@ describe("the recording page's right-click menus (UX-22)", () => {
     fireEvent.click(within(menuOf("Omar")).getByRole("menuitem", { name: "Merge with" }));
     fireEvent.click(within(screen.getByRole("menu", { name: "Merge with" })).getByRole("menuitem", { name: "Sana" }));
     await act(flushAsync);
-    expect(callsOf("speakers_rename")).toEqual([{ sessionId: "bilal", names: { Client: "Sana" }, rememberForClient: false }]);
+    expect(callsOf("speakers_rename")).toEqual([{ sessionId: "bilal", transcriptId: "tr-1", names: { Client: "Sana" }, rememberForClient: false }]);
   });
 
   it("selected words: Copy · Copy with time | Play from here | Select all (Ask about this waits); on a Mac the system's own menu", async () => {

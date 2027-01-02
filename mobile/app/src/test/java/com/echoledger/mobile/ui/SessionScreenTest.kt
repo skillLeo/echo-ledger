@@ -3,11 +3,16 @@ package com.echoledger.mobile.ui
 import android.content.ClipboardManager
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasText
@@ -33,6 +38,11 @@ import com.echoledger.mobile.testsupport.ServerFixtures
 import com.echoledger.mobile.testsupport.awaitAppIdle
 import com.echoledger.mobile.testsupport.pairLocally
 import com.echoledger.mobile.testsupport.pumpUntil
+import com.echoledger.mobile.testsupport.settle
+import com.echoledger.mobile.util.AppClock
+import com.echoledger.mobile.util.FixedClockRule
+import java.time.Instant
+import java.time.ZoneOffset
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.runBlocking
 import mockwebserver3.MockResponse
@@ -42,11 +52,15 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
+import org.junit.Rule
 import org.junit.Test
 import org.robolectric.annotation.Config
 
-/** The transcript view for one recording: states, copy actions, navigation and deletion. */
+/** The transcript view for one recording: states, copy actions, navigation and deletion. Read on 17 November 2026. */
 class SessionScreenTest : ScreenTest() {
+    @get:Rule
+    val clock = FixedClockRule()
+
     private var backTaps = 0
 
     @Before
@@ -145,6 +159,78 @@ class SessionScreenTest : ScreenTest() {
         compose.onNodeWithText("Hisaab ki baat").assertExists()
     }
 
+    /** As on the new page: in the player's place of a recording somebody sent, why there is nothing to play. */
+    @Test
+    fun `a recording somebody sent says why it has no sound, one's own says nothing`() {
+        serve()
+        val words = listOf(
+            "Only the transcript of this recording was sent to you, not its audio.",
+            "Audio is in the Trash. The transcript stays.",
+            "This audio was deleted for good. The transcript stays.",
+            "Audio is not available (still uploading, deleted, or retention expired)."
+        )
+        // The bookmark comes with the details: once it is there, so is all that they say of the sound.
+        val bookmark = "\"markers\":[{\"id\":\"m1\",\"at_ms\":83000,\"tag\":\"Price\"}],"
+        fun details(url: String?) = ServerFixtures.sessionDetail(url).replace("\"playback_url\"", "$bookmark\"playback_url\"")
+        val kept = details(null)
+        val files = kept.substring(kept.indexOf("\"recordings\""), kept.indexOf("\"transcripts\""))
+        val trashed = kept.replace("\"playback_url\"", "\"audio_deleted_at\":\"2026-10-21T10:00:00+00:00\",\"playback_url\"")
+        val sounds = listOf(
+            kept to words[0],
+            trashed to words[1],
+            trashed.replace(files, "\"recordings\":[],") to words[2],
+            kept.replace("\"status\":\"ready\"", "\"status\":\"uploading\"") to words[3],
+            details("${server.baseUrl}/audio/S1") to null,
+            // The last one is the person's own.
+            kept to null
+        )
+        var at by mutableIntStateOf(-1)
+        show { if (at >= 0) key(at) { SessionScreen(vm, item(), onBack = {}) } }
+        sounds.forEachIndexed { i, (detail, says) ->
+            if (i == sounds.lastIndex) {
+                val mine = ServerFixtures.libraryPage(listOf(ServerFixtures.libraryItem(ServerFixtures.SESSION_ID)))
+                server.on("GET", "/api/library", FakeServer.json(200, mine))
+                settle { app.graph.library.refresh() }
+                pumpUntil("it in the Library") { vm.library.value.any { it.id == ServerFixtures.SESSION_ID } }
+            }
+            server.on("GET", "/api/sessions/${ServerFixtures.SESSION_ID}", FakeServer.json(200, detail))
+            compose.runOnIdle { at = i }
+            compose.waitForIdle()
+            awaitText("1:23 Price")
+            val said = words.filter { compose.onAllNodesWithText(it).fetchSemanticsNodes().isNotEmpty() }
+            assertEquals("sound $i says", listOfNotNull(says), said)
+            // A bookmark plays from its moment: without a sound it is off.
+            val bookmarkChip = compose.onNodeWithText("1:23 Price")
+            if ("\"playback_url\":null" in detail) bookmarkChip.assertIsNotEnabled() else bookmarkChip.assertIsEnabled()
+        }
+    }
+
+    @Test
+    fun `a sent recording whose details did not come says why, with Retry`() {
+        serve(transcriptStatus = 503, transcriptJson = "{}")
+        val detail = "/api/sessions/${ServerFixtures.SESSION_ID}"
+        val problem = "The server had a problem. Try again in a minute."
+        server.on("GET", detail, FakeServer.json(503, "{}"))
+        showSession()
+        // Nothing came at all: one error, with one Retry.
+        awaitText("Couldn't load the transcript")
+        pumpUntil("the details to be asked for") { server.requestsTo("GET", detail).isNotEmpty() }
+        repeat(10) {
+            Thread.sleep(30)
+            compose.waitForIdle()
+        }
+        compose.onAllNodesWithText(problem).assertCountEquals(0)
+        // Its words come, and the details still do not.
+        server.on("GET", "/api/transcripts/.+", FakeServer.json(200, ServerFixtures.transcript()))
+        compose.onNodeWithText("Retry").performClick()
+        awaitText("Hi, thanks for calling.")
+        awaitText(problem)
+        server.on("GET", detail, FakeServer.json(200, ServerFixtures.sessionDetail(playbackUrl = null)))
+        compose.onNodeWithText("Retry").performClick()
+        awaitText("Only the transcript of this recording was sent to you, not its audio.")
+        compose.onAllNodesWithText("Retry").assertCountEquals(0)
+    }
+
     @Test
     fun `call notes are offered on a project's recording only when the plan has AI notes`() {
         serve()
@@ -180,6 +266,15 @@ class SessionScreenTest : ScreenTest() {
 
         compose.onNodeWithText("Untitled").assertIsDisplayed()
         compose.onNodeWithText("Oct 20 · 10:00 AM · 42:10").assertIsDisplayed()
+    }
+
+    @Test
+    fun `read in another year the header says the year of the call`() {
+        AppClock.fix(Instant.parse("2027-01-02T09:00:00Z"), ZoneOffset.UTC)
+        serve()
+        showSession()
+
+        compose.onNodeWithText("Oct 20 2026 · 10:00 AM · 42:10 · Acme Holdings").assertIsDisplayed()
     }
 
     @Test

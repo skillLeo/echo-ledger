@@ -49,7 +49,7 @@ class PrivacyPagesShotsTest : ScreenTest() {
             EchoV2Theme(darkTheme = dark, language = language) {
                 CompositionLocalProvider(
                     LocalEchoToasts provides rememberEchoToastState(),
-                    LocalUnlockPrompter provides UnlockPrompter { it(true) }
+                    LocalUnlockPrompter provides UnlockPrompter { _, done -> done(true) }
                 ) {
                     when (which) {
                         "lock" -> AppLockPage(settings, vm::updateSettings, {}, null, {})

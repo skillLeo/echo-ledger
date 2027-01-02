@@ -4,14 +4,16 @@ import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { useStickyHeight } from "../../lib/stickyHeight";
 import { api, errorMessage, type ExportFormat, type LearnOffer, type MeetingPackFormat, type Segment, type ShareLink, type TranscriptRevision, type TranscriptSuggestion } from "../../lib/ipc";
 import { formatWhen, timestamp } from "../../lib/format";
-import { changedSpeakerNames, SPEEDS, timelinePercent, waveformBars, PLAYER_HINT, PLAYER_KEYS } from "../../lib/player";
+import { changedSpeakerNames, saidBy, speakerLabels, SPEEDS, timelinePercent, waveformBars, PLAYER_HINT, PLAYER_KEYS } from "../../lib/player";
 import type { Bookmark } from "../../lib/library";
 import { ChevronRightIcon, CloseIcon, SearchIcon, SkipIcon } from "../../components/Icons";
 import { ChevronLeftIcon, PauseIcon, PlayIcon } from "../../components/ControlIcons";
 import type { Notify } from "../../lib/notice";
 import { confirmAction } from "../../lib/confirm";
+import { isAnswerLost } from "../../lib/connection";
 import { revokeLinkQuestion } from "../../lib/sharing";
 import { wordsIn, type Lang } from "../../i18n";
+import type { UnsavedLine } from "../../v2/library/unsavedLines";
 
 /** Speed, skip silence and follow. */
 export function PlayerControls({ rate, onRate, skipSilence, onSkipSilence, follow, onFollow }: {
@@ -162,6 +164,57 @@ export function SuggestionPop({ suggestion, busy, onDecide, onClose }: {
   );
 }
 
+/**
+ * The field of a line being edited. What is typed stays as it is, whatever comes for the line meanwhile, and goes out with the
+ * text it was typed over when the line is left, also when the page closes it. `sending`: words of it on their way.
+ */
+export function LineField({ text, sending, label, onTyping, onSave }: {
+  text: string;
+  sending?: string;
+  label: string;
+  /** The line has the keyboard, or has it no more. */
+  onTyping: (on: boolean) => void;
+  onSave: (words: string, base: string) => void;
+}) {
+  const [typed, setTyped] = useState<{ words: string; base: string } | null>(null);
+  const latest = useRef({ typed, stands: sending ?? text, onTyping, onSave });
+  latest.current = { typed, stands: sending ?? text, onTyping, onSave };
+  const send = () => {
+    const now = latest.current;
+    if (!now.typed) return;
+    const { words, base } = now.typed;
+    now.typed = null;
+    setTyped(null);
+    // Emptied, typed back, or what stands there by now (or is on its way there): nothing to save.
+    if (words.trim() && ![base, now.stands].some((t) => t.trim() === words.trim())) now.onSave(words.trim(), base);
+  };
+  useEffect(() => () => { latest.current.onTyping(false); send(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  return (
+    <textarea className="input seg-edit" dir="auto" rows={2} aria-label={label} value={typed?.words ?? sending ?? text}
+      onChange={(e) => setTyped({ words: e.target.value, base: typed?.base ?? sending ?? text })}
+      onFocus={() => onTyping(true)} onBlur={() => { onTyping(false); send(); }}
+      onKeyDown={(e) => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) e.currentTarget.blur(); }} />
+  );
+}
+
+/**
+ * Words typed in a line that has a newer text by now (`newer`: another device, or a better version): the line shows that text,
+ * and these wait under it. Only Try again puts them in its place; Discard drops them.
+ */
+export function WaitingLine({ line, newer, onSend, onDrop }: { line: UnsavedLine; newer: boolean; onSend: () => void; onDrop: () => void }) {
+  const id = useId();
+  return (
+    <div className="suggest-pop" role="group" aria-labelledby={id}>
+      <span id={id}>{newer ? "This line has a newer text now. " : ""}{line.why && isAnswerLost(line.why) ? "What you typed may not be saved:" : "What you typed wasn't saved:"}</span>
+      <span className="seg-waiting-words" dir="auto">{line.text}</span>
+      {line.why && <span role="alert">{line.why}</span>}
+      <span className="spacer" />
+      <button type="button" className="btn primary compact" disabled={line.saving} onClick={onSend}>Try again</button>
+      <button type="button" className="btn ghost compact" disabled={line.saving} onClick={onDrop}>Discard</button>
+    </div>
+  );
+}
+
 /** Find and replace in the whole transcript. */
 export function ReplaceBar({ onReplace, onClose }: {
   onReplace: (find: string, replace: string, matchCase: boolean, wholeWord: boolean) => Promise<number | null>;
@@ -175,6 +228,7 @@ export function ReplaceBar({ onReplace, onClose }: {
   const findId = useId();
   const replaceId = useId();
   const submit = async () => {
+    setResult(null); // the last press's count says nothing about this one
     const count = await onReplace(find, replace, matchCase, wholeWord);
     if (count !== null) setResult(count === 0 ? "Nothing matched." : count === 1 ? "Replaced 1 time." : `Replaced ${count} times.`);
   };
@@ -194,24 +248,38 @@ export function ReplaceBar({ onReplace, onClose }: {
 }
 
 /** Rename the speakers of this recording, optionally for every recording of its client. */
-export function SpeakersPanel({ labels, names, failed, onReload, hasClient, onSave, onClose }: {
-  labels: string[];
+export function SpeakersPanel({ segments, heard, names, failed, onReload, hasClient, onSave, onClose }: {
+  segments: Segment[];
+  /** The language its lines are in. */
+  heard: string | undefined;
   /** null until they are read ([failed]: they could not be): no fields and no Save before that. */
   names: Record<string, string> | null;
   failed: boolean;
   onReload: () => void;
   hasClient: boolean;
-  /** Only the names changed here; "" for one that was cleared. */
-  onSave: (names: Record<string, string>, remember: boolean) => Promise<boolean>;
+  /** Only the names changed here; "" for one that was cleared. "newer": nothing was saved, the recording shows another version, and so does the page. */
+  onSave: (names: Record<string, string>, remember: boolean) => Promise<"saved" | "newer" | "failed">;
   onClose: () => void;
 }) {
   // Only what was typed here: every other field shows the name as it is now.
   const [typed, setTyped] = useState<Record<string, string>>({});
   const [remember, setRemember] = useState(false);
+  const labels = speakerLabels(segments);
+  // How often the names were for a version that the recording doesn't show any more. "Speaker 1" can be the other person since:
+  // what each voice says stands beside its field, and Enter in a field saves nothing before something was changed there.
+  const [refused, setRefused] = useState(0);
+  const [unread, setUnread] = useState(false);
+  const says = useId();
+  const first = useRef<HTMLInputElement>(null);
+  useEffect(() => { if (refused) first.current?.focus(); }, [refused]);
   const save = async () => {
     if (!names) return;
     const changed = changedSpeakerNames(labels, names, typed, remember);
-    if (!Object.keys(changed).length || (await onSave(changed, remember))) onClose();
+    const came = Object.keys(changed).length ? await onSave(changed, remember) : "saved";
+    if (came === "saved") onClose();
+    if (came !== "newer") return;
+    setUnread(true);
+    setRefused((n) => n + 1);
   };
   return (
     <form className="tool-panel column" aria-label="Rename speakers" onSubmit={(e) => { e.preventDefault(); void save(); }}>
@@ -219,14 +287,16 @@ export function SpeakersPanel({ labels, names, failed, onReload, hasClient, onSa
       {!names && (failed
         ? <div className="row small" role="alert">Couldn’t load the names. <button type="button" className="btn ghost" onClick={onReload}>Try again</button></div>
         : <p className="small muted" role="status">Loading the names…</p>)}
-      {names && labels.map((label) => (
+      {names && labels.map((label, i) => (
         <label key={label} className="row small">
           <span className="speaker-label">{label}</span>
-          <input className="input" value={typed[label] ?? names[label] ?? ""} placeholder={label} maxLength={60} aria-label={`Name for ${label}`}
-            onChange={(e) => setTyped({ ...typed, [label]: e.target.value })} />
+          <input ref={i === 0 ? first : undefined} className="input" value={typed[label] ?? names[label] ?? ""} placeholder={label} maxLength={60} aria-label={`Name for ${label}`}
+            aria-describedby={refused ? `${says}-${i}` : undefined} onKeyDown={(e) => { if (e.key === "Enter" && unread) e.preventDefault(); }}
+            onChange={(e) => { setTyped({ ...typed, [label]: e.target.value }); setUnread(false); }} />
+          {refused > 0 && <span id={`${says}-${i}`} className="muted" dir="auto" lang={heard}>{`“${saidBy(segments, label)}”`}</span>}
         </label>
       ))}
-      {names && hasClient && <label className="check small"><input type="checkbox" checked={remember} onChange={(e) => setRemember(e.target.checked)} />Use these names for this project’s next recordings</label>}
+      {names && hasClient && <label className="check small"><input type="checkbox" checked={remember} onChange={(e) => setRemember(e.target.checked)} />Remember these names for this project</label>}
       <div className="row">
         <button type="submit" className="btn" disabled={!names}>Save names</button>
         <button type="button" className="btn ghost" onClick={onClose}>Cancel</button>

@@ -12,12 +12,15 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.layout.FirstBaseline
+import androidx.compose.ui.layout.LastBaseline
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.unit.Density
 import com.echoledger.mobile.R
 import com.echoledger.mobile.core.TranscriptText
 import com.echoledger.mobile.core.Uncertain
@@ -91,13 +94,28 @@ internal fun UnclearNote(segment: SegmentDto, view: String?, style: TextStyle, c
 /** Buttons as large as a finger needs go over the edges of a row of small words, which is no higher than a note in [style]. */
 internal fun Modifier.asHighAsNote(style: TextStyle) = layout { measurable, constraints ->
     val placeable = measurable.measure(constraints)
+    val over = (minOf(EchoTokens.Layout.controlTouchMin.roundToPx(), placeable.height) - rowOf(style)).coerceAtLeast(0)
+    layout(placeable.width, placeable.height - over) { placeable.place(0, -over / 2) }
+}
+
+/**
+ * The same for one text that is a button itself: with large letters it takes several lines, and each has its room. Only what is
+ * left above and below them goes over the edges.
+ */
+internal fun Modifier.asHighAsItsWords(style: TextStyle) = layout { measurable, constraints ->
+    val placeable = measurable.measure(constraints)
+    val words = rowOf(style) + placeable[LastBaseline] - placeable[FirstBaseline]
+    val over = (placeable.height - words).coerceAtLeast(0)
+    layout(placeable.width, placeable.height - over) { placeable.place(0, -over / 2) }
+}
+
+/** How high a row of small words in [style] is. */
+private fun Density.rowOf(style: TextStyle): Int {
     val line = style.lineHeight
     val words = when {
         line.isEm -> style.fontSize.toPx() * line.value
         line.isSp -> line.toPx()
         else -> 0f
     }
-    val row = maxOf(EchoTokens.Phone.callNoteRoom.roundToPx(), ceil(words).toInt())
-    val over = (minOf(EchoTokens.Layout.controlTouchMin.roundToPx(), placeable.height) - row).coerceAtLeast(0)
-    layout(placeable.width, placeable.height - over) { placeable.place(0, -over / 2) }
+    return maxOf(EchoTokens.Phone.callNoteRoom.roundToPx(), ceil(words).toInt())
 }

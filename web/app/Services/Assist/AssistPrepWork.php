@@ -247,7 +247,7 @@ final class AssistPrepWork
             [$tier, $notice] = ['light', 'prep_light_to_save'];
         }
         $build = $this->startBuilding($prep, ['prep_tier' => $tier, 'prep_notice' => $notice, 'corrections_used' => 0]);
-        BuildAssistPrepJob::dispatch($prep->id, 'build', null, $build);
+        BuildAssistPrepJob::dispatch($prep->id, 'build', null, $build, $prep->user_id);
     }
 
     /** "Something wrong? Tell me": on Light, from the prep budget; at most `assist_prep.corrections` per Get ready. */
@@ -264,7 +264,7 @@ final class AssistPrepWork
         }
         $this->limits->assertBudget($prep->workspace_id, $prep->user_id);
         $build = $this->startBuilding($prep, ['corrections_used' => $prep->corrections_used + 1]);
-        BuildAssistPrepJob::dispatch($prep->id, 'correct', mb_substr(trim($text), 0, 2000), $build);
+        BuildAssistPrepJob::dispatch($prep->id, 'correct', mb_substr(trim($text), 0, 2000), $build, $prep->user_id);
     }
 
     /** A build stuck this long (its job lost) no longer holds the prep. */
@@ -340,6 +340,8 @@ final class AssistPrepWork
         PrepUsage::record($prep->workspace_id, $prep->user_id, $prep->id, $kind, $tier, $answer, latency: $waited);
         $result = AssistPrepBuild::clean($answer['data'], $input, $own, $correcting ? (string) $correction : '');
         $this->finish($prep->id, $build, function (AssistPrep $fresh) use ($result, $answer, $items, $version): void {
+            // As they are now: one may have been saved while the model wrote.
+            $result = AssistPrepBuild::withOwnAnswers($result, $fresh->prep_result['questions'] ?? []);
             AssistPrepBuild::writeBack($fresh, $result);
             $fresh->forceFill([
                 'prep_status' => 'ready', 'prep_result' => $result, 'prep_pack' => AssistPrepBuild::pack($fresh, $result), 'prep_model' => $answer['model'],
@@ -715,7 +717,7 @@ final class AssistPrepWork
     }
 
     /** Input tokens a page (or a photo) may take when read: its picture and its text. */
-    private const READ_TOKENS_PER_PAGE = 1600;
+    public const READ_TOKENS_PER_PAGE = 1600;
 
     /** What one digest may cost at most, in US cents (Haiku: about 25,000 tokens read, 1,000 written). */
     private const DIGEST_CENTS = 3.0;

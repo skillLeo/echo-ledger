@@ -1,6 +1,6 @@
 // What the window says of each point of the deal. It reads and never decides: a point is agreed only when the message gives it
 // a deal and no open offer beside it (docs/MADAD_CONTRACT.md, 6.3).
-import { dayText, timeText, valueText } from "../cards";
+import { dayText, isOtherYear, timeText, valueText } from "../cards";
 import { proofText, type ProofText } from "../cards/cardText";
 import type { Agreed, AgreedItem, CardValue, FinishedLine, Proof } from "../store/events";
 import { word, type WindowLang } from "../words";
@@ -36,17 +36,18 @@ export const heardByYou = (proofs: readonly Proof[] | undefined) => Boolean(proo
 function dealDay(proofs: readonly Proof[], lang: WindowLang): string | undefined {
   if (proofs.some(({ kind }) => kind === "this_call")) return undefined;
   const at = proofs.flatMap((proof) => ("at" in proof && proof.at ? [proof.at] : [])).sort().pop();
-  return at && dayText(at.slice(0, 10), lang, { short: true, weekday: false });
+  return at && dayText(at.slice(0, 10), lang, { short: true, weekday: false, year: isOtherYear(at) });
 }
 
-/** A value, and a whole date always with its weekday: "Thu 14 Jan" in the lists of the window, "Thursday 14 January 2027" for the client
- *  (handover.ts). A wrong day is seen at once by its weekday. */
+/** A value, and a whole date always with its weekday: "Thu 14 Jan" in the lists of the window, of another year "Fri 14 Jan 2028", and
+ *  "Thursday 14 January 2027" for the client (handover.ts). A wrong day is seen at once by its weekday. */
 export function pointValue(value: CardValue, lang: WindowLang, how: { short?: boolean; year?: boolean }): string | undefined {
   if (value.kind === "date" && typeof value.value === "object" && value.value !== null) {
     const { day, month, year } = value.value as { day?: unknown; month?: unknown; year?: unknown };
     if (typeof day === "number" && typeof month === "number" && typeof year === "number") {
       const two = (n: number) => String(n).padStart(2, "0");
-      const text = dayText(`${year}-${two(month)}-${two(day)}`, lang, how);
+      const iso = `${year}-${two(month)}-${two(day)}`;
+      const text = dayText(iso, lang, { ...how, year: how.year || isOtherYear(iso) });
       if (text) return text;
     }
   }

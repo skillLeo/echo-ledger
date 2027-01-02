@@ -138,6 +138,10 @@ it('shows a short day in the last week and the date before it', function () {
 
     expect(ProjectsPanelV2::shortWhen($now->copy()->subDays(2), $now))->toBe('Tue')
         ->and(ProjectsPanelV2::shortWhen($now->copy()->subDays(10), $now))->toBe('14 Dec')
+        // A day of another year has its year; within the last week its name says enough, also over New Year.
+        ->and(ProjectsPanelV2::shortWhen($now, $now->copy()->addDays(27)))->toBe('24 Dec 2026')
+        ->and(ProjectsPanelV2::shortWhen($now->copy()->subYear(), $now))->toBe('24 Dec 2025')
+        ->and(ProjectsPanelV2::shortWhen(Carbon::parse('2026-12-30 15:00:00', 'UTC'), Carbon::parse('2027-01-02 15:00:00', 'UTC')))->toBe('Wed')
         ->and(ProjectsPanelV2::shortWhen($now->copy()->subHours(1), $now))->toBe('2:00 PM');
 });
 

@@ -581,7 +581,7 @@ class PhoneAssistTest {
         }
         api.start()
         try {
-            val client = ApiClient(api.url("/").toString(), emptyList(), "7|token")
+            val client = ApiClient(api.url("/").toString(), emptyList(), "7|token", whose = AssistHub.whose)
             val pins = listOf("sha256/" + "A".repeat(43) + "=")
             AssistHub.recordingSession("rec-1")
             acceptWith(readyWithControls)
@@ -651,7 +651,7 @@ class PhoneAssistTest {
         }
         api.start()
         try {
-            val client = ApiClient(api.url("/").toString(), emptyList(), "7|token")
+            val client = ApiClient(api.url("/").toString(), emptyList(), "7|token", whose = AssistHub.whose)
             val pins = listOf("sha256/" + "A".repeat(43) + "=")
             assertEquals(AssistHub.Start.NoRecording, AssistHub.start(client, pins, scope))
             AssistHub.recordingSession("rec-1", bothSides = false)
@@ -717,7 +717,7 @@ class PhoneAssistTest {
         }
         api.start()
         try {
-            val client = ApiClient(api.url("/").toString(), emptyList(), "7|token")
+            val client = ApiClient(api.url("/").toString(), emptyList(), "7|token", whose = AssistHub.whose)
             val pins = listOf("sha256/" + "A".repeat(43) + "=")
             AssistHub.recordingSession("rec-1")
             assertEquals(AssistHub.Start.Busy, AssistHub.start(client, pins, scope))

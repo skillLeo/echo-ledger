@@ -90,6 +90,7 @@ describe("backup engine and waiting for the engine (v1.5)", () => {
     expect(retryLine({ provider: "groq", retry_at: at(4, 9, 30) }, new Date(2026, 10, 4, 8, 0))).toBe("Waiting to transcribe — retrying at 9:30 AM");
     expect(retryLine({ provider: "groq", retry_at: at(5, 1, 10) }, now)).toBe("Waiting to transcribe — retrying tomorrow at 1:10 AM");
     expect(retryLine({ provider: "gemini", retry_at: at(7, 18, 0) }, now)).toBe("Waiting to transcribe — retrying Nov 7 at 6:00 PM");
+    expect(retryLine({ provider: "groq", retry_at: new Date(2027, 0, 2, 18, 0).toISOString() }, new Date(2026, 11, 30))).toBe("Waiting to transcribe — retrying Jan 2, 2027 at 6:00 PM");
     expect(retryLine({ provider: "groq", retry_at: at(4, 12, 59) }, now)).toBe("Waiting to transcribe — retrying now");
     expect(retryLine({ provider: null, retry_at: at(4, 14, 5) }, now)).toBe("Waiting to transcribe — retrying at 2:05 PM");
   });

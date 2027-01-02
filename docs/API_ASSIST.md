@@ -1,4 +1,40 @@
-# Live Assist contract — revision 1.10.13 (frozen 2026-11-17 for the sprint; 1.9.0-t 2026-12-19; 1.9.0-u 2026-12-20; 1.9.0-v 2026-12-21; 1.9.0-w 2026-12-22; 1.10.0 2026-12-22; 1.10.1 2026-12-22; 1.10.2 2026-12-22; 1.10.3 2026-12-22; 1.10.4 2026-12-22; 1.10.5 2026-12-22; 1.10.6 2026-12-22; 1.10.7 2026-12-22; 1.10.8 2026-12-22; 1.10.9 2026-12-23; 1.10.10 2026-12-23; 1.10.11 2026-12-23; 1.10.12 2026-12-27; 1.10.13 2027-01-01)
+# Live Assist contract — revision 1.10.17 (frozen 2026-11-17 for the sprint; 1.9.0-t 2026-12-19; 1.9.0-u 2026-12-20; 1.9.0-v 2026-12-21; 1.9.0-w 2026-12-22; 1.10.0 2026-12-22; 1.10.1 2026-12-22; 1.10.2 2026-12-22; 1.10.3 2026-12-22; 1.10.4 2026-12-22; 1.10.5 2026-12-22; 1.10.6 2026-12-22; 1.10.7 2026-12-22; 1.10.8 2026-12-22; 1.10.9 2026-12-23; 1.10.10 2026-12-23; 1.10.11 2026-12-23; 1.10.12 2026-12-27; 1.10.13 2027-01-01; 1.10.14 2027-01-01; 1.10.15 2027-01-01; 1.10.16 2027-01-01; 1.10.17 2027-01-01)
+
+1.10.17 (the last speech of a practice; built on 1.10.16; docs/API.md 2.0.0-dp): for 5 minutes after the end of a practice
+its app may still report speech, up to the practice's time and a minute, less what it has reported. As long as that is so,
+the token of the person's next practice leaves out of `budget.cents_left` what it may still cost, at dictation's price. So
+that speech is paid from Practice's budget, and paid once. The token after it has the exact rest. No field changes; the
+apps need no change.
+
+1.10.16 (held is not used up; built on 1.10.15): the token of a running session holds what is left of the month's
+money, and the report of the session before it comes due half a minute after that one's end. When the next session had
+begun by then, the report had `ai.reason` `budget`, and nothing made it again. Now it has `ai.status` `skipped` with
+`ai.reason` `held` for as long, and the AI's part comes by itself when the running session is over, once, for what
+a report costs (asked for at that session's end, and every 15 minutes in case its app went away). `budget` means used up.
+A session that begins while a report has waited for the one before already leaves room for it: its first token grants
+that report's worst case less, at most half of what is left, and its next token everything. So a person with one call
+after the other gets each report while the call after the next one runs, at the latest.
+What waits, `held` and `resting`, waits until the call is 14 days old; then it has `failed` with `unavailable`.
+`POST /api/assist/sessions/{id}/ask` answers `402 budget_exhausted` with `reason: "held"` while only a running
+session holds the money ("A call is running now. Try again when it is over.", "A practice is running now. …"). The
+console's report page has Try again for an AI part that does not come by itself. Additions only; the apps need no change.
+
+1.10.15 (a call over the change of the month; built on 1.10.14): each second of a session counts in the month it falls
+in, by the console's clock. So `plan.seconds_left`, the relay token's `budget.seconds_left` and `grace_left_secs`, and
+`limits.assist_seconds` in `GET /api/me/entitlements` count a session that runs over the 1st from 00:00 on; until now the
+new month had nothing of it. A relay token asked for shortly before the month changes may end earlier than after 15
+minutes: about a minute after the change, but never within 3 minutes. So an app that refreshes 2 minutes before
+`expires_at` has the new month's minutes soon after midnight. No field changes; the apps need no change.
+
+1.10.14 (a long call is read whole, and what is left out is said; built on 1.10.13; docs/API.md 2.0.0-di): a report
+reads all lines of a call as long as its reading stays within its price (about two hours in Urdu, two and a half in
+Arabic, more than three in English), and `POST /api/assist/sessions/{id}/ask` up to 600,000 letters. With little left of
+the month's allowance both read the start and the end. The AI's part of a report about more than an hour may be longer
+(up to 12,000 tokens in place of 6,000) as far as its price allows, else it is asked for in a shorter form: then fewer
+`better_answer`. What was left out stands in the additional field `not_read`, in the report and in the answer, and at
+the end of `answer` in words. A report whose AI part stopped at its own limit has the additional `ai.cut` `true` beside
+`status` `failed`; an Ask that did answers `502 provider_error` ("The answer was too long to finish. Ask a narrower
+question."). Additions only; the apps need no change.
 
 1.10.13 (a report's action items stay in the report; built on 1.10.12; docs/API.md 2.0.0-dh): `action_items` are what the
 model proposes to do next, so a report writes nothing into a project's memory, and `memory_added` is `0` in reports made
@@ -350,7 +386,9 @@ body, another workspace's ids answer `404`, errors as `{"message", "code"}`.
 
 Every LLM and STT call goes through the per-user budget and usage ledger (feature `live_assist`). An assist-hour is
 wall-clock session time while the session is on, whichever transport carries it, less the seconds the relay reports as
-lost to our own failures (`POST /api/internal/assist/uncharged`, at most 30 minutes a session).
+lost to our own failures (`POST /api/internal/assist/uncharged`, at most 30 minutes a session). Each second counts in the
+month it falls in, by the console's clock (since 1.10.15): a session that runs over the 1st takes only its seconds since
+then from the new month.
 
 ### Tiers and counts per person (since 1.9.0-v, V23-15)
 
@@ -436,7 +474,7 @@ Errors added by Live Assist:
 | Status | `code` | When |
 |---|---|---|
 | 403 | `feature_not_in_plan` | `feature: "live_assist"` (a live session on a plan with no live modes) or `feature: "assist_mode"` with `mode` and `lowest_plan` |
-| 402 | `budget_exhausted` | The month's allowance is used; `fallback`: `"captions_only"` (live) or `"none"` (Practice). Since 1.10.9 also while the server's AI is paused, with `reason: "ai_paused"` |
+| 402 | `budget_exhausted` | The month's allowance is used; `fallback`: `"captions_only"` (live) or `"none"` (Practice). Since 1.10.9 also while the server's AI is paused, with `reason: "ai_paused"`; since 1.10.16 a question also while a running session of the person holds the rest, with `reason: "held"` |
 | 409 | `session_ended` | Turns, refresh or end on a session that has ended |
 | 409 | `session_active` | A second live session from the same person while one runs |
 
@@ -594,9 +632,9 @@ person's prep, bubble or saved CV answers 404. Limits and errors are **codes** (
    "captions": null,
    "plan": {"modes": ["fast", "balanced"], "seconds_left": 31200, "seconds_total": 36000}}
   ```
-  `plan`: the session's modes and its allowance, live or Practice's: `seconds_left` this month (this session's time so
-  far counted) and, since 1.9.0-r, `seconds_total`, the month's whole allowance. A live start asking for `balanced` on a
-  plan whose live modes stop below it runs the best mode it has (`session.mode` says which).
+  `plan`: the session's modes and its allowance, live or Practice's: `seconds_left` this month (this session's time in
+  this month so far counted) and, since 1.9.0-r, `seconds_total`, the month's whole allowance. A live start asking for
+  `balanced` on a plan whose live modes stop below it runs the best mode it has (`session.mode` says which).
   **Transport (since 1.9.0-q).** `transports` lists what the app can use (`relay`, `http`); absent means
   `["relay"]` (apps before 1.9.0-q). The server picks one for the whole session from Admin › Settings › Live Assist
   connection: **Dedicated relay** (the default: always the relay on the VPS; `503 relay_unavailable` while it is
@@ -659,6 +697,7 @@ person's prep, bubble or saved CV answers 404. Limits and errors are **codes** (
   pairs each hint with its question; `me` turns use the app's own ref.
 - `POST /api/assist/sessions/{id}/token` → `200` with new `relay` and `stt` blocks, (since 1.9.0-w) `captions` and (since 1.9.0-r) `plan`, as at the
   start with what is left now (`stt` is `null`, since 1.10.11 always) (tokens last at most 15 minutes;
+  since 1.10.15 one may end earlier, about a minute after the month changes, but never within 3 minutes;
   apps refresh 2 minutes early and on a relay `error.code = "token_expired"`). In HTTP mode it answers `transport`,
   `"relay": null`, a fresh `http` block (its `ready` holds the mode as it is now) and `stt`; the app still refreshes
   every 13 minutes, which keeps the session on (a session not refreshed for 20 minutes is ended).
@@ -694,12 +733,17 @@ person's prep, bubble or saved CV answers 404. Limits and errors are **codes** (
   verdict, better_answer, missed}], "mistakes": [], "promises": [], "coaching": {"words_per_minute", "fillers",
   "talk_ratio", "pauses", "grammar": []}, "action_items": [], "memory_added", "follow_up_email", "facts",
   "follow_up", "practice_again", "prep_id", "prep_coverage", "running_summary", "suggestions", "used"}`; without the
-  model (`ai.status` not `done`) the Q&A table, coaching, running summary and facts are still there (since 1.10.12
-  `ai.reason` `resting`: the AI's part comes later by itself) ·
+  model (`ai.status` not `ready`) the Q&A table, coaching, running summary and facts are still there (`ai.reason`
+  `resting`, since 1.10.12, and `held`, since 1.10.16, while another session of the person is running: the AI's
+  part comes later by itself) ·
   `DELETE /api/assist/sessions/{id}`.
   `action_items` are what the model proposes to do next. Nobody agreed to them, so they stay in the report: nothing of a
   report goes into a project's memory. `memory_added` is `0` in reports made since 1.10.13; a report stored before keeps
   the number it had.
+  **What was not read (since 1.10.14, additive):** `not_read` is there only when the AI's part was written without some
+  minutes of the call: `{"ms", "of_ms", "parts": [{"from_ms", "to_ms"}]}`, as in docs/API.md. Show it: what was said in those
+  minutes can be missing from `summary`, `promises`, `action_items` and the follow-ups. `ai.cut` (`true`, only with `ai.status`
+  `failed`): the AI's part did not come to its end, so none of it is given.
   **What nobody said (additive):** a sentence with a number, a price, a date, a day or a code that nobody said in the call ends
   with "(verify)" (in Urdu letters "(تصدیق کریں)") in `summary`, `summary_translation`, `better_answer`, `mistakes`, `promises`,
   `action_items`, `facts` and `running_summary`. The email goes to somebody else, so there it is left out:
@@ -729,8 +773,10 @@ person's prep, bubble or saved CV answers 404. Limits and errors are **codes** (
 - `POST /api/assist/sessions/{id}/ask` — `sessions:write`, 20 a minute per person. `{"question": "…"}` (at most 500
   characters) → `200 {"answer": "…", "citations": [{"at_ms", "channel", "text"}]}`: the answer comes only from the
   session's own lines, summary and facts; citations are the session's own lines, never the model's words; nothing is
-  stored. Billed as usage kind `ask` to the session's allowance (reserved at the worst case before the call). `402
-  budget_exhausted`, `503 provider_not_configured`, `502` when the call fails, `422` for a question over the limit or a
+  stored. Since 1.10.14 the whole call is read up to 600,000 letters; what was left out of a longer one stands in `not_read`
+  (docs/API.md) and at the end of `answer` in words, both only then. Billed as usage kind `ask` to the session's allowance (reserved at the worst case before the call). `402
+  budget_exhausted` (since 1.10.16 with `reason: "held"` while a running session holds the rest: free again when that one is
+  over), `503 provider_not_configured`, `502` when the call fails or the answer stopped at its own limit, `422` for a question over the limit or a
   session with nothing said. Since 1.10.10 a question is answered once: the same `Idempotency-Key` and question within
   60 seconds, or the same question within 10 seconds without one, gets the first answer; `409 ask_in_progress` while
   the first is still being answered.
@@ -769,8 +815,9 @@ does not cover it.
 
 A compact signed token (HS256, the `assist_relay` secret): `iss` "echoledger", `aud` "assist-relay", `sub` user id,
 `ws` workspace id, `sid` assist session id, `plan`, `modes` (allowed), `models` (allowed ids), `budget`
-(`seconds_left`, `cents_left`), `practice`, `iat`, `exp` (≤ 15 minutes), `jti`. The relay rejects a bad signature, a
-wrong `aud`, an expired token, or a token whose `sid` does not match the socket's session.
+(`seconds_left`, `cents_left`), `practice`, `iat`, `exp` (≤ 15 minutes, earlier when the month
+changes), `jti`. The relay rejects a bad signature, a wrong `aud`, an expired token, or a token whose `sid` does not match
+the socket's session.
 
 Since CA-A10 `screen_looks_left`; since 1.9.0-v the plan claims (services/assist-relay/PROTOCOL.md "Plan claims"):
 `tiers` (of `light`, `standard`, `best`), `features` (of `screen_help`, `project_folder`), `deeper_left` (the month's
@@ -782,6 +829,10 @@ Since 1.10.1 `budget.light_at_cents`: the month's Light line in US cents left (A
 switches at the same point (1.10.0). None in Practice, on a plan with no tier above Light (Free), or for the super admin.
 Since 1.10.9, while the server's AI is paused (Admin › Settings › Storage › Monthly limit › AI stops at), `budget.cents_left` is 0,
 `screen_looks_left` 0 and `light_at_cents` absent, whoever the person is.
+Since 1.10.16 the first token of a session leaves out of `budget.cents_left` what reports that have waited for a session
+before it may cost (`ai.reason` `held`), at most half of what is left; the next token has it again.
+Since 1.10.17 a practice's token leaves out what the speech of the practice before may still cost, as long as its app may
+still report it (`POST /api/usage`, 5 minutes after that practice's end).
 Since 1.10.4 `role`: `"companion"` for the phone's view of a running session (below); absent for the session's own
 token; any other value is refused. A companion token carries the session's `sid`, `sub` and `ws`; the relay reads
 none of its plan or budget claims and never lets it run or take over the session. Since 1.10.5 its `aud` is

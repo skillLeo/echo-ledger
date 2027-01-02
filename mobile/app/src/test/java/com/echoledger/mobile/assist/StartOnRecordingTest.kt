@@ -28,6 +28,7 @@ import com.echoledger.mobile.testsupport.bodyText
 import com.echoledger.mobile.testsupport.pairLocally
 import com.echoledger.mobile.testsupport.pumpStep
 import com.echoledger.mobile.testsupport.pumpUntil
+import com.echoledger.mobile.ui.MainViewModel
 import com.echoledger.mobile.ui.v2.assist.V2AssistStart
 import com.echoledger.mobile.ui.v2.assistant.helpOnCallOffered
 import com.echoledger.mobile.ui.v2.theme.EchoLanguage
@@ -35,6 +36,7 @@ import com.echoledger.mobile.ui.v2.theme.EchoV2Theme
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
+import mockwebserver3.MockResponse
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -113,16 +115,16 @@ class StartOnRecordingTest : ScreenTest() {
         server.on("POST", "/api/stt/token", FakeServer.json(200, noStream))
         server.on("GET", "/api/assist/preps", FakeServer.json(200, """{"data":[]}"""))
         server.on(FakeServer.ANY, "/api/assist/sessions/a1/.*", FakeServer.json(200, "{}"))
-        server.on("POST", "/api/assist/sessions") { request ->
-            val live = request.url.newBuilder().encodedPath("/api/assist/sessions/a1/live").build()
-            FakeServer.json(
-                201,
-                """{"session":{"id":"a1","auto_saved":true,"mode":"fast","practice":false},"transport":"http","relay":null,
-                    "http":{"live_url":"$live","ready":{"protocol":1,"session_id":"a1","mode":"fast","allowed_modes":["fast"],
-                    "resumed":false,"practice":false}},"stt":null,"plan":{"modes":["fast"],"seconds_left":1200}}"""
-            )
-        }
+        server.on("POST", "/api/assist/sessions") { started() }
     }
+
+    /** The server has started Call Assistant. */
+    private fun started() = FakeServer.json(
+        201,
+        """{"session":{"id":"a1","auto_saved":true,"mode":"fast","practice":false},"transport":"http","relay":null,
+            "http":{"live_url":"${server.baseUrl}/api/assist/sessions/a1/live","ready":{"protocol":1,"session_id":"a1","mode":"fast",
+            "allowed_modes":["fast"],"resumed":false,"practice":false}},"stt":null,"plan":{"modes":["fast"],"seconds_left":1200}}"""
+    )
 
     @After
     fun nothingRunsOn() {
@@ -263,6 +265,46 @@ class StartOnRecordingTest : ScreenTest() {
         pumpUntil("the captions to stop") { CaptureLog.lines(app).any { it.contains("captions stopped") } }
         assertNull("no Starting is left where captions show", RecordingService.captionFeed.value.notice)
         assertTrue("the recording goes on", RecordingService.isRecording)
+    }
+
+    /**
+     * A call is being recorded, its person presses Get help in the recording's notification, and signs out in the very moment in
+     * which that start asks the server for [path]; the answer comes once they have left. The recording service and the sign-out are
+     * the app's own.
+     */
+    private fun signsOutWhileItAsksFor(path: String, answer: () -> MockResponse) {
+        val vm = MainViewModel(app).clearedAfterTest()
+        val gate = server.hold()
+        server.on("POST", "/api/devices/sign-out", FakeServer.empty(204))
+        server.on("POST", path) { answer().also { gate.await(60) } }
+        recordCall()
+        send(RecordingService.ACTION_ASSIST)
+        pumpUntil("the start to ask for $path") { server.requestsTo("POST", path).isNotEmpty() }
+
+        val out = vm.unpair()
+        pumpUntil("signed out") { out.isCompleted }
+        assertTrue("the recording goes on without its person", RecordingService.isRecording)
+        gate.open()
+        pumpUntil("the start to be over") { CaptureLog.lines(app).any { "notification start" in it } }
+        pumpUntil("the captions it had turned on to stop") { CaptureLog.lines(app).any { "captions stopped" in it } }
+        pumpUntil("its server to have heard all of it") { !AssistHub.needsItsKey }
+        assertTrue("the recording goes on after the start was undone", RecordingService.isRecording)
+        assertNull("nothing of it is there for whoever is here now", AssistHub.active.value)
+    }
+
+    @Test
+    fun `signed out while the server starts Call Assistant, and the recording of the call goes on`() {
+        signsOutWhileItAsksFor("/api/assist/sessions") { started() }
+
+        val ends = server.requestsTo("POST", "/api/assist/sessions/a1/end").map { it.headers["Authorization"] }
+        assertEquals("its session ends with its person's key", listOf("Bearer 7|eld_testtoken"), ends)
+    }
+
+    @Test
+    fun `signed out while its captions open the recording on the server, and the recording of the call goes on`() {
+        signsOutWhileItAsksFor("/api/sessions") { FakeServer.json(201, opened) }
+
+        assertEquals("nothing more is asked for", 0, server.requestsTo("POST", "/api/assist/sessions").size)
     }
 
     @Test

@@ -3,6 +3,7 @@ package com.echoledger.mobile.util
 import java.time.Clock
 import java.time.Instant
 import java.time.LocalDate
+import java.time.OffsetDateTime
 import java.time.ZoneId
 import java.time.ZonedDateTime
 
@@ -28,6 +29,16 @@ object AppClock {
     fun zonedNow(): ZonedDateTime = ZonedDateTime.now(clock)
 
     fun today(zone: ZoneId = zone()): LocalDate = LocalDate.now(clock.withZone(zone))
+
+    /** Whether [at] is in another year than today is in its zone. */
+    fun ofAnotherYear(at: ZonedDateTime): Boolean = at.year != today(at.zone).year
+
+    /** The same of a server's time as this phone reads it. */
+    fun ofAnotherYear(iso: String?): Boolean =
+        runCatching { ofAnotherYear(OffsetDateTime.parse(iso).atZoneSameInstant(zone())) }.getOrDefault(false)
+
+    /** [pattern] of a day and its month ("d MMM"), with the year behind it in another year: two calls a year apart never read the same. */
+    fun withYear(pattern: String, at: ZonedDateTime): String = if (ofAnotherYear(at)) "$pattern yyyy" else pattern
 
     /** Tests only: a fixed instant in a fixed zone, until [reset]. */
     fun fix(instant: Instant, zone: ZoneId) {

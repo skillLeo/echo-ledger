@@ -6,6 +6,8 @@ import androidx.datastore.preferences.core.MutablePreferences
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
+import com.echoledger.mobile.data.AppSettings
+import com.echoledger.mobile.ui.MainViewModel
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.cancel
 
@@ -25,6 +27,17 @@ suspend fun Context.settingsDataStoreEdit(block: (MutablePreferences) -> Unit) {
 }
 
 suspend fun Context.rawSettingsValue(name: String): String? = settingsDataStore(this).edit { }[stringPreferencesKey(name)]
+
+/**
+ * The settings with everything that was changed before this: changes are saved one after the other, and this looks when its
+ * turn comes. For "nothing was changed", which looks true as long as a change is still on its way.
+ */
+fun MainViewModel.savedSettings(): AppSettings {
+    var saved: AppSettings? = null
+    val look = updateSettings { now -> now.also { saved = it } }
+    pumpUntil("the settings to be saved") { look.isCompleted }
+    return checkNotNull(saved)
+}
 
 private fun settingsDelegate(): Any {
     val facade = Class.forName("com.echoledger.mobile.data.SettingsStoreKt")

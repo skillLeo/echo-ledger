@@ -711,7 +711,8 @@ impl AsyncWrite for Line {
     }
 }
 
-/// Serves until `shutdown` completes, then closes every session's connection (1012) and waits briefly for them.
+/// Serves until `shutdown` completes, then closes every session's connection (1012) and waits briefly for them: for the
+/// sessions, and for their connections, which send the goodbye after the session has ended.
 pub async fn serve(
     listener: TcpListener,
     state: AppState,
@@ -729,6 +730,9 @@ pub async fn serve(
             }
         })
     };
+    let (connections, awaiting_auth) = (state.connections.clone(), state.awaiting_auth.clone());
+    // Those that never signed in have no session, so nobody says goodbye to them: they are not waited for.
+    let signed_in = move || connections.load(Ordering::Acquire) > awaiting_auth.load(Ordering::Acquire);
     let closing = (registry.clone(), calls.clone());
     let service = router(state).into_make_service_with_connect_info::<Cut>();
     let result = axum::serve(Door(listener), service)
@@ -739,8 +743,8 @@ pub async fn serve(
         })
         .await;
     let deadline = Instant::now() + Duration::from_secs(5);
-    while !(registry.is_empty() && calls.is_empty()) && Instant::now() < deadline {
-        tokio::time::sleep(Duration::from_millis(50)).await;
+    while (!registry.is_empty() || !calls.is_empty() || signed_in()) && Instant::now() < deadline {
+        tokio::time::sleep(Duration::from_millis(10)).await;
     }
     calls.send_last_numbers().await;
     sweeper.abort();

@@ -21,6 +21,7 @@ it('no shown word says "Retry": a quoted line, a JSX text or a line that ends in
 it("Try again has its Urdu, and the old words have left the catalogue", () => {
   const ur = JSON.parse(readFileSync(join(src, "i18n", "ur.json"), "utf8")) as Record<string, string>;
   expect(ur["Try again"]).toBe("دوبارہ کوشش کریں");
-  expect(ur["Failed · Try again"]).toBe("ناکام · دوبارہ کوشش کریں");
+  // Its button stands in each failed row, beside what failed: no row's words say it once more.
+  expect(Object.keys(ur).filter((k) => k.endsWith("· Try again"))).toEqual([]);
   expect(Object.keys(ur).filter((k) => /\bRetry\b(?! all)/.test(k))).toEqual([]);
 });

@@ -79,6 +79,7 @@ import com.echoledger.mobile.core.SourceApp
 import com.echoledger.mobile.data.LibraryItem
 import com.echoledger.mobile.data.LocalRecording
 import com.echoledger.mobile.data.SearchItemDto
+import com.echoledger.mobile.data.isReadableBy
 import com.echoledger.mobile.notify.Notifications
 import com.echoledger.mobile.ui.design.BannerKind
 import com.echoledger.mobile.ui.design.BarIcon
@@ -335,16 +336,30 @@ fun LibraryScreen(
                         if (uploading.isEmpty() || filters.count > 0) return
                         item(key = "h-uploading") { SectionHeader("Uploading") }
                         itemsIndexed(uploading, key = { _, it -> "u-${it.id}" }) { i, rec ->
+                            val someoneElses = !rec.isReadableBy(appSettings.reader)
                             UploadingRow(
                                 rec = rec,
                                 title = rec.title ?: Notifications.decisionText(rec, null).substringBefore(" · "),
                                 time = rowTime(rec.startedAt, today),
                                 meta = UploadRow.meta(rec.state, sending[rec.id]),
-                                divider = i < uploading.lastIndex,
+                                divider = i < uploading.lastIndex && !someoneElses,
                                 onRetry = { vm.retryUpload(rec.id) },
                                 onDismiss = { vm.dismissLocal(rec.id) },
                                 onDelete = { deletingUpload = rec.id }
                             )
+                            if (someoneElses) {
+                                Text(
+                                    SOMEONE_ELSES,
+                                    style = LocalEchoType.current.labelM,
+                                    color = LocalEchoColors.current.textMuted,
+                                    // Where the row's own words begin: after its tile.
+                                    modifier = Modifier.padding(
+                                        start = Space.screen + 44.dp + Space.s3,
+                                        end = Space.screen,
+                                        bottom = Space.s3
+                                    )
+                                )
+                            }
                         }
                     }
                     if (offline) {

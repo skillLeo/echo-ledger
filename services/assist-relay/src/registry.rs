@@ -68,6 +68,9 @@ pub struct Ledger {
     /// reconnect after the session ended (past the resume grace) never shows the opening or the introduction again.
     pub opening_sent: bool,
     pub other_spoke: bool,
+    /// Answers without a word that the person didn't pay for, and what they cost us (`[budget] free_empty_answers`).
+    pub free_empty: u32,
+    pub free_empty_micros: u64,
 }
 
 impl Ledger {

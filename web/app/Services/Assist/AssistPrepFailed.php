@@ -11,12 +11,13 @@ use Throwable;
 
 /**
  * A Get ready call that failed, with its code for the apps (`prep_not_set_up`, `turned_off` while the AI answers nothing
- * (AiRest), `prep_unavailable`) and what it cost when the provider billed it.
+ * (AiRest), `prep_unavailable`) and what it cost when the provider billed it; `estimated`: no answer came, so it is the
+ * most it can have cost.
  */
 final class AssistPrepFailed extends RuntimeException
 {
     /**
-     * @param  array{model: string, tokens: array{input: int, cached: int, written: int, output: int}}|null  $usage
+     * @param  array{model: string, tokens: array{input: int, cached: int, written: int, output: int}, estimated?: bool}|null  $usage
      */
     public function __construct(public readonly string $reason, public readonly ?array $usage = null, ?Throwable $previous = null)
     {

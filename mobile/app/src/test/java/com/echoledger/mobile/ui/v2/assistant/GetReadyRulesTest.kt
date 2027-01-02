@@ -5,6 +5,7 @@ import androidx.test.core.app.ApplicationProvider
 import com.echoledger.mobile.R
 import com.echoledger.mobile.assist.PrepContext
 import com.echoledger.mobile.ui.v2.assist.MeetingType
+import com.echoledger.mobile.util.FixedClockRule
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -15,6 +16,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -24,6 +26,9 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
 class GetReadyRulesTest {
+    @get:Rule
+    val clock = FixedClockRule()
+
     @Test
     fun `a prep says when it last changed and whether the server reads spoken words`() {
         val p = Prep.of(
@@ -78,6 +83,19 @@ class GetReadyRulesTest {
         val ur = AssistantWords.dayOf("2026-12-20T09:30:00Z", java.util.Locale("ur"), utc)!!
         assertTrue(ur, ur.startsWith("20 "))
         assertNull(AssistantWords.dayOf("not a time", java.util.Locale.ENGLISH, utc))
+    }
+
+    @Test
+    fun `a day of another year has its year, saved or still to come`() {
+        val utc = java.time.ZoneOffset.UTC
+        val en = java.util.Locale.ENGLISH
+        val ur = java.util.Locale("ur")
+        assertEquals("2 Jan 2027, 09:30", AssistantWords.whenOf("2027-01-02T09:30:00Z", en, is24 = true, zone = utc))
+        com.echoledger.mobile.util.AppClock.fix(java.time.Instant.parse("2027-01-02T12:00:00Z"), utc)
+        assertEquals("2 Jan, 09:30", AssistantWords.whenOf("2027-01-02T09:30:00Z", en, is24 = true, zone = utc))
+        assertEquals("20 Dec 2026", AssistantWords.dayOf("2026-12-20T09:30:00Z", en, utc))
+        assertEquals("20 دسمبر 2026", AssistantWords.dayOf("2026-12-20T09:30:00Z", ur, utc))
+        assertEquals("20 Dec 2026, 09:30", AssistantWords.whenOf("2026-12-20T09:30:00Z", en, is24 = true, zone = utc))
     }
 
     private val res = ApplicationProvider.getApplicationContext<Context>().resources

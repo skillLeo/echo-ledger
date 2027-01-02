@@ -74,6 +74,7 @@ use Illuminate\Contracts\Support\Htmlable;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Blade;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\HtmlString;
 use Livewire\Attributes\Locked;
 use Livewire\Attributes\Url;
@@ -612,7 +613,8 @@ class ViewClient extends ViewRecord
     }
 
     /** Make again: from the files (or the calls), replacing an edited brief; done on the queue. */
-    public function remakeBrief(): void
+    /** [$hasAsked]: the page asked first, as it does about a brief that a person changed. One that was changed since is shown, and nothing else happens. */
+    public function remakeBrief(bool $hasAsked = false): void
     {
         if ($this->sheetIfAiLocked()) {
             return;
@@ -626,6 +628,9 @@ class ViewClient extends ViewRecord
             return;
         }
         $brief = ClientBrief::query()->firstOrNew(['client_id' => $client->id]);
+        if ($brief->edited && ! $hasAsked) {
+            return;
+        }
         $brief->fill(['workspace_id' => $client->workspace_id, 'sections' => $brief->sections ?? ClientBrief::emptySections(), 'status' => 'working', 'error' => null])->save();
         RefreshClientBriefJob::dispatch($client->id, true);
     }
@@ -665,7 +670,8 @@ class ViewClient extends ViewRecord
 
     public function removeMemory(string $id): void
     {
-        $this->memoryItem($id)?->delete();
+        // Again when the database stops it for the notes of its call, as in the apps.
+        DB::transaction(fn () => $this->memoryItem($id)?->delete(), attempts: 3);
     }
 
     /** "Copy for AI": the brief, the memory and the latest call notes as one text. */
