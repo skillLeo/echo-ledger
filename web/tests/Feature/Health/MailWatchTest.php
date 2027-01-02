@@ -1131,9 +1131,9 @@ describe('a save of the mail settings', function (): void {
         $this->admins = array_map(fn (string $name): User => Fx::superAdmin(['email' => $name.'@mailbox.internal']), ['boss', 'second', 'third']);
         $this->actingAs($this->admins[0], 'web');
         WebProof::remember();
-        $this->save = function (): float {
+        $this->save = function (string $password = 'New-pass-1'): float {
             $began = hrtime(true);
-            mailWatchPage()->fillForm(['mail_password' => 'New-pass-1'])->call('save')->assertHasNoFormErrors()->assertNotified('Settings saved');
+            mailWatchPage()->fillForm(['mail_password' => $password])->call('save')->assertHasNoFormErrors()->assertNotified('Settings saved');
 
             return (hrtime(true) - $began) / 1e9;
         };
@@ -1157,9 +1157,12 @@ describe('a save of the mail settings', function (): void {
         $this->server->does($does);
         mailWatchAccount($this);
 
-        expect(($this->save)())->toBeLessThan(6.0)->and(($this->told)())->toBe([1, 1, 1])
+        expect(($this->save)())->toBeLessThan(5.5)->and($this->server->heard('CONNECT'))->toBe(1)->and(($this->told)())->toBe([1, 1, 1])
             ->and(app(CredentialVault::class)->get(...MailSettings::VAULT))->toBe('New-pass-1')->and(mailWatchSince() !== null)->toBe($broken);
-        // What was short for this one save is not short for the mails after it.
+        // What was short for this one save is not short for the mails after it, also when nothing really changed.
+        $this->server->does('takes');
+        mailWatchSend(); // ends what is known, so that the next save asks the server again
+        ($this->save)('New-pass-1');
         expect(config('mail.mailers.smtp.timeout'))->toBe(15)->and(Mail::mailer()->getSymfonyTransport()->getStream()->getTimeout())->toBe(15.0);
     })->with(['it never answers' => ['silent', false], 'it is slow' => ['slow', false], 'it refuses us' => ['refuses', true]]);
 
