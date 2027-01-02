@@ -566,6 +566,11 @@ thead .fi-ta-selection-cell {
     color: var(--text-muted);
 }
 
+/* The site cannot send mail (filament.admin.mail-problem): the sentence in the same red as the link under it. */
+[data-mail-problem] .fi-callout-heading {
+    color: var(--danger);
+}
+
 /* The plain tables on the Usage, Workspace and Accuracy Lab pages have the same header. */
 .fi-section-content table th {
     font-size: 12px;

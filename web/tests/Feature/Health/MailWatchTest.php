@@ -791,11 +791,11 @@ describe('the red line in Admin', function (): void {
         }
         expect($without)->toBe([]);
 
-        $this->get('/admin')->assertSee('EchoLedger cannot send mail since 9:32 PM.')->assertSee('Sign-up and password mails do not arrive.')->assertSee('Open the mail settings')
+        $this->get('/admin')->assertSee("EchoLedger cannot send mail since 9:32\u{A0}PM.")->assertSee('Sign-up and password mails do not arrive.')->assertSee('Open the mail settings')
             ->assertSee(e(Settings::getUrl(['tab' => 'email'], panel: 'admin')), false)->assertSee('role="alert"', false);
         // The next day it says which day it was.
         $this->travel(1)->days();
-        $this->get('/admin')->assertSee('EchoLedger cannot send mail since Dec 30, 9:32 PM.');
+        $this->get('/admin')->assertSee("EchoLedger cannot send mail since Dec 30, 9:32\u{A0}PM.");
     });
 
     it('opens the mail settings on their own tab, and any other word opens the first one', function (): void {

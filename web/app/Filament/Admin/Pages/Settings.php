@@ -1170,8 +1170,8 @@ class Settings extends Page
     /**
      * What a save does to the mail server: null for staff who may not change it (its fields are locked, and an imported
      * file cannot change it either), else its values, a new password or none, whether the stored one goes, and whether
-     * any of that changes the server. A change needs a "Confirm it's you" from the last 10 minutes and encryption
-     * (except on a private network); otherwise nothing is saved.
+     * any of that changes the server. A change needs encryption (except on a private network), else nothing is saved, and a
+     * "Confirm it's you" from the last 10 minutes (persist()).
      *
      * @param  array<string, mixed>  $state
      * @param  array<string, mixed>  $before
@@ -1195,9 +1195,6 @@ class Settings extends Page
             || $values['mail.from_address'] !== ($before['mail.from_address'] ?? null);
         if ($changed && ! self::encryptionAllowed($values)) {
             throw ValidationException::withMessages(['data.mail_encryption' => self::PLAIN_SMTP_REFUSED]);
-        }
-        if ($changed && ! WebProof::fresh()) {
-            throw ValidationException::withMessages(['data.mail_host' => self::MAIL_PROOF_NEEDED]);
         }
 
         return ['values' => $values, 'password' => $password, 'forget' => $forget, 'changed' => $changed];
@@ -1255,7 +1252,7 @@ class Settings extends Page
         $line = "{$by} changed ".implode(', and ', $parts)." on {$at}. The mail server is {$to}.";
         app(AuditLog::class)->record('mail_server_changed', (int) auth()->id(), null, Str::limit("Mail server: {$from} → {$to}; sender: {$senderBefore} → {$senderAfter}", 250, '…'),
             ['from' => $from, 'to' => $to, 'sender_before' => $senderBefore, 'sender_after' => $senderAfter, 'password_changed' => $change['password'] !== null, 'password_removed' => $change['forget']]);
-        $mail = new MailServerChangedMail($line, self::getUrl(panel: 'admin'));
+        $mail = new MailServerChangedMail($line, self::getUrl(['tab' => 'email'], panel: 'admin'));
         app(MailSettings::class)->apply(); // the server it was, still saved
         foreach (User::query()->where('is_super_admin', true)->get() as $admin) {
             app(ActivityFeed::class)->post($admin, ActivityFeed::SERVER_PROBLEM, 'The mail server was changed', $line, null, 'heroicon-o-shield-exclamation', url: $mail->url, actor: $user instanceof User ? $user : null);
@@ -1508,8 +1505,8 @@ class Settings extends Page
 
     /**
      * Saves the page, or an imported file put in it with the file's sign-up settings, which are not on the page
-     * ([$signUp], SettingsTransfer::signUp()). False when the change needs "Confirm it's you" first (needsProof()): then
-     * nothing is saved, emailed or logged.
+     * ([$signUp], SettingsTransfer::signUp()). False when the change needs "Confirm it's you" first (needsProof(), and the
+     * mail server's: mailServerChange()): then nothing is saved, emailed or logged.
      *
      * @param  array<string, mixed>  $signUp
      */
@@ -1517,14 +1514,17 @@ class Settings extends Page
     {
         $state = $this->form->getState();
         $before = $settings->all();
-        if (! WebProof::fresh() && ($signUp !== [] || $this->needsProof($state, $before))) {
+        // Checked before the code is asked for and before anything is saved: a change of the mail server may be refused.
+        $mail = $this->mailServerChange($state, $before);
+        $mailChanges = $mail !== null && $mail['changed'];
+        if (! WebProof::fresh() && ($signUp !== [] || $mailChanges || $this->needsProof($state, $before))) {
             return false;
         }
         $spend = self::spendLimits($state);
-        // Checked before anything is saved: a change of the mail server may be refused. Told before anything is saved
-        // too, so the email goes with the server and sender as they were.
-        $mail = $this->mailServerChange($state, $before);
-        if ($mail !== null && $mail['changed']) {
+        if ($mailChanges) {
+            // The last guard, should the proof run out at this very moment.
+            WebProof::fresh() || throw ValidationException::withMessages(['data.mail_host' => self::MAIL_PROOF_NEEDED]);
+            // Told before anything is saved, so the email goes with the server and sender as they were.
             $this->tellSuperAdmins($before, $mail);
         }
         // Since 2026-11-18 the Universal-Streaming models are no longer offered (gone from AssemblyAI's docs): a server

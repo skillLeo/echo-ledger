@@ -78,7 +78,8 @@ class AdminPanelProvider extends PanelProvider
             ->userMenuItems([
                 Action::make('openApp')->label('Back to the app')->icon(Heroicon::OutlinedArrowUturnLeft)
                     ->url(fn (): string => Filament::getPanel('app')->getUrl() ?? '/app'),
-                Action::make('account')->label('Account')->icon(Heroicon::OutlinedUserCircle)
+                // The person's own; "Settings" in the panel's menu is the panel's.
+                Action::make('account')->label('My settings')->icon(Heroicon::OutlinedUserCircle)
                     ->url(fn (): string => Filament::getPanel('app')->getProfileUrl() ?? '/app/profile'),
                 'logout' => fn (Action $action): Action => $action->label('Sign out'),
             ])
