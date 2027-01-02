@@ -4732,6 +4732,11 @@ html[lang='ur'] .v2-library .v2-row-length {
         display: inline;
     }
 
+    /* Beside what went wrong there is room for a letter or two of the source at most: its sign stands at the row's start. */
+    .v2-lib-line > .v2-status.is-danger ~ .v2-row-meta {
+        display: none;
+    }
+
     /* Nothing that is said here ends in "…": a sentence goes on in the next line, and a time that has no room beside its
        word stands under it. */
     .v2-way-row:not(.is-ready) .v2-way-says {

@@ -237,7 +237,8 @@
             get heading() {
                 const ats = this.rows.map((row) => this.at(row));
                 if (ats.length && ats.every((at) => at === 'chosen')) return this.w.chosen;
-                return ats.length && ats.every((at) => at === 'stopped') ? this.w.notUploaded : this.w.importing;
+                // Stopped ones beside files that only were chosen: nothing of them goes up now.
+                return ats.length && ats.every((at) => at === 'stopped' || at === 'chosen') ? this.w.notUploaded : this.w.importing;
             },
             /** A page can't send a file once its tab is closed; once all of this page's are sent, it can go. */
             get note() {

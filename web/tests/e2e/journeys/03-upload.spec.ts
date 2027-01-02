@@ -85,6 +85,7 @@ test('says what is true when the tab of an upload is closed, and goes on with th
     }).toPass({ timeout: 20_000 });
     await needs.close();
 
+    const heading = await other.locator('#v2-way-title span').first().innerText();
     // Another sound under the same name and as large: nothing of it is sent, it is ready to upload beside the stopped one.
     const sent: string[] = [];
     other.on('request', (r) => r.method() === 'POST' && r.url().includes('/admin-upload/recordings') && sent.push(r.url()));
@@ -98,6 +99,8 @@ test('says what is true when the tab of an upload is closed, and goes on with th
     await expect(row.and(other.locator('[data-way="chosen"]'))).toHaveCount(1);
     await expect(row.and(other.locator('[data-way="stopped"]'))).toHaveCount(1);
     expect(sent).toEqual([]);
+    // Nothing is on its way, so the heading doesn't say so (the same words as over the stopped one alone).
+    await expect(other.locator('#v2-way-title span').first()).toHaveText(heading);
     await row.and(other.locator('[data-way="chosen"]')).locator('[data-way-cancel]').click({ force: true });
     await expect(row).toHaveCount(1);
 
