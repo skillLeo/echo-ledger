@@ -6,6 +6,9 @@ namespace App\Services\Sharing;
 
 use App\Models\CaptureSession;
 use App\Models\Client;
+use App\Models\ClientContact;
+use App\Models\FilingRule;
+use App\Models\RequestLink;
 use App\Services\Projects\ProjectTree;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\DB;
@@ -36,6 +39,18 @@ final readonly class LinkYes
     public function waiting(Client $project): int
     {
         return $this->in($project)->where('link_waits', true)->whereNotIn('client_id', self::withYes())->count();
+    }
+
+    /** Whether there is something to ask about [$project]: one waits, or a caller, a rule or a request link may bring one. */
+    public function asks(Client $project): bool
+    {
+        $folders = $this->projects->withDescendants($project);
+
+        return $this->waiting($project) > 0
+            || ClientContact::query()->whereIn('client_id', $folders)->exists()
+            || FilingRule::query()->whereIn('client_id', $folders)->exists()
+            || RequestLink::acrossPeople()->whereIn('client_id', $folders)->whereNull('revoked_at')
+                ->where(fn (Builder $q) => $q->whereNull('expires_at')->orWhere('expires_at', '>', now()))->exists();
     }
 
     /** The maker of [$project] says yes, or takes it back: for it and the folders it has now. */

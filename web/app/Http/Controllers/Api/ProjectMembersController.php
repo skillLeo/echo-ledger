@@ -36,9 +36,11 @@ final class ProjectMembersController extends Controller
         return response()->json([
             'people' => array_map(fn (array $p): array => ['name' => $p['name'], 'email' => $p['email'], ...Avatars::of($p['user']), 'ways' => $p['ways']],
                 $members['people']),
-            // Since 2.0.0-dt: the maker's yes, and how many recordings wait for it in the project and its folders (LinkYes).
+            // Since 2.0.0-dt: the maker's yes, how many recordings wait for it in the project and its folders, and whether
+            // there is something to ask about when a link is made (LinkYes).
             'link_yes' => $project->link_yes_at !== null,
             'link_waits' => $this->yes->waiting($project),
+            'link_asks' => $this->yes->asks($project),
             'links' => array_map(fn (array $l): array => [...$l['link']->toApi(), 'project' => $l['project']], $members['links']),
         ]);
     }

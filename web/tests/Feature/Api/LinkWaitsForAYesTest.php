@@ -22,6 +22,7 @@ use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Str;
 use Tests\Feature\Api\Support\Fixtures;
 use Tests\Feature\Api\Support\InteractsWithDeviceApi;
+use Tests\Feature\Deletions\Support\BulkQueries;
 
 require_once __DIR__.'/Support/request_submission_helpers.php';
 
@@ -268,4 +269,52 @@ it('says how many wait in the project and its folders, and whether there is a ye
     $members($this->top)->assertJsonPath('link_waits', 2);
     ($this->yes)($this->project)->assertOk();
     $members($this->project)->assertJsonPath('link_yes', true)->assertJsonPath('link_waits', 0);
+});
+
+it('tells an app whether there is something to ask about when a link is made', function () {
+    $asks = fn (Client $of) => $this->asToken($this->token)->getJson("/api/clients/{$of->id}/members")->assertOk()->json('link_asks');
+    ($this->send)(['client_id' => $this->project->id, 'client_picked' => true]);
+    expect($asks($this->project))->toBeFalse();
+    // A caller or a rule may bring one, to it or to a folder below.
+    FilingRule::query()->create([...$this->mine, 'client_id' => $this->project->id, 'kind' => 'title', 'value' => 'Acme', 'match_value' => 'acme']);
+    expect($asks($this->project))->toBeTrue()->and($asks($this->top))->toBeTrue();
+    FilingRule::query()->delete();
+    expect($asks($this->project))->toBeFalse();
+    ($this->send)(['client_id' => $this->project->id]);
+    expect($asks($this->project))->toBeTrue();
+    ($this->yes)($this->project);
+    expect($asks($this->project))->toBeFalse();
+});
+
+/*
+| Red here? You added a way a recording gets into a project. Through the model it waits for the yes unless you say that a
+| person picked the project for this one recording. So this list holds only who says so, and the queries that change a
+| project without the model. Add yours with a word on who picked it, or leave the mark alone.
+*/
+it('knows everybody who says that a person picked the project, and every query that sets one', function () {
+    $says = [];
+    foreach (new RecursiveIteratorIterator(new RecursiveDirectoryIterator(app_path(), RecursiveDirectoryIterator::SKIP_DOTS)) as $file) {
+        $times = preg_match_all('/->pickProject\(|[\'"]link_waits[\'"]\s*=>|->link_waits\s*=[^=]/', (string) file_get_contents((string) $file));
+        if ($times > 0) {
+            $says[str_replace(app_path().'/', '', (string) $file)] = $times;
+        }
+    }
+
+    expect($says)->toEqual(array_map(count(...), [
+        'Console/Commands/ReviewSample.php' => ['the sample that a reviewer opens'],
+        'Http/Controllers/Api/ProjectMembersController.php' => ['how many wait, for the apps'],
+        'Models/CaptureSession.php' => ['no project, or picked', 'everything else waits', 'its type'],
+        'Services/ConsoleUploads.php' => ['picked in the upload window', 'the same for a file sent again'],
+        'Services/LibraryOrganiser.php' => ['moved or confirmed by hand', 'the same for many at once'],
+        'Services/Projects/ProjectTree.php' => ['its project is deleted: back to the Inbox'],
+        'Services/SessionLifecycle.php' => ['the app says it (`client_picked`)', 'the same when it is finished'],
+        'Services/Sharing/RequestLinks.php' => ['a request link: it waits'],
+        'Services/Sharing/RequestSubmissionChanges.php' => ['a message moved by hand'],
+        'Services/Sharing/RequestSubmissionFiling.php' => ['a request link: it waits, unless the message was moved by hand'],
+        'Services/Sharing/Teammates.php' => ['saved from a teammate into the person\'s own project'],
+    ]))->and(BulkQueries::changing(['client_id']))->toEqual(array_map(count(...), [
+        'Filament/Resources/CaptureSessions/Pages/ViewCaptureSession.php: client_id' => ['LibraryOrganiser picks it', 'the same'],
+        'Models/CaptureSession.php: client_id' => ['the call\'s file follows its recording'],
+        'Services/Projects/ProjectTree.php: client_id' => ['to the Inbox, without the mark'],
+    ]));
 });
