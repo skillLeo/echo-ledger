@@ -35,7 +35,8 @@ approach: files and instructions go into the context; no fine-tuning).
   brief and memory, never the whole library. Ask about one recording sends all of its lines and its notes. A call's
   report and a question about the call send the call; notes send one transcript; the brief sends the client's own files.
 - Every request is logged per client (model, tokens, cost) and capped by the monthly AI budget (default $5).
-- AI notes can be switched off per client; with them off and no question asked, nothing of that client is sent.
+- AI notes can be switched off per client; with them off no call notes and no memory lines are made by themselves. Titles,
+  translations with their suggested fixes, screen descriptions, files that are read, live help and questions still send text.
 - Files stay encrypted at rest on the server (the recordings key); their extracted text is encrypted in the database.
 
 ## Sources

@@ -12,7 +12,7 @@
             <div class="el-setting-row">
                 <div>
                     <h3 id="ai-heading" class="el-setting-title">{{ __('AI notes') }} @if ($aiLocked){!! $aiBadge?->toHtml() !!}@endif</h3>
-                    <p class="el-muted" style="font-size: 14px">{{ $aiLocked ? __('AI notes are not in your plan. Other things still use the AI, for example titles.') : __('Notes after every call, the memory and suggested fixes. Off: none of these is made by itself in this project. Other things still use the AI, for example titles, translations, live help and your questions.') }}</p>
+                    <p class="el-muted" style="font-size: 14px">{{ $aiLocked ? __('AI notes are not in your plan. Other things still use the AI, for example titles.') : __('Notes after every call, and the memory. Off: neither is made by itself in this project. Other things still use the AI, for example titles, translations, some suggested fixes, live help and your questions.') }}</p>
                 </div>
                 <button type="button" class="el-switch" role="switch" aria-checked="{{ $client->ai_notes && ! $aiLocked ? 'true' : 'false' }}" aria-labelledby="ai-heading" wire:click="toggleAiNotes" @if ($aiLocked) data-locked @endif></button>
             </div>

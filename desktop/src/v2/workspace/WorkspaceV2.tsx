@@ -571,7 +571,7 @@ function Memory({ projectId, ws, onChanged, onOpenRecording, say, aiNotesInPlan,
       {aiNotesInPlan ? (
         <section className="el-group" aria-label={t("AI")}>
           <Card className="el-form">
-            <Toggle label={t("AI notes")} hint={t("Notes after every call, the memory and suggested fixes. Off: none of these is made by itself in this project. Other things still use the AI, for example titles, translations, live help and your questions.")} checked={ws.client.ai_notes}
+            <Toggle label={t("AI notes")} hint={t("Notes after every call, and the memory. Off: neither is made by itself in this project. Other things still use the AI, for example titles, translations, some suggested fixes, live help and your questions.")} checked={ws.client.ai_notes}
               disabled={busy("ai-notes")} onChange={(on) => void toggleNotes(on)} />
             <p className="el-caption" data-testid="ai-budget">
               {ws.ai.configured ? budgetLine(ws.ai) : t("AI isn't set up on the server yet: notes, the brief and Ask wait for it. Ask the person who runs the console.")}

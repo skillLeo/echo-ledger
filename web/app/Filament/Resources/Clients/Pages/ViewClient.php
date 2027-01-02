@@ -566,7 +566,7 @@ class ViewClient extends ViewRecord
         return true;
     }
 
-    /** AI notes on or off: off means no Claude request is made for this client. */
+    /** AI notes on or off: off means no call notes and no memory lines by themselves; other things still ask the AI. */
     public function toggleAiNotes(): void
     {
         if ($this->sheetIfAiLocked()) {

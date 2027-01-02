@@ -10,14 +10,18 @@ use App\Jobs\MakeCallNotesJob;
 use App\Jobs\MakeSuggestedFixesJob;
 use App\Jobs\MakeTranscriptViewsJob;
 use App\Models\AssistPrep;
+use App\Models\CaptureSession;
 use App\Models\ClientMemoryItem;
 use App\Models\Plan;
 use App\Models\Workspace;
 use App\Services\CredentialVault;
 use App\Services\TranscriptStore;
+use App\Services\Views\SoundCheck;
+use App\Services\Views\TranscriptConverter;
 use App\Stt\Data\NormalizedTranscript;
 use App\Stt\Data\Segment;
 use Illuminate\Support\Facades\Queue;
+use Illuminate\Support\Str;
 use Tests\Feature\Security\Support\ApiClient;
 use Tests\Feature\Security\Support\SecurityFixtures as Fx;
 
@@ -31,11 +35,11 @@ require_once dirname(__DIR__).'/Assist/Support/assist_helpers.php';
  * live help and questions went all the same. Here each of its words is tried with the switch off, and the places that look at the
  * switch are counted: whoever changes one of them has to read the sentence again.
  */
-const AI_NOTES_SAYS = 'Notes after every call, the memory and suggested fixes. Off: none of these is made by itself in this project. Other things still use the AI, for example titles, translations, live help and your questions.';
-const AI_NOTES_SAYS_UR = 'ہر کال کے بعد نوٹس، یادداشت اور تجویز کردہ درستیاں۔ بند ہو تو اس پروجیکٹ میں ان میں سے کچھ بھی خود بخود نہیں بنتا۔ دوسرے کام پھر بھی اے آئی سے ہوتے ہیں، جیسے عنوان، ترجمے، لائیو مدد اور آپ کے سوالات۔';
+const AI_NOTES_SAYS = 'Notes after every call, and the memory. Off: neither is made by itself in this project. Other things still use the AI, for example titles, translations, some suggested fixes, live help and your questions.';
+const AI_NOTES_SAYS_UR = 'ہر کال کے بعد نوٹس، اور یادداشت۔ بند ہو تو اس پروجیکٹ میں ان میں سے کچھ بھی خود بخود نہیں بنتا۔ دوسرے کام پھر بھی اے آئی سے ہوتے ہیں، جیسے عنوان، ترجمے، کچھ تجویز کردہ درستیاں، لائیو مدد اور آپ کے سوالات۔';
 const AI_NOTES_NOT_IN_PLAN = 'AI notes are not in your plan. Other things still use the AI, for example titles.';
 const AI_NOTES_NOT_IN_PLAN_UR = 'اے آئی نوٹس آپ کے پلان میں شامل نہیں۔ دوسرے کام پھر بھی اے آئی سے ہوتے ہیں، جیسے عنوان۔';
-const AI_NOTES_IN_THE_GUIDE = '**AI notes** can be switched off per project: then no call notes, memory lines or suggested fixes are made there by themselves. **Write notes** still makes them for one call, and other things still use the AI, for example titles, translations, live help and your questions.';
+const AI_NOTES_IN_THE_GUIDE = '**AI notes** can be switched off per project: then no call notes and no memory lines are made there by themselves. **Write notes** (in the apps **Write call notes**) still makes them for one call, and other things still use the AI, for example titles, translations, some suggested fixes, live help and your questions.';
 
 beforeEach(function () {
     Fx::fakeRecordingsDisk();
@@ -91,14 +95,15 @@ it('is the same in the apps, in both languages, and the guide and Help say it to
         ->and($read('../desktop/src/v2/workspace/WorkspaceV2.tsx'))->toContain('hint={t("'.AI_NOTES_SAYS.'")}')
         ->and($read('../desktop/src/views/main/ClientWorkspace.tsx'))->toContain('>'.AI_NOTES_SAYS.'<')
         ->and($read('../mobile/app/src/main/res/values/strings_v2_workspace.xml'))->toContain('<string name="v2_ws_ai_notes_help">'.AI_NOTES_SAYS.'</string>')
-        ->and($read('../mobile/app/src/main/res/values-ur/strings_v2_workspace.xml'))->toContain('<string name="v2_ws_ai_notes_help">'.AI_NOTES_SAYS_UR.'</string>');
+        ->and($read('../mobile/app/src/main/res/values-ur/strings_v2_workspace.xml'))->toContain('<string name="v2_ws_ai_notes_help">'.AI_NOTES_SAYS_UR.'</string>')
+        ->and($read('../mobile/app/src/main/java/com/echoledger/mobile/ui/ClientWorkspace.kt'))->toContain('"'.AI_NOTES_SAYS.'"');
     foreach (['../docs/USER_GUIDE.md', 'resources/help/user-guide.md'] as $guide) {
         expect((string) preg_replace('/\s+/', ' ', $read($guide)))->toContain(AI_NOTES_IN_THE_GUIDE);
     }
 });
 
 describe('with the switch off', function () {
-    it('no notes, memory or fixes are made by themselves, and titles and translations are', function () {
+    it('no notes and no memory are made by themselves, and titles and translations are', function () {
         Queue::fake();
 
         ($this->finished)();
@@ -109,7 +114,7 @@ describe('with the switch off', function () {
         Queue::assertPushed(MakeTranscriptViewsJob::class);
     });
 
-    it('"Write notes" makes all three for one call, so they stop only by themselves', function () {
+    it('"Write notes" makes notes and memory for one call, and the fixes too, so they stop only by themselves', function () {
         Queue::fake();
         $call = ($this->finished)();
         $ai = fakeClientAi();
@@ -123,6 +128,31 @@ describe('with the switch off', function () {
 
         expect(array_column($ai->calls, 0))->toContain('notes', 'fixes')
             ->and(ClientMemoryItem::query()->withoutGlobalScopes()->where('client_id', $this->project->id)->exists())->toBeTrue();
+    });
+
+    it('a word that was misheard is suggested with the translation of a call: some fixes come all the same', function () {
+        Queue::fake();
+        $call = ($this->finished)();
+        app()->instance(TranscriptConverter::class, new class implements TranscriptConverter
+        {
+            public function convert(array $lines, string $language, array $views): array
+            {
+                $roman = static fn (string $line): string => implode(' ', array_map(SoundCheck::plainRoman(...), SoundCheck::words($line)));
+
+                return ['lines' => array_map(static fn (string $line): array => array_intersect_key(['roman' => $roman($line), 'english' => 'E: '.$line, 'urdu' => $line], array_flip($views)), $lines),
+                    'misheard' => [0 => [['from' => 'ٹائم', 'to' => 'وقت']]], 'input_tokens' => 10, 'output_tokens' => 10, 'model' => 'claude-sonnet-5-5'];
+            }
+        });
+        Queue::assertPushed(MakeTranscriptViewsJob::class, function (MakeTranscriptViewsJob $job): bool {
+            app()->call([$job, 'handle']);
+
+            return true;
+        });
+
+        $fixes = CaptureSession::query()->withoutGlobalScopes()->findOrFail($call)->finalTranscript->meta['suggestions'] ?? [];
+        expect(array_map(static fn (array $fix): array => [$fix['from'], $fix['to'], $fix['status']], $fixes))->toBe([['ٹائم', 'وقت', 'open']])
+            // So they stand among what goes on, and not among what stops.
+            ->and(Str::after(AI_NOTES_SAYS, 'Other things'))->toContain('some suggested fixes')->and(Str::before(AI_NOTES_SAYS, 'Other things'))->not->toContain('fixes');
     });
 
     it('a question is answered', function () {
@@ -159,7 +189,7 @@ it('is read again when a way to the AI begins or ends to look at the switch', fu
         'Filament/Resources/Clients/Pages/ViewClient.php' => 2,
         'Http/Controllers/Api/ClientWorkspaceController.php' => 1,
         'Http/Controllers/Api/ConfigController.php' => 1,
-        // Notes, memory and suggested fixes by themselves.
+        // Notes and memory by themselves, and the suggested fixes that come with them.
         'Services/ClientAi/ClientWorkspace.php' => 1,
         // Names and sentences before a call, and what calls and papers say (with the pages after a call): where these are open.
         'Services/Madad/Pack/NameForms.php' => 1,

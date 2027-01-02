@@ -32,7 +32,7 @@ use Illuminate\Support\Carbon;
  * @property string|null $notes
  * @property list<array<string, mixed>>|null $replacements text replacements applied to this client's final transcripts
  * @property array<string, string|null>|null $speaker_names the people it knows, by the speaker label each was last given at, others under their own name; read with VoiceNames, a label can stand there without one
- * @property bool $ai_notes call notes and memory after each call (v1.4); off = no Claude request for this client
+ * @property bool $ai_notes call notes and memory after each call (v1.4); off = neither is made by itself, other things still ask the AI
  * @property bool $screens the desktop keeps screen moments of its meetings (v1.5); default on
  * @property Carbon|null $archived_at archived, with every subproject in it (2.0.0-ai, UX-09); hidden from the default list
  * @property string|null $icon a name from ProjectLooks::ICONS; null = the initials (2.0.0-cd)
