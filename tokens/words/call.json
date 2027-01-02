@@ -925,7 +925,7 @@
     "window.privacy.visible.more": {
       "en": "Hiding is off. Others can see this window in screen sharing and recordings. You can hide it in Adjust.",
       "ar": "الإخفاء متوقف. يمكن للآخرين رؤية هذه النافذة عند مشاركة الشاشة وتسجيلها. يمكنك إخفاؤها من «تخصيص».",
-      "ur": "چھپانا بند ہے۔ دوسرے یہ ونڈو اسکرین شیئر اور ریکارڈنگ میں دیکھ سکتے ہیں۔ آپ اسے ”سیٹنگ“ میں چھپا سکتے ہیں۔",
+      "ur": "چھپانا بند ہے۔ دوسرے یہ ونڈو اسکرین شیئر اور ریکارڈنگ میں دیکھ سکتے ہیں۔ آپ اسے “سیٹنگ” میں چھپا سکتے ہیں۔",
       "note": "New text, not in the design: the sentence that opens from the privacy sign"
     },
     "strip.sayIdle": {
@@ -3105,13 +3105,13 @@
     "look.noPermission": {
       "en": "This computer does not let the app see other windows. Allow it in the system settings, under screen recording.",
       "ar": "لا يسمح هذا الجهاز للتطبيق برؤية النوافذ الأخرى. اسمح بذلك في إعدادات النظام، ضمن تسجيل الشاشة.",
-      "ur": "یہ کمپیوٹر ایپ کو دوسری ونڈوز دیکھنے نہیں دیتا۔ سسٹم کی سیٹنگز میں اسکرین ریکارڈنگ کے تحت اجازت دیں۔",
+      "ur": "یہ کمپیوٹر ایپ کو دوسری ونڈوز دیکھنے نہیں دیتا۔ سسٹم کی ترتیبات میں اسکرین ریکارڈنگ کے تحت اجازت دیں۔",
       "note": "New text, not in the design: Look at screen"
     },
     "look.openSettings": {
       "en": "Open the settings",
       "ar": "افتح الإعدادات",
-      "ur": "سیٹنگز کھولیں",
+      "ur": "ترتیبات کھولیں",
       "note": "New text, not in the design: Look at screen"
     },
     "look.connecting": {
@@ -3357,7 +3357,7 @@
     "yes.why.notAllowed": {
       "en": "This computer does not let the app hear the microphone or the sound of the call. Allow both in the system settings.",
       "ar": "لا يسمح هذا الجهاز للتطبيق بسماع الميكروفون ولا صوت المكالمة. اسمح بهما في إعدادات النظام.",
-      "ur": "یہ کمپیوٹر ایپ کو مائیک اور کال کی آواز سننے نہیں دیتا۔ سسٹم کی سیٹنگز میں دونوں کی اجازت دیں۔",
+      "ur": "یہ کمپیوٹر ایپ کو مائیک اور کال کی آواز سننے نہیں دیتا۔ سسٹم کی ترتیبات میں دونوں کی اجازت دیں۔",
       "note": "Draft for Hassam and the lawyer; why the call did not start, under yes.failed"
     },
     "yes.why.storageFull": {

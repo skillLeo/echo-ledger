@@ -14,10 +14,10 @@
     <string name="v2_fd_action_open">کھولیں</string>
     <string name="v2_fd_action_start">شروع کریں</string>
     <plurals name="v2_fd_trial_days">
-        <item quantity="one">آپ کے مفت پرو ٹرائل کا %d دن باقی ہے</item>
-        <item quantity="other">آپ کے مفت پرو ٹرائل کے %d دن باقی ہیں</item>
+        <item quantity="one">آپ کی مفت پرو آزمائش کا %d دن باقی ہے</item>
+        <item quantity="other">آپ کی مفت پرو آزمائش کے %d دن باقی ہیں</item>
     </plurals>
-    <string name="v2_fd_trial_today">آپ کا مفت پرو ٹرائل آج ختم ہو رہا ہے</string>
+    <string name="v2_fd_trial_today">آپ کی مفت پرو آزمائش آج ختم ہو رہی ہے</string>
     <string name="v2_fd_see_plans">پلان دیکھیں</string>
     <plurals name="v2_fd_trial_offer">
         <item quantity="one">%1$s کی ہر سہولت %2$d دن کے لیے۔ کوئی ادائیگی نہیں چاہیے۔</item>

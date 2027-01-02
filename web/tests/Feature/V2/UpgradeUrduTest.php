@@ -496,7 +496,7 @@ it('words the page of an account being deleted in Urdu, with the date in Urdu ke
     // Without a deletion under way it says so, in its heading too, never that the account is being deleted.
     $ur = $page('ur', false);
     $en = $page('en', false);
-    upgradeUrduBoth($ur, $en, ['آپ کا اکاؤنٹ حذف نہیں ہو رہا', 'کچھ بھی مٹنے والا نہیں۔ آپ کی ریکارڈنگز اور سیٹنگز جیسی ہیں ویسی ہی رہیں گی۔', 'ڈیش بورڈ کھولیں'],
+    upgradeUrduBoth($ur, $en, ['آپ کا اکاؤنٹ حذف نہیں ہو رہا', 'کچھ بھی مٹنے والا نہیں۔ آپ کی ریکارڈنگز اور ترتیبات جیسی ہیں ویسی ہی رہیں گی۔', 'ڈیش بورڈ کھولیں'],
         ['Your account is not being deleted', 'Nothing is set to be erased. Your recordings and settings stay as they are.', 'Open the dashboard']);
     expect($en)->not->toContain('Your account is being deleted')->and($ur)->not->toContain('آپ کا اکاؤنٹ حذف ہو رہا ہے');
 

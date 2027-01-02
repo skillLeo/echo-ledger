@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use Illuminate\Support\Arr;
+use Illuminate\Support\Str;
 
 // W-213 review: json_decode keeps the last of two equal keys without a word, so lang/ur.json is read as text: every
 // key once, and nothing in the file that is not a key and its line.
@@ -30,6 +31,18 @@ it('has every key of lang/ur.json once', function () {
 
 it('finds a key written twice', function () {
     expect(urduJsonKeys("{\n    \"Open\": \"a\",\n    \"Open\": \"b\"\n}\n"))->toBe(['Open', 'Open']);
+});
+
+it('has one Urdu word for one thing, the one that stands on the button, and its quotation marks the right way round', function () {
+    // MX-213: words that may not stand in an Urdu text, each with the one that stands on its button: a setting, the free trial, an amount
+    // to check. The computer (catalogueKeys.test.ts) and the phone (V2WordsTest) hold the same list: a new one goes into all three.
+    $notThese = ['سیٹنگ' => 'ترتیبات', 'ٹرائل' => 'آزمائش', 'عدد چیک' => 'رقم چیک'];
+    $lines = (array) json_decode((string) file_get_contents(__DIR__.'/../../lang/ur.json'), true);
+    $turned = fn (string $line): bool => preg_match('/[“”]/u', (string) preg_replace('/“[^“”]*”/u', '', $line)) === 1;
+
+    expect(array_filter($notThese, fn (string $word): bool => ! str_contains(implode("\n", $lines), $word)))->toBe([])
+        ->and(array_keys(array_filter($lines, fn (string $line): bool => Str::contains($line, array_keys($notThese)) || $turned($line))))->toBe([])
+        ->and(array_map($turned, ['”نہیں“', '“نہیں”، “ہاں”', 'نہیں']))->toBe([true, false, false]);
 });
 
 it('keeps a size and its unit on one line in Urdu', function () {

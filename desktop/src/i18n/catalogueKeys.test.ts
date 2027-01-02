@@ -15,6 +15,14 @@ export function catalogueKeys(raw: string): string[] {
   return keys;
 }
 
+/**
+ * Words that may not stand in an Urdu text, each with the one that stands on its button: a setting, the free trial, an
+ * amount to check. The website (UrduJsonKeysTest) and the phone (V2WordsTest) hold the same list: a new one goes into all three.
+ */
+const NOT_IN_URDU: Record<string, string> = { "سیٹنگ": "ترتیبات", "ٹرائل": "آزمائش", "عدد چیک": "رقم چیک" };
+/** ”…“ where every other text has “…”: a mark that is left over without its pair. */
+const turned = (line: string) => /[“”]/.test(line.replace(/“[^“”]*”/g, ""));
+
 describe("the Urdu catalogue (src/i18n/ur.json)", () => {
   it("has every key once, and nothing in it that is not a key and its line", () => {
     const raw = readFileSync(join(here, "ur.json"), "utf8");
@@ -37,6 +45,21 @@ describe("the Urdu catalogue (src/i18n/ur.json)", () => {
     const code = (readdirSync(src, { recursive: true }) as string[]).filter((file) => /\.tsx?$/.test(file) && !/\.test\.tsx?$/.test(file));
     expect(code.length).toBeGreaterThan(100);
     expect(code.filter((file) => readFileSync(join(src, file), "utf8").includes("سائن ان"))).toEqual([]);
+  });
+
+  it("has one Urdu word for one thing, the one that stands on the button, and its quotation marks the right way round (MX-213)", () => {
+    const lines = Object.entries(JSON.parse(readFileSync(join(here, "ur.json"), "utf8")) as Record<string, string>);
+    expect(Object.keys(NOT_IN_URDU).filter((word) => lines.some(([, line]) => line.includes(NOT_IN_URDU[word])))).toEqual(Object.keys(NOT_IN_URDU));
+    expect(lines.filter(([, line]) => Object.keys(NOT_IN_URDU).some((word) => line.includes(word)) || turned(line)).map(([key]) => key)).toEqual([]);
+    expect(["”نہیں“", "“نہیں”، “ہاں”", "نہیں"].map(turned)).toEqual([true, false, false]);
+  });
+
+  it("has them in the call window too, where only the button Adjust is called سیٹنگ", () => {
+    const { words } = JSON.parse(readFileSync(join(here, "../../../tokens/words/call.json"), "utf8")) as { words: Record<string, { ur: string }> };
+    expect(words["L.adjust"].ur).toBe("سیٹنگ");
+    const named = Object.entries(words).filter(([, { ur }]) => Object.keys(NOT_IN_URDU).some((word) => ur.includes(word))).map(([key]) => key);
+    expect(named).toEqual(["L.adjust", "window.privacy.visible.more", "adjust.close"]);
+    expect(words["window.privacy.visible.more"].ur, "the marks of all other texts").toContain("“سیٹنگ”");
   });
 
   it("finds a key written twice", () => {

@@ -266,7 +266,7 @@ class FirstDayTest {
         compose.onNodeWithText("آپ EchoLedger کس کام کے لیے استعمال کریں گے؟").assertExists()
         compose.onNodeWithText("انٹرویوز").assertExists()
         compose.onNodeWithText("نمونے کی ریکارڈنگ دیکھیں").assertExists()
-        compose.onNodeWithText("آپ کے مفت پرو ٹرائل کا 1 دن باقی ہے").assertExists()
+        compose.onNodeWithText("آپ کی مفت پرو آزمائش کا 1 دن باقی ہے").assertExists()
     }
 
     @Test fun `not on a first day - no question, no sample, as before`() {
