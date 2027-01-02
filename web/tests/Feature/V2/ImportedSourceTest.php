@@ -17,7 +17,7 @@ use Tests\Feature\Security\Support\SecurityFixtures as Fx;
 /*
  * A file that came in as a file (uploaded in the console, imported on a device, sent through a request link) is stored
  * as the apps store their imports (a voice note from where it came), and reads as the desktop's Library reads it:
- * Imported, with the file glyph, counted under Recordings, never as a voice note.
+ * Imported (a film Video), with a sign of its own, counted under Recordings, never as a voice note.
  */
 
 beforeEach(function () {
@@ -43,14 +43,14 @@ function importedSourceRow(string $html, string $id): string
     return $m[0] ?? '';
 }
 
-it('says Imported with the file glyph for an uploaded or requested file, and Voice note for a voice note', function () {
+it('says Imported with its own sign for an uploaded or requested file, and Voice note for a voice note', function () {
     $upload = V2RecordingRow::for($this->upload->fresh());
     $note = V2RecordingRow::for($this->note->fresh());
 
     expect($upload['source'])->toBe('Imported')
         ->and($upload['line'])->toStartWith('Imported · Web upload')
         ->and($upload['source_words'])->toBe('Imported, on the web')
-        ->and($upload['icon'])->toBe('file')
+        ->and($upload['icon'])->toBe('wave')
         ->and($upload['app'])->toBeNull()
         ->and(V2RecordingRow::for($this->requested->fresh())['source'])->toBe('Imported')
         ->and($note['source'])->toBe('Voice note')
@@ -61,7 +61,7 @@ it('says Imported with the file glyph for an uploaded or requested file, and Voi
         ->and(RecordingRow::for($this->note->fresh())['app'])->toBe('Voice note');
 });
 
-it('leads an uploaded file\'s Library row with the file glyph, not the voice note\'s mark', function () {
+it('leads an uploaded file\'s Library row with a neutral mark, not the voice note\'s', function () {
     $html = Livewire::test(ListCaptureSessions::class)->html();
     $upload = importedSourceRow($html, (string) $this->upload->id);
 

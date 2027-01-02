@@ -118,32 +118,33 @@ it('names the device on the row and pins a recording with the pin, or unpins it'
     expect($other->fresh()->pinned)->toBeFalse();
 });
 
-it('shows Waiting to upload, Transcribing…, Waiting and Failed · Retry on their rows, and nothing on a finished one', function () {
+it('shows Waiting to upload, Transcribing…, Waiting and Transcription failed on their rows, and nothing on a finished one', function () {
     // Since v2.1 the glossary's words (docs/PLAN_V2_1_POLISH.md section 1), from each recording's one Status.
     $rows = collect(libraryRows(Livewire::test(ListCaptureSessions::class)->html()));
     $row = fn (string $title): string => (string) $rows->first(fn (string $r): bool => str_contains($r, $title));
     expect($row('Still on its way'))->toContain('Waiting to upload')
         ->and($row('Being written out'))->toContain('Transcribing…')
-        ->and($row('Transcript that failed'))->toContain('Failed · Retry')
-        ->and($row('Payment terms'))->not->toContain('Waiting to upload')->not->toContain('Transcribing')->not->toContain('Failed');
+        ->and($row('Transcript that failed'))->toContain('Transcription failed')
+        ->and($row('Payment terms'))->not->toContain('Waiting to upload')->not->toContain('Transcribing')->not->toContain('failed');
     // Since 2.0.0-p the call waiting for its decision is in Needs you (with the failures), not among the recordings.
     expect($row('Call to keep or discard'))->toBe('');
     $needs = collect(libraryRows(Livewire::withQueryParams(['tab' => 'needs_you'])->test(ListCaptureSessions::class)->html()));
     expect((string) $needs->first(fn (string $r): bool => str_contains($r, 'Call to keep or discard')))->toContain('Waiting')
-        ->and((string) $needs->first(fn (string $r): bool => str_contains($r, 'Transcript that failed')))->toContain('Failed');
+        ->and((string) $needs->first(fn (string $r): bool => str_contains($r, 'Transcript that failed')))->toContain('Transcription failed');
 });
 
-it('offers Retry and Delete on a failed recording\'s row in Failed uploads, and Retry transcribes it again', function () {
+it('offers Try again and Delete on a failed recording\'s row in Failed uploads, and Try again transcribes it again', function () {
     // Since 2.0.0-p Failed uploads is in Needs you (with the waiting call, which has neither button).
     $page = Livewire::test(ListCaptureSessions::class)->call('openPlace', 'failed');
     expect($page->get('activeTab'))->toBe('needs_you');
     $page->assertCanSeeTableRecords([$this->failed])->assertCanNotSeeTableRecords([$this->call])
-        ->assertTableActionVisible('retryFailed', $this->failed)->assertTableActionVisible('deleteFailed', $this->failed)
-        ->assertTableActionHidden('retryFailed', $this->waiting);
-    // Retry queues a new run of the failed transcript, which waits for the engine again.
+        ->assertTableActionVisible('deleteFailed', $this->failed);
+    // One Try again, the row's own as in every view: the waiting call has none.
+    expect(substr_count($page->html(), 'data-try-again="'.$this->failed->id.'"'))->toBe(1)->and($page->html())->not->toContain('data-try-again="'.$this->waiting->id.'"');
+    // It queues a new run of the failed transcript, which waits for the engine again.
     Queue::fake();
     $failed = $this->failed->finalTranscript()->first();
-    $page->callTableAction('retryFailed', $this->failed)->assertNotified('Transcription queued');
+    $page->call('transcribeAgain', (string) $this->failed->id);
     Queue::assertPushed(TranscribeFinalJob::class, fn (TranscribeFinalJob $job): bool => $job->transcriptId === $failed->id);
     expect($failed->fresh()->status)->toBe(TranscriptStatus::Pending);
     // It left Failed uploads while it waits; Delete on another failed one moves it to Recently deleted.

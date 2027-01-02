@@ -6,15 +6,22 @@
             $sampleHeading = __('Sample recording');
             $sampleLine = __("A made-up call, to show what you get after each call. It isn't in your library.");
         @endphp
+        {{-- While a file is on its way under it (elImporting says so, el-way) the card is one line, and its Upload counts as done. --}}
         <section class="el-card el-first-day" aria-labelledby="first-day-title" data-first-day
+            x-data="{ way: @js($way), begun: @js($way), open: false, counts: @js($counts), get folded() { return this.way && ! this.open } }"
+            x-on:el-way.window="way = $event.detail.rows > 0; begun = $event.detail.begun" x-bind:class="{ 'is-folded': folded }"
             x-on:modal-closed="if ($event.detail.id === 'el-sample-recording' && ! {{ $sampleDone ? 'true' : 'false' }}) $wire.sampleSeen()">
             <div class="el-first-day-head">
                 <h2 id="first-day-title" class="el-card-title">{{ __('Get started') }}</h2>
+                <span class="el-caption el-first-day-count" x-bind:hidden="! folded" x-text="begun ? counts.begun : counts.now" @if (! $way) hidden @endif data-first-day-count>{{ $counts['begun'] }}</span>
+                <button type="button" class="el-text-btn" x-bind:hidden="! way" x-on:click="open = ! open" x-bind:aria-expanded="folded ? 'false' : 'true'" aria-controls="first-day-more"
+                    x-text="folded ? @js(__('Show all')) : @js(__('Show less'))" @if (! $way) hidden @endif data-first-day-open>{{ __('Show all') }}</button>
                 <button type="button" class="el-icon-btn" wire:click="hide" aria-label="{{ __('Hide Get started') }}" title="{{ __('Hide Get started') }}">
                     @svg('heroicon-o-x-mark', ['aria-hidden' => 'true'])
                 </button>
             </div>
 
+            <div id="first-day-more" class="el-first-day-more" x-bind:hidden="folded" @if ($way) hidden @endif>
             @if ($ask)
                 <div class="el-first-day-ask">
                     <div role="group" aria-labelledby="first-day-question" class="el-first-day-question">
@@ -35,17 +42,20 @@
 
             <ol class="el-first-day-steps" aria-label="{{ __('Get started') }}">
                 @foreach ($steps as $i => $step)
-                    <li @class(['el-first-day-step', 'is-done' => $step['done']]) data-step="{{ $step['id'] }}">
+                    @php($mayBegin = $step['id'] === 'first' && ! $step['done'])
+                    <li @class(['el-first-day-step', 'is-done' => $step['done']]) data-step="{{ $step['id'] }}" @if ($mayBegin) x-bind:class="{ 'is-done': begun }" @endif>
                         <span class="el-first-day-number" aria-hidden="true">
                             @if ($step['done'])
                                 @svg('heroicon-m-check', ['aria-hidden' => 'true'])
+                            @elseif ($mayBegin)
+                                <span x-bind:hidden="! begun" hidden>@svg('heroicon-m-check', ['aria-hidden' => 'true'])</span><span x-bind:hidden="begun">{{ $i + 1 }}</span>
                             @else
                                 {{ $i + 1 }}
                             @endif
                         </span>
                         <span class="el-first-day-step-main">
                             <span class="el-first-day-step-title" dir="auto">{{ $step['title'] }}</span>
-                            <span class="el-caption">{{ $step['done'] ? __('Done') : __('To do') }}</span>
+                            <span class="el-caption" @if ($mayBegin) x-text="begun ? @js(__('Done')) : @js(__('To do'))" @endif>{{ $step['done'] ? __('Done') : __('To do') }}</span>
                         </span>
                         @if ($step['id'] === 'sample')
                             {{-- The sample can be opened again while the card shows. --}}
@@ -54,12 +64,13 @@
                             @if ($step['url'] !== null)
                                 <a class="el-pill el-pill-sm el-pill-primary" href="{{ $step['url'] }}">{{ $step['action'] }}</a>
                             @else
-                                <button type="button" class="el-pill el-pill-sm el-pill-primary" x-on:click="$dispatch('el-upload-pick')">{{ $step['action'] }}</button>
+                                <button type="button" class="el-pill el-pill-sm el-pill-primary" x-bind:hidden="begun" x-on:click="$dispatch('el-upload-pick')">{{ $step['action'] }}</button>
                             @endif
                         @endif
                     </li>
                 @endforeach
             </ol>
+            </div>
 
             {{-- A made-up call, the apps' own (SampleRecording): never in the library, search or the server. --}}
             <x-filament::modal id="el-sample-recording" width="lg" :heading="$sampleHeading" :description="$sampleLine">
@@ -108,8 +119,13 @@
             /* Its own row under the trial line, not a chip beside it (the Library's header lines sit side by side). */
             .fi-sc:has(> .fi-sc-liberated > .fi-wi-widget > .el-first-day) > .fi-sc-liberated > .fi-wi-widget:has(> .el-first-day),
             .fi-sc:has(> .fi-wi-widget > .el-first-day) > .fi-wi-widget:has(> .el-first-day) { flex: 1 1 100%; width: 100%; }
-            .el-first-day { display: flex; flex-direction: column; gap: var(--space-3); }
-            .el-first-day-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); }
+            .el-first-day, .el-first-day-more { display: flex; flex-direction: column; gap: var(--space-3); }
+            .el-first-day [hidden] { display: none !important; }
+            .el-first-day-head { display: flex; align-items: center; gap: var(--space-3); }
+            .el-first-day-head > .el-icon-btn { margin-inline-start: auto; }
+            .el-first-day-head > .el-caption { margin: 0; }
+            .el-first-day.is-folded { padding-block: var(--space-2); }
+            .el-first-day-number > span { display: inline-flex; }
             .el-first-day-head .el-card-title { margin: 0; }
             .el-first-day-ask { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-2); }
             .el-first-day-question { display: flex; flex-direction: column; gap: var(--space-2); width: 100%; }

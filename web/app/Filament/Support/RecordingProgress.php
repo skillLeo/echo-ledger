@@ -66,7 +66,7 @@ final class RecordingProgress
         $transcribeState = $uploading ? 'waiting' : ($transcribing ? 'active' : 'done');
         $transcribe = ['key' => self::TRANSCRIBE, 'label' => self::word(self::TRANSCRIBE, $transcribeState), 'state' => $transcribeState, 'detail' => null, 'percent' => null];
         if ($transcribing) {
-            $progress = TranscriptResource::progress($final);
+            $progress = TranscriptResource::progress($final, (int) $session->duration_ms);
             $transcribe['detail'] = self::transcribeDetail($progress);
             $transcribe['percent'] = $progress !== null && $progress['total'] > 1 ? (int) floor($progress['done'] * 100 / $progress['total']) : null;
         }
@@ -193,7 +193,8 @@ final class RecordingProgress
     /** The bytes received of the primary recording, as a whole percent (chunks received of chunks). */
     public static function uploadPercent(CaptureSession $session): int
     {
-        $recording = $session->recordings()->where('role', RecordingRole::Primary->value)->first();
+        // A list has it with its rows; anywhere else it is asked now.
+        $recording = $session->relationLoaded('primaryRecording') ? $session->primaryRecording : $session->recordings()->where('role', RecordingRole::Primary->value)->first();
         if (! $recording instanceof Recording || $recording->declared_size_bytes <= 0) {
             return 0;
         }

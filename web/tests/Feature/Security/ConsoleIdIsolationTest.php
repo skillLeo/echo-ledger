@@ -2,7 +2,12 @@
 
 declare(strict_types=1);
 
+use App\Enums\RecordingRole;
+use App\Enums\SessionStatus;
+use App\Enums\SourceDevice;
 use App\Enums\TranscriptKind;
+use App\Enums\TranscriptStatus;
+use App\Enums\UploadStatus;
 use App\Filament\Auth\EditProfile;
 use App\Filament\Pages\Activity;
 use App\Filament\Pages\Help;
@@ -10,12 +15,14 @@ use App\Filament\Pages\LiveAssist\AssistPrepPage;
 use App\Filament\Pages\RecentlyDeleted;
 use App\Filament\Pages\Storage\GetMoreStorage;
 use App\Filament\Pages\Upgrade\SendReceipt;
+use App\Filament\Pages\Upload;
 use App\Filament\Pages\WorkspaceSettings;
 use App\Filament\Resources\CaptureSessions\Pages\ListCaptureSessions;
 use App\Filament\Resources\CaptureSessions\Pages\ViewCaptureSession;
 use App\Filament\Resources\Clients\Pages\ListClients;
 use App\Filament\Resources\Clients\Pages\ViewClient;
 use App\Filament\Resources\Devices\Pages\ListDevices;
+use App\Jobs\TranscribeFinalJob;
 use App\Livewire\ActivityBell;
 use App\Livewire\Madad\OwnRules;
 use App\Livewire\Shell\Sidebar;
@@ -31,10 +38,12 @@ use App\Models\Device;
 use App\Models\DevicePairingCode;
 use App\Models\FilingRule;
 use App\Models\Passkey;
+use App\Models\Recording;
 use App\Models\SentItem;
 use App\Models\Transcript;
 use App\Models\UpgradeRequest;
 use App\Models\UpgradeRequestProof;
+use App\Models\User;
 use App\Models\WorkspaceInvitation;
 use App\Models\WorkspaceInviteLink;
 use App\Services\Accounts\WebProof;
@@ -47,7 +56,9 @@ use Illuminate\Contracts\Routing\UrlRoutable;
 use Illuminate\Contracts\Support\Arrayable;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Schema;
 use Livewire\Component;
 use Livewire\Livewire;
@@ -96,6 +107,8 @@ const SEC_CONSOLE_ID_METHODS = [
     ListCaptureSessions::class.'::retryViews' => 'library',
     ListCaptureSessions::class.'::selectRecording' => 'library',
     ListCaptureSessions::class.'::togglePin' => 'library',
+    ListCaptureSessions::class.'::transcribeAgain' => 'library',
+    ListCaptureSessions::class.'::wayStopped' => 'library',
     ListCaptureSessions::class.'::whatsAppLink' => 'library',
     ListCaptureSessions::class.'::undoDelete' => 'a server-made random token of the person\'s own delete (Cache, 30 minutes), never an id',
     ViewCaptureSession::class.'::stopSharing' => 'recording',
@@ -111,6 +124,8 @@ const SEC_CONSOLE_ID_METHODS = [
     ViewClient::class.'::saveLook' => 'a colour\'s name of a fixed list (Looks::COLOR_TOKENS), for the project the page shows',
     ViewClient::class.'::stopSharing' => 'project',
     ViewClient::class.'::togglePin' => 'project',
+    ViewClient::class.'::transcribeAgain' => 'project',
+    Upload::class.'::wayStopped' => 'library',
     ListClients::class.'::objectAction' => 'projects',
     Sidebar::class.'::dropRecordings' => 'sidebar',
     Sidebar::class.'::moveView' => 'sidebar',
@@ -206,6 +221,34 @@ function secConsoleWorld(bool $sameWorkspace): array
     WebProof::remember();
 
     return $b;
+}
+
+/**
+ * A recording of [$person]'s that could not be transcribed and could be tried again, and an upload of theirs from a browser
+ * that is not finished.
+ *
+ * @return array{failed: CaptureSession, upload: CaptureSession, part: Recording}
+ */
+function secOnTheWay(User $person, int $workspaceId, string $title): array
+{
+    return unscoped(function () use ($person, $workspaceId, $title): array {
+        $failed = Fx::session($person, null, ['workspace_id' => $workspaceId, 'title' => $title.' failed', 'status' => SessionStatus::Failed]);
+        Fx::readyRecording($failed, $title.' audio');
+        $failed->transcripts()->create(['kind' => TranscriptKind::Final, 'provider' => 'assemblyai', 'language' => 'en', 'status' => TranscriptStatus::Failed, 'error_code' => 'provider_timeout']);
+        $upload = Fx::session($person, null, ['workspace_id' => $workspaceId, 'title' => $title.' upload', 'file_name' => $title.'.ogg', 'origin' => CaptureSession::ORIGIN_IMPORTED,
+            'source_device' => SourceDevice::Web, 'status' => SessionStatus::Uploading]);
+        $part = new Recording;
+        $part->forceFill(['capture_session_id' => $upload->id, 'role' => RecordingRole::Primary, 'mime' => 'audio/ogg', 'channels' => 1, 'declared_size_bytes' => 1000, 'sha256' => hash('sha256', $title),
+            'chunk_size_bytes' => 100, 'total_chunks' => 10, 'received_chunks' => [0, 1], 'upload_status' => UploadStatus::Uploading])->save();
+
+        return ['failed' => $failed, 'upload' => $upload, 'part' => $part];
+    });
+}
+
+/** The uploads the pages of [$person] said stopped (OnTheWay::stopped), by their recordings. */
+function secSaidStopped(User $person, int $workspaceId): array
+{
+    return array_keys((array) Cache::get('on-the-way-stopped:'.$workspaceId.':'.$person->id, []));
 }
 
 /**
@@ -375,6 +418,18 @@ it('never lets a person change or see another person\'s items through a console 
     $html['library retryViews'] = secCall(ListCaptureSessions::class, [], 'retryViews', [$s]);
     $html['library selectRecording'] = secCall(ListCaptureSessions::class, [], 'selectRecording', [$s]);
     $html['library togglePin'] = secCall(ListCaptureSessions::class, [], 'togglePin', [$s]);
+
+    // B's recording that could be tried again, and B's upload, said to have stopped by a page of A's.
+    $theirsNow = secOnTheWay($b['bob'], (int) $b['session']->workspace_id, 'BOB-SECRET-TITLE');
+    Queue::fake();
+    $html['library transcribeAgain'] = secCall(ListCaptureSessions::class, [], 'transcribeAgain', [(string) $theirsNow['failed']->id]);
+    $html['project transcribeAgain'] = secCall(ViewClient::class, $myProject, 'transcribeAgain', [(string) $theirsNow['failed']->id]);
+    $html['library wayStopped'] = secCall(ListCaptureSessions::class, [], 'wayStopped', [[(string) $theirsNow['upload']->id]]);
+    $html['upload wayStopped'] = secCall(Upload::class, [], 'wayStopped', [[(string) $theirsNow['upload']->id]]);
+    Queue::assertNothingPushed();
+    expect(unscoped(fn () => $theirsNow['failed']->finalTranscript()->first()?->status))->toBe(TranscriptStatus::Failed)
+        ->and(secSaidStopped($b['bob'], (int) $b['session']->workspace_id))->toBe([])
+        ->and(secSaidStopped($b['alice'], (int) $b['alice']->current_workspace_id))->toBe([]);
     $html['library whatsAppLink'] = secCall(ListCaptureSessions::class, [], 'whatsAppLink', [$s, null]);
 
     // A's own recording page, with B's ids.
@@ -454,6 +509,12 @@ it('does what the same calls ask for with the person\'s own ids, so that the cas
     secCall(ViewCaptureSession::class, ['record' => $s->id], 'useTranscriptVersion', [$b['aliceEarlier']->id]);
     secCall(ViewClient::class, ['record' => $b['aliceClient']->id], 'togglePin', [$s->id]);
     secCall(ListClients::class, [], 'objectAction', ['project', 'project.pin', (string) $b['aliceClient']->id, null]);
+    $own = secOnTheWay($b['alice'], (int) $b['alice']->current_workspace_id, 'Alice');
+    Queue::fake();
+    secCall(ListCaptureSessions::class, [], 'transcribeAgain', [(string) $own['failed']->id]);
+    secCall(ListCaptureSessions::class, [], 'wayStopped', [[(string) $own['upload']->id]]);
+    Queue::assertPushed(TranscribeFinalJob::class);
+    expect(secSaidStopped($b['alice'], (int) $b['alice']->current_workspace_id))->toBe([(string) $own['part']->id]);
     config(['madad.open' => true]);
     app(InterfaceFlags::class)->set(InterfaceFlags::MD_PEOPLE, true, 0, [], [], 'everyone');
     secCall(OwnRules::class, ['projectId' => (string) $b['aliceClient']->id], 'add', ['Never below 100 dollars', 'at_least', 'price']);

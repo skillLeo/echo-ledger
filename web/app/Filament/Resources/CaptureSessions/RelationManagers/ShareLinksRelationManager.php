@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Filament\Resources\CaptureSessions\RelationManagers;
 
+use App\Enums\SessionStatus;
+use App\Filament\Resources\CaptureSessions\Tables\CaptureSessionsTable;
 use App\Filament\Support\ConsoleDates;
 use App\Filament\Support\ConsoleV2;
 use App\Filament\Support\SharingActions;
@@ -27,10 +29,16 @@ use Illuminate\Support\Carbon;
 /** The recording's share links (v1.1; audiences and downloads since v1.5): when they expire, how often they were opened, and Revoke. */
 class ShareLinksRelationManager extends RelationManager
 {
-    /** A recording without sound has nothing to share: no share links section. */
+    /** A recording without sound has nothing to share: no share links section, nor while there is no transcript yet. */
     public static function canViewForRecord(Model $ownerRecord, string $pageClass): bool
     {
-        return ! ($ownerRecord instanceof CaptureSession && $ownerRecord->hasNoAudio()) && parent::canViewForRecord($ownerRecord, $pageClass);
+        if (! $ownerRecord instanceof CaptureSession) {
+            return parent::canViewForRecord($ownerRecord, $pageClass);
+        }
+        // On its way there is nothing to share yet either: the section comes with the transcript (or has a link already).
+        $coming = ConsoleV2::library() && ($ownerRecord->status === SessionStatus::Uploading || CaptureSessionsTable::isPending($ownerRecord)) && ! $ownerRecord->shareLinks()->exists();
+
+        return ! $ownerRecord->hasNoAudio() && ! $coming && parent::canViewForRecord($ownerRecord, $pageClass);
     }
 
     protected static string $relationship = 'shareLinks';

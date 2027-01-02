@@ -15,6 +15,7 @@ use App\Models\CaptureSession;
 use App\Models\Recording;
 use App\Services\ChunkedUploadService;
 use App\Support\Brand;
+use Illuminate\Database\Eloquent\Collection;
 
 /**
  * "Failed uploads (N)" in plain words (since v1.6, P5.3): for each recording of that smart view, what went wrong, what
@@ -36,7 +37,7 @@ final class FailedUpload
      */
     public static function for(CaptureSession $session): ?array
     {
-        $recordings = $session->relationLoaded('recordings') ? $session->recordings : $session->recordings()->get();
+        $recordings = self::recordings($session);
         $primary = $recordings->first(fn (Recording $r): bool => $r->role === RecordingRole::Primary);
         $uploadFailed = $recordings->contains(fn (Recording $r): bool => $r->upload_status === UploadStatus::Failed);
         if ($uploadFailed && $primary?->isReady() !== true) {
@@ -69,6 +70,27 @@ final class FailedUpload
             default => ['title' => 'The transcript could not be made',
                 'detail' => 'The speech engines could not transcribe it this time (they may have been busy or down). Your audio is safe: press Retry.', 'retry' => self::RETRY_TRANSCRIBE],
         };
+    }
+
+    /**
+     * Its recordings. A row of a list has what is asked here already, its sound itself and whether an upload of it failed
+     * (LibraryItemResource::withUploadFailed), and asks only when another of its recordings is the one that failed.
+     *
+     * @return Collection<int, Recording>
+     */
+    private static function recordings(CaptureSession $session): Collection
+    {
+        if ($session->relationLoaded('recordings')) {
+            return $session->recordings;
+        }
+        if ($session->relationLoaded('primaryRecording') && array_key_exists('upload_failed', $session->getAttributes())) {
+            $primary = $session->primaryRecording;
+            if (! $session->getAttribute('upload_failed') || $primary?->upload_status === UploadStatus::Failed || $primary?->isReady() === true) {
+                return new Collection($primary === null ? [] : [$primary]);
+            }
+        }
+
+        return $session->recordings()->get();
     }
 
     /** @return array{title: string, detail: string, retry: string|null} */

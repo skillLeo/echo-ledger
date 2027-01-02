@@ -62,6 +62,7 @@ html[dir='rtl'] .fi-body :is(kbd, .fi-input-wrp-suffix, .el-kbd) {
 html[lang='ur'] .v2-sb-label,
 html[lang='ur'] .v2-row-title,
 html[lang='ur'] .v2-row-meta,
+html[lang='ur'] :is(.v2-way-title, .v2-way-note, .v2-way-says, .v2-way-when, .v2-way-act, .v2-way-field, .v2-row-soon, .v2-step, .v2-steps-when, .v2-steps-next, .v2-steps-stopped),
 html[lang='ur'] .v2-chip,
 html[lang='ur'] .v2-list-chip,
 html[lang='ur'] .v2-btn,
@@ -156,7 +157,7 @@ html[lang='ur'] .fi-wi-stats-overview-stat-value {
 html[lang='ur'] :is(.v2-rail-label, .v2-sb-label, .v2-pv2-name, .v2-pv2-rec-title, .v2-lib-title, .v2-lib-line, .v2-lib-opt-label,
     .v2-lib-opt-parts, .v2-row-title, .v2-row-meta, .v2-project-card-name, .v2-project-icon-letters, .v2-ap-tile-name,
     .v2-ap-tile-description, .v2-ap-tile-meta, .v2-pp-name, .v2-po-rec-title, .v2-person-name, .v2-person-sub, .v2-um-email,
-    .v2-moment-file, .v2-pill-values, .el-row-title, .el-tb-workspace-name, .el-waiting-chip-label, .el-sb-label, .el-col-label,
+    .v2-moment-file, .v2-pill-values, .v2-way-says, .v2-row-from > bdi, .v2-name-head, .el-row-title, .el-tb-workspace-name, .el-waiting-chip-label, .el-sb-label, .el-col-label,
     .fi-badge-label, .v2-po-ask-input:placeholder-shown),
 html[lang='ur'] .el-row-sub > .el-row-meta,
 html[lang='ur'] .el-chip > span,
@@ -1439,37 +1440,6 @@ button.v2-hub-choice:hover {
 .v2-status .v2-icon {
     width: var(--el-icon-sm);
     height: var(--el-icon-sm);
-}
-
-/* Since U19: the small spinner of "Converting to Roman Urdu… 60%". */
-.v2-spinner {
-    flex: none;
-    width: var(--el-icon-sm);
-    height: var(--el-icon-sm);
-    border: var(--el-space-2) solid currentColor;
-    border-inline-end-color: transparent;
-    border-radius: var(--el-radius-full);
-    animation: v2-spin 0.8s linear infinite;
-}
-
-.v2-row-retry {
-    flex: none;
-    font-size: var(--el-text-caption-size);
-    font-weight: var(--el-text-body-strong-weight);
-    color: var(--el-role-accent-text);
-    text-decoration: underline;
-}
-
-@keyframes v2-spin {
-    to {
-        transform: rotate(360deg);
-    }
-}
-
-@media (prefers-reduced-motion: reduce) {
-    .v2-spinner {
-        animation-duration: 2.4s;
-    }
 }
 
 .v2-status.is-warning {
@@ -4361,6 +4331,800 @@ html[lang='ur'] .v2-library .v2-row-length {
 .v2-source--voice svg {
     width: var(--el-icon-md);
     height: var(--el-icon-md);
+}
+
+/*
+ * On its way: from the upload to the finished recording in the computer app's language (filament.v2.importing). A file is a
+ * row of the list from its first second: its sign without a colour, one thin ring round it as far as it is, its name, one
+ * quiet line, and at the row's end when it will be ready. Once it is ready the ring's circle fills with the colour its row
+ * has in the list. The same ring stands round the mark of any row on its way and before the step that runs on the
+ * recording's page.
+ */
+.v2-ring {
+    position: absolute;
+    inset: 0;
+    color: var(--el-role-accent-default);
+    pointer-events: none;
+}
+
+.v2-ring > svg {
+    display: block;
+    width: 100%;
+    height: 100%;
+    transform: rotate(-90deg);
+}
+
+.v2-ring-track,
+.v2-ring-arc {
+    stroke: var(--el-role-border-default);
+    stroke-width: var(--el-border-strong);
+}
+
+.v2-ring-arc {
+    stroke: currentColor;
+    stroke-dasharray: 100 200;
+    stroke-dashoffset: calc(100 - var(--ring, 0));
+    transition: stroke-dashoffset var(--el-motion-slow) var(--el-motion-ease-out), opacity var(--el-motion-fast) var(--el-motion-ease-out);
+}
+
+/* Nobody knows how far it is: the circle alone, never an arc that pretends. */
+.v2-ring.is-none .v2-ring-arc {
+    opacity: 0;
+}
+
+.v2-ring.is-still {
+    color: var(--el-role-text-secondary);
+}
+
+.v2-way {
+    display: block;
+}
+
+/* Hidden at once, in the same drawing as what takes its place. */
+.v2-way [hidden] {
+    display: none !important;
+}
+
+.v2-way-room {
+    block-size: calc(var(--el-space-40) + var(--rows) * var(--el-space-64));
+}
+
+.v2-way-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0 var(--el-space-12);
+    min-height: var(--el-space-32);
+    padding: var(--el-space-4) var(--el-space-12);
+}
+
+.v2-way-title {
+    flex: none;
+    color: var(--el-role-text-secondary);
+    font-size: var(--el-text-caption-size);
+    font-weight: var(--el-text-body-strong-weight);
+    line-height: var(--el-text-caption-line);
+    font-variant-numeric: tabular-nums;
+}
+
+.v2-way-title:focus {
+    outline: none;
+}
+
+.v2-way-count {
+    font-weight: var(--el-text-body-weight);
+}
+
+.v2-way-note {
+    color: var(--el-role-text-secondary);
+    font-size: var(--el-text-caption-size);
+    line-height: var(--el-text-caption-line);
+}
+
+.v2-way-all {
+    margin-inline-start: auto;
+}
+
+/* One small action in words: at a row's end, or at the heading's. Small to see, a large place to press. */
+.v2-way-act {
+    position: relative;
+    flex: none;
+    padding: var(--el-space-4) 0;
+    margin-block: calc(-1 * var(--el-space-4));
+    border: 0;
+    border-radius: var(--el-radius-sm);
+    background: transparent;
+    color: var(--el-role-text-primary);
+    font-size: var(--el-text-caption-size);
+    line-height: var(--el-text-caption-line);
+    white-space: nowrap;
+    cursor: pointer;
+    transition: opacity var(--el-motion-fast) var(--el-motion-ease-out);
+}
+
+.v2-way-act::after {
+    content: '';
+    position: absolute;
+    inset-block: calc(-1 * var(--el-space-8));
+    inset-inline: calc(-1 * var(--el-space-8));
+}
+
+.v2-way-act:hover {
+    text-decoration: underline;
+    text-underline-offset: var(--el-space-2);
+}
+
+.v2-way-act:focus-visible {
+    outline: var(--el-focus-width) solid var(--el-role-accent-focus);
+    outline-offset: var(--el-focus-offset);
+}
+
+.v2-way-act.is-main {
+    color: var(--el-role-accent-text);
+    font-weight: var(--el-text-body-strong-weight);
+}
+
+/* Before the start: where these files go and what is spoken in them, in one line over them. */
+.v2-way-choice {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--el-space-8) var(--el-space-24);
+    padding: var(--el-space-8) var(--el-space-12);
+}
+
+.v2-way-field {
+    display: inline-flex;
+    min-width: 0;
+    align-items: center;
+    gap: var(--el-space-8);
+    color: var(--el-role-text-secondary);
+    font-size: var(--el-text-body-size);
+}
+
+.v2-way-select {
+    position: relative;
+    display: inline-flex;
+    min-width: 0;
+    align-items: center;
+}
+
+.v2-way-select > select {
+    max-inline-size: calc(var(--el-space-64) * 4);
+    min-height: var(--el-component-chip-height);
+    padding-block: 0;
+    padding-inline: var(--el-space-12) var(--el-space-32);
+    border: var(--el-border-hairline) solid var(--el-role-border-default);
+    border-radius: var(--el-radius-md);
+    background: var(--el-role-bg-surface);
+    color: var(--el-role-text-primary);
+    font-size: var(--el-text-body-size);
+    appearance: none;
+    cursor: pointer;
+}
+
+.v2-way-select > select:focus-visible {
+    outline: var(--el-focus-width) solid var(--el-role-accent-focus);
+    outline-offset: 0;
+}
+
+.v2-way-select > .v2-icon {
+    position: absolute;
+    inset-inline-end: var(--el-space-8);
+    width: var(--el-icon-sm);
+    height: var(--el-icon-sm);
+    color: var(--el-role-text-secondary);
+    pointer-events: none;
+}
+
+/* Beside what was chosen, never at the line's end: a second click of a double click would fall on the first row's Cancel. */
+.v2-way-go {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--el-space-16);
+}
+
+/* The list's own row (.v2-library .v2-lib-row): the same height, the same columns, the same hairline between two. */
+.v2-way-row {
+    position: relative;
+    display: flex;
+    min-height: var(--el-component-list-row-height);
+    align-items: center;
+    gap: var(--el-space-16);
+    padding: var(--el-space-12);
+    padding-inline-start: var(--el-space-32);
+    border-radius: var(--el-radius-md);
+}
+
+.v2-way-row + .v2-way-row::before {
+    content: '';
+    position: absolute;
+    inset-block-start: 0;
+    inset-inline: var(--el-space-4) var(--v2-way-more, 0);
+    border-block-start: var(--el-border-hairline) solid var(--el-role-border-default);
+}
+
+.v2-way-row:has(> .v2-way-hit):hover,
+.v2-way-row.el-kb-row {
+    background-color: var(--el-role-bg-subtle);
+}
+
+/* One of many that only wait: a slim line of its name. */
+.v2-way-row.is-next {
+    min-height: var(--el-space-40);
+    padding-block: var(--el-space-4);
+}
+
+.v2-way-row.is-next .v2-row-title {
+    color: var(--el-role-text-secondary);
+    font-size: var(--el-text-body-size);
+    line-height: var(--el-text-body-line);
+}
+
+.v2-way-row.is-next .v2-way-line.is-under {
+    position: absolute;
+    inline-size: var(--el-border-hairline);
+    block-size: var(--el-border-hairline);
+    overflow: hidden;
+    clip-path: inset(50%);
+}
+
+.v2-way-hit {
+    position: absolute;
+    inset: 0;
+    border-radius: var(--el-radius-md);
+}
+
+.v2-way-hit:focus-visible {
+    outline: var(--el-focus-width) solid var(--el-role-accent-focus);
+    outline-offset: calc(-1 * var(--el-focus-width));
+}
+
+.v2-way-mark {
+    position: relative;
+    flex: none;
+    width: var(--el-space-32);
+    height: var(--el-space-32);
+    margin-inline: var(--el-space-4);
+}
+
+.v2-way-sign {
+    display: flex;
+    width: 100%;
+    height: 100%;
+    align-items: center;
+    justify-content: center;
+    border-radius: var(--el-radius-full);
+    color: var(--el-role-text-secondary);
+}
+
+.v2-way-sign > .v2-icon {
+    width: var(--el-icon-sm);
+    height: var(--el-icon-sm);
+}
+
+.v2-way-line {
+    display: flex;
+    min-width: 0;
+    align-items: center;
+    gap: var(--el-space-16);
+}
+
+/* A reason may take more lines than one: what helps stays beside the first. */
+.v2-way-line.is-under {
+    align-items: baseline;
+}
+
+.v2-way-row .v2-row-title {
+    font-size: var(--el-text-title-s-size);
+    line-height: var(--el-text-title-s-line);
+    font-weight: var(--el-text-body-weight);
+}
+
+.v2-way-row.is-ready .v2-row-title {
+    font-weight: var(--el-text-title-s-weight);
+}
+
+.v2-way-says {
+    min-width: 0;
+    overflow: hidden;
+    color: var(--el-role-text-secondary);
+    font-size: var(--el-text-caption-size);
+    line-height: var(--el-text-caption-line);
+    font-variant-numeric: tabular-nums;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+/* A failure: the red of every failure in the list, with its sign; its sentence may take a second line. */
+.v2-way-says.is-stopped {
+    color: var(--el-role-danger-default);
+    white-space: normal;
+}
+
+.v2-way-says > .v2-icon {
+    display: inline-block;
+    width: var(--el-icon-sm);
+    height: var(--el-icon-sm);
+    margin-inline-end: var(--el-space-4);
+    vertical-align: text-bottom;
+}
+
+/* The end of its first line: when it will be ready, and the way out of it, which comes there with the pointer or the
+   keyboard. One stands where the other stood, so nothing moves under the pointer. What helps stays in sight under them. */
+.v2-way-end {
+    display: grid;
+    flex: none;
+    align-items: center;
+    justify-items: end;
+    margin-inline-start: auto;
+}
+
+.v2-way-end > * {
+    grid-area: 1 / 1;
+}
+
+.v2-way-when {
+    color: var(--el-role-text-secondary);
+    font-size: var(--el-text-caption-size);
+    line-height: var(--el-text-caption-line);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+}
+
+.v2-way-line.is-under .v2-way-when {
+    display: none;
+}
+
+.v2-way-act.is-quiet {
+    opacity: 0;
+}
+
+.v2-way-row:is(:hover, :focus-within) .v2-way-act.is-quiet {
+    opacity: 1;
+}
+
+.v2-way-row:is(:hover, :focus-within) .v2-way-when:has(+ .is-quiet:not([hidden])) {
+    visibility: hidden;
+}
+
+/* No pointer that can rest on a row: both are there, the way out beside the name and the time in the line under it. */
+@media (hover: none) {
+    .v2-way-act.is-quiet {
+        color: var(--el-role-text-secondary);
+        opacity: 1;
+    }
+
+    .v2-way-line:not(.is-under) .v2-way-when {
+        display: none;
+    }
+
+    .v2-way-line.is-under .v2-way-when {
+        display: inline;
+    }
+
+    /* Two things to press in one row stand well apart: the one at the first line, the other at the last. */
+    .v2-way-row > .v2-row-main {
+        gap: var(--el-space-8);
+    }
+
+    .v2-way-line.is-under {
+        align-items: flex-end;
+    }
+
+    .v2-way-act::after {
+        inset-block: calc(-1 * var(--el-space-8));
+        inset-inline: calc(-1 * var(--el-space-16));
+    }
+}
+
+.v2-way-short {
+    display: none;
+}
+
+@media (max-width: 720px) {
+    /* Beside the time there is room for the word alone. */
+    .v2-way-says:has(> .v2-way-short:not([hidden])) > bdi:not(.v2-way-short) {
+        display: none;
+    }
+
+    .v2-way-short {
+        display: inline;
+    }
+
+    /* Beside what went wrong there is room for a letter or two of the source at most: its sign stands at the row's start. */
+    .v2-lib-line > .v2-status.is-danger ~ .v2-row-meta {
+        display: none;
+    }
+
+    /* The tall strokes of the Urdu title end under the page's top bar, which would cut them off. */
+    html[lang='ur'] .v2-lib-crumbs {
+        padding-block-start: var(--el-space-8);
+    }
+
+    /* Nothing that is said here ends in "…": a sentence goes on in the next line, and a time that has no room beside its
+       word stands under it. */
+    .v2-way-row:not(.is-ready) .v2-way-says {
+        text-wrap: balance;
+        white-space: normal;
+    }
+
+    .v2-way-line.is-under:not(:has(> .v2-way-end > .v2-way-act:not([hidden]))) {
+        flex-wrap: wrap;
+        row-gap: 0;
+    }
+
+    /* The list's rows end here on a phone. */
+    .v2-library .v2-way :is(.v2-way-head, .v2-way-choice, .v2-way-row) {
+        padding-inline-end: var(--el-space-4);
+    }
+
+    /* Show all beside the heading, its sentence on a line of its own. */
+    .v2-way-note {
+        flex-basis: 100%;
+        order: 1;
+    }
+
+    /* Each choice a line: its name at the start, the choice at the end. */
+    .v2-way-field,
+    .v2-way-go {
+        width: 100%;
+        justify-content: space-between;
+    }
+
+    .v2-way-select > select,
+    .v2-way-go > .v2-btn {
+        min-height: var(--el-layout-control-touch-min);
+    }
+}
+
+/* Beside a row of the list stands its More: the ends of both stand under each other. On a phone the list has none. */
+@media (min-width: 720px) {
+    .v2-library:not(.is-row-menu) .v2-way-group {
+        --v2-way-more: calc(var(--el-space-32) + var(--el-space-24));
+    }
+
+    .v2-library .v2-way-group :is(.v2-way-head, .v2-way-choice, .v2-way-row) {
+        padding-inline-end: calc(var(--el-space-12) + var(--v2-way-more, 0));
+    }
+}
+
+/* The Upload page has no select boxes and no days: the group stands at the page's own edge. */
+.v2-way.is-page .v2-way-group {
+    padding-block-start: var(--el-space-16);
+}
+
+.v2-way.is-page :is(.v2-way-head, .v2-way-choice, .v2-way-row) {
+    padding-inline: 0;
+}
+
+.v2-way.is-page .v2-way-row > .v2-way-hit {
+    inset-inline: calc(-1 * var(--el-space-8));
+}
+
+/* As far from the day under it as one day from the next. */
+.v2-library .v2-way-group {
+    padding-block-end: var(--el-space-12);
+}
+
+/* Any other row on its way (a call that is transcribed): its own mark, smaller, in the same ring; its time gives way to when
+   it will be ready. */
+.v2-row-tile.is-way {
+    position: relative;
+}
+
+.v2-row-tile.is-way > .v2-source {
+    width: var(--el-icon-md);
+    height: var(--el-icon-md);
+}
+
+.v2-row-tile.is-way .v2-source-device {
+    display: none;
+}
+
+.v2-row-tile.is-way .v2-source--voice {
+    background-color: transparent;
+    color: var(--el-role-text-secondary);
+}
+
+.v2-row-tile.is-way > .v2-ring {
+    inset: var(--el-space-4);
+}
+
+.v2-lib-row[data-on-the-way] .v2-unread-dot {
+    display: none;
+}
+
+.v2-library .v2-lib-row[data-on-the-way] .v2-row-title {
+    font-weight: var(--el-text-body-weight);
+}
+
+.v2-status.is-way {
+    min-width: 0;
+    font-variant-numeric: tabular-nums;
+}
+
+/* Files on their way stand over the list and count in its tab: the list's own "Showing …" would say another number. */
+.v2-library:has([data-importing-over]) .fi-pagination-overview {
+    display: none;
+}
+
+/* A file's name gets shorter in its middle: its end, the time and "(1)", tells it from the next one. */
+.is-name {
+    display: flex;
+    min-inline-size: 0;
+}
+
+.v2-name-head {
+    min-inline-size: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: pre;
+}
+
+.v2-name-tail {
+    flex: none;
+    white-space: pre;
+}
+
+/* A name in Latin letters runs from left to right and still begins at the list's own edge. */
+html[dir='rtl'] .is-name {
+    justify-content: right;
+}
+
+html:not([dir='rtl']) .is-name {
+    justify-content: left;
+}
+
+/* "from <the file's name>": the word stays whole, the name gets shorter. */
+.v2-row-from {
+    display: flex;
+    min-inline-size: 0;
+}
+
+/* Its space beside the name counts. */
+.v2-row-from > span {
+    flex: none;
+    white-space: pre;
+}
+
+.v2-row-from > bdi {
+    min-inline-size: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+/* Where a recording is, and what went wrong with it, is said whole: where a phone has no room beside the time, the words
+   go on in the next line, their sign stays at the first. */
+.v2-lib-line > .v2-status:is(.is-way, .is-danger) {
+    max-inline-size: 100%;
+    align-items: flex-start;
+    overflow-wrap: anywhere;
+    text-wrap: balance;
+    white-space: normal;
+}
+
+.v2-lib-line > .v2-status.is-danger > .v2-icon {
+    flex: none;
+    block-size: 1lh;
+}
+
+.v2-row-soon {
+    color: var(--el-role-text-secondary);
+    font-size: var(--el-text-caption-size);
+    line-height: var(--el-text-caption-line);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+}
+
+.v2-row-soon:empty,
+[data-soon] .v2-row-value time {
+    display: none;
+}
+
+/* The recording's page: its three steps in one line, the running one in the text's own colour. */
+.v2-steps {
+    display: flex;
+    flex-direction: column;
+    gap: var(--el-space-4);
+    padding-block-end: var(--el-space-8);
+}
+
+.v2-steps-list {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--el-space-4) var(--el-space-24);
+}
+
+.v2-step {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--el-space-8);
+    color: var(--el-role-text-secondary);
+    font-size: var(--el-text-body-size);
+    line-height: var(--el-text-body-line);
+    font-variant-numeric: tabular-nums;
+}
+
+.v2-step > .v2-icon {
+    width: var(--el-icon-sm);
+    height: var(--el-icon-sm);
+}
+
+.v2-step[data-state='active'] {
+    color: var(--el-role-text-primary);
+}
+
+.v2-step[data-state='failed'] {
+    color: var(--el-role-danger-default);
+}
+
+.v2-ring.is-line {
+    position: static;
+    flex: none;
+    width: var(--el-icon-sm);
+    height: var(--el-icon-sm);
+}
+
+/* As fine as round a row's mark: half as large, the line twice as strong in it. */
+.v2-ring.is-line :is(.v2-ring-track, .v2-ring-arc) {
+    stroke-width: var(--el-space-4);
+}
+
+.v2-ring.is-line circle {
+    r: calc(var(--el-space-16) - var(--el-space-2));
+}
+
+.v2-step[data-state='active'] .v2-ring-track {
+    stroke: var(--el-role-border-strong);
+}
+
+/* A line of their own, as high through every step, so nothing under it moves. */
+.v2-steps-next {
+    display: flex;
+    min-height: var(--el-space-32);
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--el-space-4) var(--el-space-16);
+    color: var(--el-role-text-secondary);
+    font-size: var(--el-text-body-size);
+    line-height: var(--el-text-body-line);
+    font-variant-numeric: tabular-nums;
+}
+
+/* When it will be ready stands at the end of the steps. */
+.v2-steps-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--el-space-4) var(--el-space-24);
+}
+
+.v2-steps-when {
+    color: var(--el-role-text-secondary);
+    font-size: var(--el-text-body-size);
+    line-height: var(--el-text-body-line);
+    font-variant-numeric: tabular-nums;
+}
+
+.v2-steps-when:empty {
+    display: none;
+}
+
+.v2-steps-notify {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--el-space-8);
+    font-size: var(--el-text-body-size);
+    font-weight: var(--el-text-body-strong-weight);
+    line-height: var(--el-text-body-line);
+}
+
+.v2-steps-notify > .v2-icon {
+    width: var(--el-icon-sm);
+    height: var(--el-icon-sm);
+}
+
+/* An upload that stopped: its sentence and its Try again in the steps' place. */
+.v2-steps-stopped {
+    display: none;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--el-space-4) var(--el-space-8);
+    color: var(--el-role-danger-default);
+    font-size: var(--el-text-body-size);
+    line-height: var(--el-text-body-line);
+}
+
+.v2-steps-stopped > .v2-icon {
+    flex: none;
+    width: var(--el-icon-sm);
+    height: var(--el-icon-sm);
+}
+
+.v2-steps-stopped > .v2-way-act {
+    margin-inline-start: var(--el-space-8);
+    font-size: var(--el-text-body-size);
+}
+
+.v2-steps[data-stopped] > .v2-steps-stopped {
+    display: flex;
+}
+
+.v2-steps[data-stopped] > :is(.v2-steps-row, .v2-steps-next) {
+    display: none;
+}
+
+/* Ready, once and short: its name and the file's come, the ring closes and goes, and its circle fills as its mark is in the
+   list (.v2-source-fallback). */
+.v2-way-row.is-ready .v2-way-sign {
+    background-color: var(--el-role-bg-subtle);
+}
+
+.v2-way-row.is-ready .v2-ring {
+    opacity: 0;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+    .v2-way-row.is-ready .v2-ring {
+        animation: v2-way-goes var(--el-motion-slow) var(--el-motion-ease-out) var(--el-motion-base) backwards;
+    }
+
+    .v2-way-row.is-ready .v2-way-sign {
+        animation: v2-way-fills var(--el-motion-slow) var(--el-motion-ease-out) var(--el-motion-fast) backwards;
+    }
+
+    .v2-way-row.is-ready .v2-way-says,
+    .v2-way-row.is-named .v2-row-title {
+        animation: v2-way-comes var(--el-motion-slow) var(--el-motion-ease-out);
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .v2-ring-arc,
+    .v2-way-act {
+        transition: none;
+    }
+}
+
+@keyframes v2-way-goes {
+    from {
+        opacity: 1;
+    }
+}
+
+@keyframes v2-way-fills {
+    from {
+        background-color: transparent;
+    }
+}
+
+@keyframes v2-way-comes {
+    from {
+        opacity: 0;
+    }
+}
+
+/* A person's first file is on its way: nobody reads under it that there are no recordings. */
+.fi-ta-main:has(.v2-way[data-first]) .fi-ta-empty-state {
+    display: none;
+}
+
+/* While a ready file still stands in the group its row in the list waits; then it goes there over the rows between. */
+[data-way-hold] {
+    display: none !important;
+}
+
+/* The row after it is the first under its day meanwhile: no hairline over it. */
+.v2-library .fi-ta-group-header + [data-way-hold] + .fi-ta-record .v2-lib-row {
+    border-block-start-color: transparent;
+}
+
+[data-way-over] {
+    z-index: var(--el-layer-sticky);
+    background-color: var(--el-role-bg-canvas) !important;
 }
 
 /* A split button (Copy): the main part acts, the chevron part opens the other choices; one shape, a hairline between. */

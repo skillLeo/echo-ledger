@@ -42,12 +42,13 @@ final class TranscriptionSpeed
 
     /**
      * Seconds until [$transcript] is done: the audio still to do at the engine's measured speed, less the time the
-     * current part has already taken; null without a measure or a recording length.
+     * current part has already taken; null without a measure or a recording length. Who has the recording at hand says
+     * how long it is ([$audioMs], 0 for unknown), so a list doesn't ask for every row.
      */
-    public function etaSeconds(Transcript $transcript, int $done, int $total): ?int
+    public function etaSeconds(Transcript $transcript, int $done, int $total, ?int $audioMs = null): ?int
     {
         $speed = $this->speedOf((string) $transcript->provider);
-        $audioMs = (int) (CaptureSession::withTrashed()->whereKey($transcript->capture_session_id)->value('duration_ms') ?? 0);
+        $audioMs ??= (int) (CaptureSession::withTrashed()->whereKey($transcript->capture_session_id)->value('duration_ms') ?? 0);
         if ($speed === null || $speed <= 0 || $audioMs <= 0 || $total < 1) {
             return null;
         }

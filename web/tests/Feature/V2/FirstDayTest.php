@@ -2,6 +2,8 @@
 
 declare(strict_types=1);
 
+use App\Enums\SessionStatus;
+use App\Enums\SourceDevice;
 use App\Enums\WorkspaceRole;
 use App\Filament\Pages\GetTheApps;
 use App\Filament\Resources\CaptureSessions\Widgets\FirstDayWidget;
@@ -131,6 +133,17 @@ it('ticks each step from what the server knows and goes once every step is done'
     $widget->call('sampleSeen')->assertDontSee('Get started');
     expect(FirstDay::state($user->fresh())['sample'])->toBeTrue();
     $this->get('/app/sessions')->assertOk()->assertDontSee('data-first-day', false);
+});
+
+it('folds to one line while a file is on its way, and counts Upload as done then', function () {
+    $user = firstDayNewcomer();
+    FirstDay::decide($user);
+    Livewire::test(FirstDayWidget::class)->assertSee('way: false, begun: false', false);
+
+    Fx::session($user, null, ['title' => 'Site visit', 'origin' => CaptureSession::ORIGIN_IMPORTED, 'source_device' => SourceDevice::Web, 'status' => SessionStatus::Uploading]);
+    // Drawn so at once, before the page's script says it (el-way): nothing jumps.
+    $card = Livewire::test(FirstDayWidget::class)->assertSee('way: true, begun: true', false)->assertSee('1 of 3 done')->html();
+    expect($card)->toMatch('/id="first-day-more"[^>]*\shidden\s*>/');
 });
 
 it('hides Get started for good with ×', function () {
