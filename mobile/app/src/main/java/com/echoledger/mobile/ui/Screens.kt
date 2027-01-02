@@ -222,7 +222,9 @@ fun SessionScreen(
     LaunchedEffect(item.id, attempt, version, item.transcript?.finalTranscriptId, item.transcript?.finalStatus) {
         val previous = previousVersionId(item).takeIf { version == TranscriptVersion.PREVIOUS }
         val id = previous ?: item.transcript?.finalTranscriptId ?: item.transcript?.liveTranscriptId
-        transcript = id?.let { vm.transcript(it) }
+        // Retry in the player's place: its words are loaded, only the details did not come.
+        val keepsWords = loaded && detailFor != item.id to attempt && transcript?.id == id
+        if (!keepsWords) transcript = id?.let { vm.transcript(it) }
         // Only a finished transcript that does not arrive is a load failure; otherwise its status says more.
         loadFailed = id != null && transcript == null && (previous != null || item.transcript?.finalStatus == "completed")
         loaded = true
@@ -934,7 +936,6 @@ fun SessionScreen(
                 detailProblem?.takeIf { t != null }?.let { problem ->
                     NothingToPlay(problem, onRetry = {
                         detailProblem = null
-                        loaded = false
                         attempt++
                     })
                 }

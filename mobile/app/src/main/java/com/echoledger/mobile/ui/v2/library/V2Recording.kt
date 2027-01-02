@@ -834,7 +834,7 @@ private fun V2RecordingPage(
             addShots = shots?.add,
             noSound = when {
                 noSound != null -> ({ com.echoledger.mobile.ui.v2.storage.NoSoundLine(noSound) })
-                detailProblem != null -> ({ com.echoledger.mobile.ui.v2.storage.NoAnswerLine(detailProblem) { page.retry() } })
+                detailProblem != null -> ({ com.echoledger.mobile.ui.v2.storage.NoAnswerLine(detailProblem) { page.retry(words = false) } })
                 else -> null
             },
             audioTrash = if (inTrash) {

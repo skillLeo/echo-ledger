@@ -343,6 +343,22 @@ class SessionScreenTest : ScreenTest() {
     }
 
     @Test
+    fun `words that are ready only after Retry are read as ever`() {
+        val detail = "/api/sessions/${ServerFixtures.SESSION_ID}"
+        serve(ServerFixtures.transcript(status = "processing", segments = "[]", text = null))
+        server.on("GET", detail, FakeServer.json(503, "{}"))
+        var recording by mutableStateOf(item(finalStatus = "processing"))
+        show { SessionScreen(vm, recording, onBack = {}) }
+        awaitText("The server had a problem. Try again in a minute.")
+        server.on("GET", detail, FakeServer.json(200, ServerFixtures.sessionDetail(playbackUrl = null)))
+        compose.onNodeWithText("Retry").performClick()
+        awaitText("Only the transcript of this recording was sent to you, not its audio.")
+        server.on("GET", "/api/transcripts/.+", FakeServer.json(200, ServerFixtures.transcript()))
+        recording = item()
+        awaitText("Hi, thanks for calling.")
+    }
+
+    @Test
     fun `a sent recording whose details did not come says why, with Retry`() {
         serve(transcriptStatus = 503, transcriptJson = "{}")
         val detail = "/api/sessions/${ServerFixtures.SESSION_ID}"
@@ -362,6 +378,14 @@ class SessionScreenTest : ScreenTest() {
         compose.onNodeWithText("Retry").performClick()
         awaitText("Hi, thanks for calling.")
         awaitText(problem)
+        // Still without a connection: the words stay, and only the details are asked for.
+        server.on("GET", "/api/transcripts/.+", FakeServer.json(503, "{}"))
+        server.requests.clear()
+        compose.onNodeWithText("Retry").performClick()
+        pumpUntil("the details to be asked for") { server.requestsTo("GET", detail).isNotEmpty() }
+        awaitText(problem)
+        compose.onNodeWithText("Hi, thanks for calling.").assertExists()
+        assertEquals("the words are there", 0, server.requestsTo("GET", "/api/transcripts/.+").size)
         server.on("GET", detail, FakeServer.json(200, ServerFixtures.sessionDetail(playbackUrl = null)))
         compose.onNodeWithText("Retry").performClick()
         awaitText("Only the transcript of this recording was sent to you, not its audio.")

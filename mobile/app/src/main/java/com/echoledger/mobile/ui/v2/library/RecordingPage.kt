@@ -142,8 +142,9 @@ class RecordingPage internal constructor(
         return if (player.playing || player.positionMs > 0) segments.indexOfLast { it.startMs <= player.positionMs } else -1
     }
 
-    fun retry() {
-        loaded = false
+    /** Asks for the recording anew; not its [words]: those that stand there stay, only the details did not come. */
+    fun retry(words: Boolean = true) {
+        loaded = !words
         detailProblem = null
         attempt++
     }
@@ -275,7 +276,9 @@ fun rememberRecordingPage(vm: MainViewModel, item: LibraryItem, startAtMs: Long?
     LaunchedEffect(item.id, p.attempt, p.version, item.transcript?.finalTranscriptId, item.transcript?.finalStatus) {
         val previous = previousVersionId(item).takeIf { p.version == TranscriptVersion.PREVIOUS }
         val id = previous ?: item.transcript?.finalTranscriptId ?: item.transcript?.liveTranscriptId
-        p.takeRead(id?.let { vm.transcript(it) })
+        // Asked anew with its words still loaded: only the details did not come.
+        val keepsWords = p.loaded && p.detailFor != item.id to p.attempt && p.transcript?.id == id
+        if (!keepsWords) p.takeRead(id?.let { vm.transcript(it) })
         // Only a finished transcript that does not arrive is a load failure; otherwise its status says more.
         p.loadFailed = id != null && p.transcript == null && (previous != null || item.transcript?.finalStatus == "completed")
         p.loaded = true

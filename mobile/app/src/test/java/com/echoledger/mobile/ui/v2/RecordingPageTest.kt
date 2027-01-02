@@ -235,6 +235,52 @@ class RecordingPageTest : ScreenTest() {
         awaitText("Hi, thanks for calling.")
     }
 
+    /** Who is still without a connection keeps the words that stand there: Try again asks for what did not come, and for no more. */
+    @Test
+    fun tryAgainAsksOnlyForTheDetailsAndTheWordsStay() {
+        val problem = "The server had a problem. Try again in a minute."
+        server.on("GET", detailPath, FakeServer.json(503, "{}"))
+        open()
+        awaitText("Hi, thanks for calling.")
+        awaitText(problem)
+        server.on("GET", "/api/transcripts/.+", FakeServer.json(503, "{}"))
+        server.requests.clear()
+        press("Try again")
+        pumpUntil("the details to be asked for") { server.requestsTo("GET", detailPath).isNotEmpty() }
+        awaitText(problem)
+        compose.onNodeWithText("Hi, thanks for calling.").assertExists()
+        assertEquals("the words are there", 0, server.requestsTo("GET", "/api/transcripts/.+").size)
+    }
+
+    /** Try again keeps the words that stand there, and no others: what is ready later, or another version at that moment, is read. */
+    @Test
+    fun whatComesWithTryAgainOrAfterItIsReadAsEver() {
+        server.on("GET", detailPath, FakeServer.json(503, "{}"))
+        serveTranscript(transcriptJson(status = "processing", segments = "[]"))
+        fun recording(status: String, id: String = ServerFixtures.TRANSCRIPT_ID) =
+            item().let { it.copy(transcript = it.transcript!!.copy(finalStatus = status, finalTranscriptId = id)) }
+        var now by mutableStateOf(recording("processing"))
+        lateinit var page: RecordingPage
+        show { page = rememberRecordingPage(vm, now) }
+        fun answered(times: Int) = pumpUntil("answer $times about the details") {
+            server.requestsTo("GET", detailPath).size == times && page.detailProblem != null
+        }
+        answered(1)
+        compose.runOnIdle { page.retry(words = false) }
+        answered(2)
+        serveTranscript(ServerFixtures.transcript())
+        now = recording("completed")
+        pumpUntil("its words") { page.transcript?.segments?.size == 2 }
+
+        val other = ServerFixtures.transcript().replace(ServerFixtures.TRANSCRIPT_ID, better)
+        server.on("GET", "/api/transcripts/$better", FakeServer.json(200, other))
+        compose.runOnIdle {
+            page.retry(words = false)
+            now = recording("completed", better)
+        }
+        pumpUntil("the other version") { page.transcript?.id == better }
+    }
+
     /** One's own recording says nothing of it, as before; and where the words did not come either, their own error is enough. */
     @Test
     fun noSecondErrorWhereTheWordsAreMissingAndNoneOnOnesOwn() {
