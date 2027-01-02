@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Stt\Audio;
 
 use App\Services\SettingsRepository;
+use Illuminate\Support\Sleep;
 use RuntimeException;
 use Symfony\Component\Process\Exception\ProcessTimedOutException;
 use Symfony\Component\Process\Process;
@@ -276,41 +277,61 @@ class AudioPrep
         return $out;
     }
 
+    /** A voice note as 16 kHz mono WAV in [$out], at most [$maxSeconds] of it, read from local files only. */
+    public function voiceNote(string $input, int $maxSeconds, string $out): void
+    {
+        $this->run(['-protocol_whitelist', 'file', '-i', $input, '-t', (string) $maxSeconds, '-vn', '-ac', '1', '-ar', '16000', '-c:a', 'pcm_s16le', '-f', 'wav', '-y', $out], self::DECODE_TIMEOUT_SECONDS);
+    }
+
     /**
+     * Every start of ffmpeg, with one input.
+     *
      * @param  list<string>  $args
      * @return array{0: int, 1: string} exit code and stderr (ffmpeg logs there)
      */
     private function run(array $args, ?int $timeoutSeconds = null): array
     {
-        $args = ['-nostdin', '-hide_banner', '-loglevel', 'info', ...$args];
+        // Else it takes as many threads as the machine has processors, and a shared host gives one account only some.
+        $in = (int) array_search('-i', $args, true);
+        $args = ['-nostdin', '-hide_banner', '-loglevel', 'info', '-filter_threads', '1', ...array_slice($args, 0, $in),
+            '-threads', '2', ...array_slice($args, $in, 2), '-threads', '2', ...array_slice($args, $in + 2)];
         if ($this->runner !== null) {
             return ($this->runner)($args);
         }
         $bin = $this->ffmpeg() ?? throw new RuntimeException('ffmpeg is not installed on this server.');
+        [$code, $log] = $this->start([$bin, ...$args], $timeoutSeconds);
+        if ($code !== 0 && str_contains($log, 'Resource temporarily unavailable')) {
+            Sleep::for(2)->seconds(); // no room for a thread: other work of this moment is over then
+            [$code, $log] = $this->start([$bin, ...$args], $timeoutSeconds);
+        }
+        if ($code !== 0) {
+            throw new RuntimeException('ffmpeg failed: '.mb_substr(trim(substr($log, -400)), 0, 400));
+        }
+
+        return [0, $log];
+    }
+
+    /**
+     * @param  list<string>  $command
+     * @return array{0: int, 1: string} exit code and stderr
+     */
+    private function start(array $command, ?int $timeoutSeconds): array
+    {
         if ($timeoutSeconds !== null) {
-            $process = new Process([$bin, ...$args], timeout: $timeoutSeconds);
+            $process = new Process($command, timeout: $timeoutSeconds);
             try {
-                $process->run();
+                return [$process->run(), $process->getErrorOutput()];
             } catch (ProcessTimedOutException) {
                 throw new RuntimeException('ffmpeg took longer than '.$timeoutSeconds.' seconds.');
             }
-            if (! $process->isSuccessful()) {
-                throw new RuntimeException('ffmpeg failed: '.mb_substr(trim(substr($process->getErrorOutput(), -400)), 0, 400));
-            }
-
-            return [0, $process->getErrorOutput()];
         }
-        $process = proc_open([$bin, ...$args], [0 => ['file', '/dev/null', 'r'], 1 => ['file', '/dev/null', 'w'], 2 => ['pipe', 'w']], $pipes);
+        $process = proc_open($command, [0 => ['file', '/dev/null', 'r'], 1 => ['file', '/dev/null', 'w'], 2 => ['pipe', 'w']], $pipes);
         if (! is_resource($process)) {
             throw new RuntimeException('ffmpeg could not be started.');
         }
-        $stderr = (string) stream_get_contents($pipes[2]);
+        $log = (string) stream_get_contents($pipes[2]);
         fclose($pipes[2]);
-        $code = proc_close($process);
-        if ($code !== 0) {
-            throw new RuntimeException('ffmpeg failed: '.mb_substr(trim(substr($stderr, -400)), 0, 400));
-        }
 
-        return [$code, $stderr];
+        return [proc_close($process), $log];
     }
 }
