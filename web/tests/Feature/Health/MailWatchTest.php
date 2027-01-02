@@ -974,6 +974,20 @@ describe('the tab Email while the site cannot send mail', function (): void {
         mailWatchPage()->assertDontSee('data-mail-reason', false);
     });
 
+    it('follows the newest reason, and the time of the red line stays the first one', function () use ($sentences): void {
+        $this->actingAs(Fx::superAdmin(), 'web');
+        $this->server->does('busy');
+        mailWatchAccount($this);
+        mailWatchSend();
+        $began = mailWatchSince();
+        mailWatchPage()->assertSeeText($sentences[1]);
+
+        $this->server->does('refuses');
+        mailWatchMinutes($this, 5);
+        mailWatchPage()->assertSeeText($sentences[0])->assertDontSeeText($sentences[1]);
+        expect(mailWatchSince())->toBe($began);
+    });
+
     it('says it to super admins only, as the red line', function (): void {
         $role = StaffRole::query()->create(['key' => 'mail-desk', 'name' => 'Mail desk', 'permissions' => ['settings.manage'], 'is_system' => false]);
         $staff = Fx::user();
