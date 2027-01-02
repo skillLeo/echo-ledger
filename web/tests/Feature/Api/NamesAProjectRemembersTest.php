@@ -13,12 +13,14 @@ use App\Services\Callers\CallerMatcher;
 use App\Services\ClientAi\ClientAi;
 use App\Services\ClientAi\ClientWorkspace;
 use App\Services\Connector\ConnectorLibrary;
+use App\Services\ConsoleUploads;
 use App\Services\CredentialVault;
 use App\Services\Retranscriber;
 use App\Services\Sharing\WhatsAppMessage;
 use App\Services\TranscriptExporter;
 use App\Services\TranscriptImprover;
 use App\Services\VoiceNames;
+use App\Stt\TranscriptNormalizer;
 use Illuminate\Support\Facades\Queue;
 use Tests\Feature\Api\Support\InteractsWithDeviceApi;
 
@@ -131,31 +133,85 @@ it('does not ask about the other side of a call when the project only knows who 
     expect(($this->asks)(($this->recording)($this->call)))->toBeNull()->and(($this->asks)(($this->recording)($this->room)))->toBe([['Speaker 1', 'Speaker 2'], ['Ahmed']]);
 });
 
-it('is not sure of one voice and one known name either: one press', function (string $voice) {
-    ($this->knows)([$voice => 'Ahmed']);
-    $note = ($this->recording)([[$voice, 'Buy milk.']], ['source_app' => SourceApp::VoiceNote]);
+it('is not sure of one voice that was told apart and one known name either: one press', function () {
+    ($this->knows)(['Speaker 1' => 'Ahmed']);
+    $note = ($this->recording)([['Speaker 1', 'Buy milk.']]);
 
-    expect(($this->names)($note))->toBe([])->and(($this->asks)($note))->toBe([[$voice], ['Ahmed']]);
-})->with(['Speaker', 'Speaker 1']);
+    expect(($this->names)($note))->toBe([])->and(($this->asks)($note))->toBe([['Speaker 1'], ['Ahmed']]);
+});
 
-it('does not ask who speaks where nobody told the voices apart: one name would stand at everybody\'s words', function (SourceApp $app, ?string $origin) {
-    ($this->knows)(['Me' => 'Sam', 'Client' => 'Jane', 'Speaker' => 'Ahmed', 'Speaker 1' => 'Sara']);
-    $both = ($this->recording)([['Speaker', 'The price is 4,000.'], ['Speaker', 'That is too much.']], ['source_app' => $app, 'origin' => $origin]);
+/*
+ * Every recording as it is really sent and stored, with the labels that an engine gives it: each of two tracks has its own, one
+ * track says "Speaker" on every line, and only where the voices were told apart they are counted.
+ */
+describe('as the apps, the website and a link send it', function () {
+    beforeEach(function () {
+        ($this->knows)(['Me' => 'Sam', 'Client' => 'Jane', 'Speaker' => 'Ahmed', 'Speaker 1' => 'Sara']);
+        $this->heard = function (CaptureSession $of): CaptureSession {
+            $tracks = (int) $of->recordings()->max('channels');
+            $labels = $of->recording_mode === CaptureSession::MODE_IN_PERSON ? ['Speaker 1', 'Speaker 2'] : [TranscriptNormalizer::speakerFor(1, $tracks), TranscriptNormalizer::speakerFor($tracks, $tracks)];
+            ($this->version)($of, [[$labels[0], 'The price is 4,000.'], [$labels[1], 'That is too much.']], TranscriptKind::Final, 'assemblyai');
 
-    expect(($this->names)($both))->toBe($origin === CaptureSession::ORIGIN_REQUESTED ? [] : ['Me' => 'Sam'])->and(($this->asks)($both))->toBeNull();
-})->with([
-    'a phone call on one track' => [SourceApp::PhoneCall, null],
-    'a file that was imported' => [SourceApp::Other, CaptureSession::ORIGIN_IMPORTED],
-    'a file that came through a link' => [SourceApp::Other, CaptureSession::ORIGIN_REQUESTED],
-]);
+            return $of->fresh();
+        };
+        $this->sent = fn (array $body, int $tracks): CaptureSession => ($this->heard)(CaptureSession::query()->findOrFail(
+            $this->createSession(random_bytes(2000), ['client_id' => $this->project->id, ...$body], ['channels' => $tracks])->assertCreated()->json('session.id')));
+        $this->imported = ['source_app' => 'voice_note', 'skip_duplicate' => true, 'title' => 'Meeting.wav'];
+        $file = ['name' => 'Meeting.wav', 'size' => 2000, 'sha256' => hash('sha256', 'Meeting'), 'type' => 'audio/wav'];
+        $this->uploaded = fn (): CaptureSession => ($this->heard)(app(ConsoleUploads::class)->start($this->device->user, $this->device->workspace_id, [...$file, 'client_id' => $this->project->id], 1000)['recording']->captureSession);
+        $this->throughLink = function () use ($file): CaptureSession {
+            $link = $this->postJson('/api/request-links', ['client_id' => $this->project->id])->assertCreated()->json('data.url');
+            $this->postJson(parse_url($link, PHP_URL_PATH).'/files', $file)->assertCreated();
 
-it('asks about a voice note only when the project remembers who spoke in one', function () {
-    $note = ($this->recording)([['Speaker', 'Buy milk.']], ['source_app' => SourceApp::VoiceNote]);
-    ($this->knows)(['Me' => 'Sam', 'Client' => 'Jane', 'Speaker 1' => 'Sara']);
-    expect(($this->asks)($note))->toBeNull();
+            return ($this->heard)(CaptureSession::query()->withoutGlobalScopes()->where('origin', CaptureSession::ORIGIN_REQUESTED)->sole());
+        };
+        /** The same one as somebody has it whom it was sent to, filed in a project of theirs that knows the same names. */
+        $this->copyOf = function (CaptureSession $of): CaptureSession {
+            $receiver = User::factory()->create(['email' => 'receiver@example.test']);
+            [, $theirs] = $this->enroll($receiver);
+            $this->postJson("/api/sessions/{$of->id}/send", ['to' => [$receiver->email]])->assertCreated();
+            $sent = $this->asToken($theirs)->getJson('/api/shared-with-me')->assertOk()->json('data.0.id');
+            $copy = CaptureSession::query()->withoutGlobalScopes()->findOrFail($this->postJson("/api/shared-with-me/{$sent}/save")->assertCreated()->json('session_id'));
+            $copy->update(['client_id' => Client::factory()->create(['user_id' => $receiver->id, 'workspace_id' => $copy->workspace_id, 'speaker_names' => $this->project->speaker_names])->id]);
 
-    ($this->knows)(['Me' => 'Sam', 'Client' => 'Jane', 'Speaker' => 'Sam']);
-    expect(($this->asks)($note))->toBe([['Speaker'], ['Jane', 'Sam']]);
+            return $copy->fresh();
+        };
+    });
+
+    it('puts no name on a file and asks nobody: one press would put it at the words of two people', function (Closure $sends, array $labels) {
+        $file = $sends->call($this);
+        expect(array_column($file->finalTranscript->segments, 'speaker'))->toBe($labels)->and($file->origin)->not->toBeNull()
+            ->and(($this->names)($file))->toBe([])->and(($this->asks)($file))->toBeNull();
+
+        // Nor on a copy of it, which does not say any more where it came from.
+        $copy = ($this->copyOf)($file);
+        expect($copy->origin)->toBe(CaptureSession::ORIGIN_SAVED)->and(($this->names)($copy))->toBe([])->and(($this->asks)($copy))->toBeNull();
+    })->with([
+        'an import of the computer or the phone' => [fn () => ($this->sent)($this->imported, 1), ['Speaker', 'Speaker']],
+        'an import with two tracks, whose left one is nobody\'s own microphone' => [fn () => ($this->sent)($this->imported, 2), ['Me', 'Client']],
+        'a call that the phone\'s own app recorded' => [fn () => ($this->sent)(['source_app' => 'phone_call', 'skip_duplicate' => true, 'caller' => ['number' => '+92 300 1234567', 'source' => 'phone']], 1), ['Speaker', 'Speaker']],
+        'a file uploaded on the website' => [fn () => ($this->uploaded)(), ['Speaker', 'Speaker']],
+        'a file that came through a link' => [fn () => ($this->throughLink)(), ['Speaker', 'Speaker']],
+    ]);
+
+    it('asks about its voices once an engine has told them apart', function () {
+        $file = ($this->sent)($this->imported, 1);
+        $better = ($this->version)($file, [['Speaker 1', 'The price is 4,000.'], ['Speaker 2', 'That is too much.']]);
+        expect(app(Retranscriber::class)->choose($better))->toBeTrue()
+            ->and(($this->asks)($file))->toBe([['Speaker 1', 'Speaker 2'], ['Jane', 'Ahmed', 'Sara', 'Sam']]);
+    });
+
+    it('asks nobody about a recording of their own either where nobody told the voices apart', function (array $body) {
+        expect(($this->asks)(($this->sent)($body, 1)))->toBeNull();
+    })->with(['a voice note' => [['source_app' => 'voice_note']], 'a phone call on one track' => [['source_app' => 'phone_call']]]);
+
+    it('has the person\'s own name in their own call, and asks about the other side and about the voices of a room', function () {
+        $call = ($this->sent)(['source_app' => 'google_meet', 'caller' => ['name' => 'Weekly sync', 'source' => 'window_title']], 2);
+        expect(($this->names)($call))->toBe(['Me' => 'Sam'])->and(($this->asks)($call))->toBe([['Client'], ['Jane', 'Ahmed', 'Sara']]);
+
+        $room = ($this->sent)(['source_app' => 'other', 'recording_mode' => 'in_person'], 1);
+        expect(($this->asks)($room))->toBe([['Speaker 1', 'Speaker 2'], ['Jane', 'Ahmed', 'Sara', 'Sam']]);
+    });
 });
 
 describe('a call, which has the person\'s own microphone and the other side', function () {
@@ -200,7 +256,7 @@ describe('a call, which has the person\'s own microphone and the other side', fu
     })->with([
         'a teammate\'s copy' => [CaptureSession::ORIGIN_SAVED, []],
         'a file that came through a link' => [CaptureSession::ORIGIN_REQUESTED, []],
-        'a file of their own' => [CaptureSession::ORIGIN_IMPORTED, ['Me' => 'Sam']],
+        'a file of their own, where nobody knows who speaks on which track' => [CaptureSession::ORIGIN_IMPORTED, []],
     ]);
 
     it('never takes the name of somebody else\'s microphone for the person\'s own, and knows them as another person', function (string $origin) {
@@ -210,7 +266,7 @@ describe('a call, which has the person\'s own microphone and the other side', fu
         expect(($this->names)(($this->recording)($this->call)))->toBe(['Me' => 'Sam'])->and(($this->asks)(($this->recording)($this->call))[1])->toEqualCanonicalizing(['Omar', 'Jane', 'Bilal']);
         ($this->name)($theirs, ['Me' => ''], true);
         expect(($this->names)(($this->recording)($this->call)))->toBe(['Me' => 'Sam']);
-    })->with([CaptureSession::ORIGIN_SAVED, CaptureSession::ORIGIN_REQUESTED]);
+    })->with([CaptureSession::ORIGIN_SAVED, CaptureSession::ORIGIN_REQUESTED, CaptureSession::ORIGIN_IMPORTED]);
 
     it('goes to a teammate with the name of the one who sends it', function () {
         $call = ($this->recording)($this->call);

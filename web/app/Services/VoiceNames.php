@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace App\Services;
 
-use App\Enums\SourceApp;
 use App\Enums\TranscriptKind;
 use App\Models\CaptureSession;
 use App\Models\Transcript;
@@ -93,7 +92,7 @@ final class VoiceNames
         $own = $session->speaker_names ?? [];
         $known = $session->client->speaker_names ?? [];
         $before = array_values($shown->meta[self::OFFERED] ?? []);
-        $open = array_values(array_filter(self::labels($shown), static fn (string $label): bool => ($own[$label] ?? null) === null && self::isAsked($label, $session, $before === [])));
+        $open = array_values(array_filter(self::labels($shown), static fn (string $label): bool => ($own[$label] ?? null) === null && self::isAsked($label, $session)));
         $people = self::people($known);
         $me = self::names([$known[self::me()] ?? null]);
         // The person who recorded it can be a voice in a room, never the other side of their own call.
@@ -107,19 +106,15 @@ final class VoiceNames
     }
 
     /**
-     * Whether somebody can say who [$label] is, and misses a name there: every voice that an engine told apart. The other side of a
-     * call only when the project remembers a name for it. "Speaker" without a number stands where nobody told the voices apart, and
-     * one name would stand at everybody's words: only a voice note is one person, and it is asked about when the project remembers a
-     * name for one. Not when it is not the [$first] version with names: two people can have them.
+     * Whether somebody can say who [$label] is, and misses a name there: every voice that an engine told apart, and the other side
+     * of a call when the project remembers a name for it. "Speaker" without a number stands where nobody told the voices apart, and
+     * the two tracks of a file are its left and its right side ([hasOwnTracks]): one name could stand at the words of two people.
      */
-    private static function isAsked(string $label, CaptureSession $session, bool $first): bool
+    private static function isAsked(string $label, CaptureSession $session): bool
     {
-        $known = $session->client->speaker_names ?? [];
-
         return match ($label) {
-            self::me() => false,
-            self::other() => isset($known[$label]),
-            TranscriptNormalizer::speakerFor(1, 1) => $first && $session->source_app === SourceApp::VoiceNote && isset($known[$label]),
+            self::me(), TranscriptNormalizer::speakerFor(1, 1) => false,
+            self::other() => self::hasOwnTracks($session) && isset($session->client->speaker_names[$label]),
             default => true,
         };
     }
@@ -132,20 +127,23 @@ final class VoiceNames
      */
     public static function byItself(CaptureSession $session): array
     {
-        return self::isTheirs($session) ? [] : array_filter(array_intersect_key($session->client->speaker_names ?? [], [self::me() => true]), filled(...));
+        return self::hasOwnTracks($session) ? array_filter(array_intersect_key($session->client->speaker_names ?? [], [self::me() => true]), filled(...)) : [];
     }
 
-    /** Whether a teammate or somebody with a link recorded it: "Me" is them there. */
-    private static function isTheirs(CaptureSession $session): bool
+    /**
+     * Whether the two tracks of a recording are the person's own microphone and the other side: one of our apps recorded it for
+     * them. On those of a file that was imported, came through a link or is a teammate's copy anybody can speak.
+     */
+    private static function hasOwnTracks(CaptureSession $session): bool
     {
-        return in_array($session->origin, [CaptureSession::ORIGIN_SAVED, CaptureSession::ORIGIN_REQUESTED], true);
+        return $session->origin === null;
     }
 
     /**
      * What the project of [$session] remembers once somebody kept the names of this recording for it. Each label has the name that
      * was given at it last; the one before stays too, under itself, because two people can both have been "Speaker 1" in two
-     * recordings. Only a name that stood at the same voice of this recording goes, when it is corrected or taken away. Whoever was
-     * "Me" in a recording of somebody else is known as another person, and never the person's own name.
+     * recordings. Only a name that stood at the same voice of this recording goes, when it is corrected or taken away. Whoever is
+     * named at a track of a file ([hasOwnTracks]) is somebody the project knows, and never the person's own name.
      *
      * @param  array<string, string>  $stood  the names that stood in this recording
      * @param  array<string, string>  $given  those that stand in it now
@@ -155,16 +153,16 @@ final class VoiceNames
     public static function remembered(CaptureSession $session, array $stood, array $given, array $blank): array
     {
         $known = $session->client->speaker_names ?? [];
-        $isNotMe = static fn (string $label): bool => $label === self::me() && self::isTheirs($session);
+        $isNoPlace = static fn (string $label): bool => self::isTrack($label) && ! self::hasOwnTracks($session);
         $keep = static fn (array $known, string $name): array => self::names([$name]) === [] || count($known) >= self::PEOPLE ? $known : $known + [$name => $name];
         foreach ($blank as $label) {
-            if (self::isTrack($label) && isset($stood[$label]) && ! $isNotMe($label)) {
+            if (self::isTrack($label) && isset($stood[$label]) && ! $isNoPlace($label)) {
                 unset($known[$label]);
             }
             $known = array_filter($known, static fn (string $name, int|string $at): bool => $name !== ($stood[$label] ?? null) || self::isTrack((string) $at), ARRAY_FILTER_USE_BOTH);
         }
         foreach ($given as $label => $name) {
-            if ($isNotMe((string) $label)) {
+            if ($isNoPlace((string) $label)) {
                 $known = $keep($known, $name);
 
                 continue;
@@ -223,7 +221,7 @@ final class VoiceNames
      */
     public static function staysWithout(string $label, CaptureSession $session, bool $asked): bool
     {
-        return ! self::isTrack($label) || ($asked && $label === self::other() && isset($session->client->speaker_names[$label]));
+        return ! self::isTrack($label) || ($asked && self::isAsked($label, $session));
     }
 
     /**
