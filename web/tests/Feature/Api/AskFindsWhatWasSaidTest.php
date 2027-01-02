@@ -128,6 +128,34 @@ describe('a question in one language about a call in another', function () {
     });
 });
 
+it('does not read or count the recordings of a project that are in the Bin, and does again when they come back', function () {
+    saidCall($this, 'en', 0, [], ['The shop opens in spring', 'Good', 'Yes', 'Bye'], ['started_at' => now()->subDay()]);
+    $price = saidCall($this, 'en', 0, [], ['The shop costs 8,400 dollars', 'Good', 'Yes', 'Bye'], ['started_at' => now()->subDays(2)]);
+    $given = function (string $question): string {
+        $this->api($this->token)->postJson("/api/clients/{$this->project->id}/ask", ['question' => $question])->assertOk();
+
+        return implode(' ', saidGiven($this->ai));
+    };
+    expect($given('What does the shop cost?'))->toContain('8,400')->toContain('The shop opens in spring');
+
+    $price->delete();
+    expect($given('What does the shop cost now?'))->not->toContain('8,400')->toContain('The shop opens in spring');
+
+    $price->restore();
+    expect($given('And what does the shop cost today?'))->toContain('8,400');
+});
+
+it('counts no recording in the Bin among the older ones that were not searched', function () {
+    foreach (range(1, 62) as $days) {
+        $last = saidCall($this, 'en', 0, [], ['We launch in spring', 'Good', 'Yes', 'Bye'], ['started_at' => now()->subDays($days)]);
+    }
+    $last->delete();
+
+    $data = $this->api($this->token)->postJson("/api/clients/{$this->project->id}/ask", ['question' => 'When do we launch?'])->assertOk()->json('data');
+
+    expect($data['not_read'])->toMatchArray(['recordings' => 60, 'older_recordings' => 1]);
+});
+
 it('gives the newest lines of a long memory, the pinned ones first', function () {
     saidCall($this, 'en', 0, [], ['We talked about the deadline', 'Yes', 'Fine', 'Good']);
     $line = fn (int $daysAgo, string $text, bool $pinned = false) => ClientMemoryItem::query()->withoutGlobalScopes()->create(['workspace_id' => $this->project->workspace_id, 'client_id' => $this->project->id,
