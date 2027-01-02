@@ -11,7 +11,10 @@ export function pressable() {
     const cls = String(el.className?.baseVal ?? el.className).split(" ").filter((c) => !/active|selected|current|open|on$/.test(c)).slice(0, 2).join(".");
     const state = el.getAttribute("aria-pressed") === "true" || el.getAttribute("aria-selected") === "true" || el.hasAttribute("aria-current") || el.getAttribute("aria-checked") === "true" ? " (chosen)" : "";
     const key = `${el.tagName.toLowerCase()}.${cls}${state}`;
-    if (!seen.has(key)) seen.set(key, { key, x, y, w: Math.round(r.width), h: Math.round(r.height), words: el.textContent.trim().slice(0, 24) });
+    // The place that really takes the press: out from the middle as far as the thing still answers (a small mark can have a larger place around it).
+    const reach = (dx, dy) => { let n = 0; while (n < 13) { const e = document.elementFromPoint(x + dx * (n + 1), y + dy * (n + 1)); if (!e || !(el === e || el.contains(e) || e.contains(el) && e.matches("label"))) break; n++; } return n; };
+    const w = Math.max(Math.round(r.width), reach(1, 0) + reach(-1, 0)), h = Math.max(Math.round(r.height), reach(0, 1) + reach(0, -1));
+    if (!seen.has(key)) seen.set(key, { key, x, y, w, h, words: el.textContent.trim().slice(0, 24) });
   }
   return [...seen.values()];
 }

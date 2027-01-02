@@ -30,5 +30,12 @@ export function pointerSweep(step = 6) {
       if (!wrong.has(key)) wrong.set(key, [x, y]);
     }
   }
+  // Beyond the places: words beside a check box, a choice, a switch or a file that stand in no common box with it (a label with "for").
+  for (const label of document.querySelectorAll("label")) {
+    const of = label.control ?? null;
+    const r = label.getBoundingClientRect();
+    if (!of || of.disabled || r.width < 2 || r.height < 2 || !(/^(checkbox|radio|file|color)$/.test(of.type ?? "") || of.getAttribute("role") === "switch")) continue;
+    if (getComputedStyle(label).cursor !== "pointer") wrong.set(`label "${label.textContent.trim().slice(0, 30)}" belongs to a ${of.type ?? "switch"} and has no hand`, [r.left, r.top]);
+  }
   return { places, wrongPlaces, wrong: [...wrong] };
 }

@@ -54,7 +54,7 @@ export function SwitchRow({ id, title = titleOf(id), on, onChange, disabled = fa
   }
   return (
     <div className={`set-row ${disabled ? "disabled" : ""}`.trim()} {...rowAttrs(id)}>
-      <label className="set-hit">
+      <label className="set-hit" data-ptr="click">
         <span className="set-title">{title}</span>
         <button type="button" className={`switch ${on ? "on" : ""}`} role="switch" aria-checked={on} aria-label={label ?? title} disabled={disabled}
           onClick={() => onChange(!on)} />

@@ -115,7 +115,7 @@ export function CallsPage({ settings, patch, platform, onSites, consentRead, onC
       </>}>
         {CALL_APPS.map(([app, name]) => (
           <div key={app} className={`set-row ${auto ? "" : "disabled"}`.trim()} {...rowAttrs(`calls.app.${app}`)}>
-            <label className="set-hit">
+            <label className="set-hit" data-ptr="click">
               <span className="set-icon app-glyph" aria-hidden="true"><SourceAppIcon app={app} size={18} /></span>
               <span className="set-title">{name}</span>
               <button type="button" className={`switch ${appRecords(settings.autoRecordApps, app) ? "on" : ""}`} role="switch" aria-checked={appRecords(settings.autoRecordApps, app)}
@@ -129,7 +129,7 @@ export function CallsPage({ settings, patch, platform, onSites, consentRead, onC
       {account ? (
         <Section footer={<p>Automatically recorded calls shorter than {account.short_call_seconds ?? 30} seconds, and missed calls, aren't kept. This is your account's setting, the same on your computers and the website; this computer's own seconds don't apply while it is on. The phone keeps its own setting for short calls.</p>}>
           <div className="set-row" data-setting="calls.short_calls">
-            <label className="set-hit">
+            <label className="set-hit" data-ptr="click">
               <span className="set-title">Don't keep short calls</span>
               <button type="button" className={`switch ${account.short_calls !== "keep" ? "on" : ""}`} role="switch" aria-checked={account.short_calls !== "keep"}
                 aria-label="Don't keep short calls" onClick={() => void saveAccount({ short_calls: account.short_calls === "keep" ? "dont_keep" : "keep" })} />

@@ -427,7 +427,7 @@ export function SettingsView({ status, run, onUnpaired, theme, onTheme, section 
     if (entry.id === "app.autostart") {
       return (
         <div key={entry.id} className={`set-row nav-row with-icon ${here ? "active" : ""}`.trim()} {...rowAttrs(entry.id)}>
-          <label className="set-hit">
+          <label className="set-hit" data-ptr="click">
             <span className="set-icon" aria-hidden="true">{icon}</span>
             <span className="set-title">{entry.title}</span>
             {settings && <button type="button" className={`switch ${settings.autostart ? "on" : ""}`} role="switch" aria-checked={settings.autostart} aria-label={entry.title} onClick={() => void patch({ autostart: !settings.autostart })} />}
