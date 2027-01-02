@@ -566,8 +566,8 @@ thead .fi-ta-selection-cell {
     color: var(--text-muted);
 }
 
-/* The site cannot send mail (filament.admin.mail-problem): the sentence in the same red as the link under it. */
-[data-mail-problem] .fi-callout-heading {
+/* A problem that somebody has to repair (filament.admin.problem-line): the sentence in the same red as the link under it. */
+[data-problem-line] .fi-callout-heading {
     color: var(--danger);
 }
 
