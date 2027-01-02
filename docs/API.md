@@ -2756,7 +2756,8 @@ changes. The same `404` and `403` as archive.
 A recording that ends without a project is filed by the first match: the caller is one of a project's contacts
 (as since v1.4), then a `title` rule (the title contains the text, ignoring capitals; desktop titles come from the
 meeting window), then an `app` rule (`source_app`); otherwise it stays in the Inbox. A rule never moves a recording
-that is already in a project.
+that is already in a project, and nothing files one for which a person picked none (`client_id: null` with `client_picked:
+true`, since 2.0.0-dv).
 
 - `GET /api/clients/{id}/rules` — `library:read` → `200 {"data": [{"id": 7, "kind": "title", "value": "Acme", "created_at": "…"}]}`.
 - `POST /api/clients/{id}/rules` — `sessions:write`: `{"kind": "title" | "app" | "contact", "value": "Acme"}`
@@ -3483,7 +3484,8 @@ run once more as Urdu. New fields:
   contact's or the client's name). A number is the same with and without its country's code ("050 123 4567" and "+966
   50 123 4567", since 2.0.0-cv); two different country codes are two numbers, and a local number that contacts of two
   countries can have matches none of them, unless one is written exactly so. A match files the recording under that
-  client when the device chose none, and gives it the contact's language when it has none. The title becomes "Call with
+  client when the device chose none, unless a person picked none (`client_id: null` with `client_picked: true`, since 2.0.0-dv),
+  and gives it the contact's language when it has none. The title becomes "Call with
   <name>" (a `window_title` or `calendar` name is used as it is) unless a title was set. Library items and `GET
   /api/sessions/{id}` carry `caller` (or `null`). Moving a recording into a client folder (`PATCH /api/sessions/{id}`)
   saves its caller as a contact of that client. Contacts are kept in the console (Clients → Contacts).
