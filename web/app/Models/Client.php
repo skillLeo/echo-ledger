@@ -7,6 +7,7 @@ namespace App\Models;
 use App\Models\Concerns\BelongsToWorkspace;
 use App\Models\Concerns\OwnedByMaker;
 use App\Services\Projects\ProjectTree;
+use App\Services\Sharing\LinkYes;
 use Database\Factories\ClientFactory;
 use Illuminate\Database\Eloquent\Concerns\HasUlids;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -116,7 +117,16 @@ class Client extends Model
      */
     protected static function booted(): void
     {
+        static::updating(function (Client $client): void {
+            // In another place other people's links open it: a yes said before was not for them (LinkYes).
+            if ($client->isDirty('parent_id')) {
+                $client->link_yes_at = null;
+            }
+        });
         static::updated(function (Client $client): void {
+            if ($client->wasChanged('parent_id')) {
+                app(LinkYes::class)->movedWith($client);
+            }
             if ($client->wasChanged('retention_days')) {
                 CaptureSession::query()->withoutGlobalScopes()->where('client_id', $client->id)->whereNull('deleted_at')->update(['updated_at' => now()]);
             }

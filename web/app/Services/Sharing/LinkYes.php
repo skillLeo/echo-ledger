@@ -9,22 +9,25 @@ use App\Models\Client;
 use App\Models\ClientContact;
 use App\Models\FilingRule;
 use App\Models\RequestLink;
-use App\Models\ShareLink;
 use App\Services\Projects\ProjectTree;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Support\Facades\DB;
 
 /**
  * What a project's share link may open (docs/API.md "What comes into a project by itself"). A recording that a person put
  * into the project: always. One that came by itself (`link_waits`: the project an app files everything in, a caller, a rule,
  * a request link) only once the project's maker said yes. Nobody meant that one recording for the people with the link.
  *
- * The yes belongs to the project whose link is opened, and to that one alone: it counts for all its link opens, the folders
- * below too, what came before and what comes after. A folder's own yes is for the folder's own links. So sharing a project
- * gives and takes nobody else's yes, and a project with a yes that moves under another one is not opened by it.
+ * Two projects say it: the one whose link is opened, and the one the recording is in. One in between closes nothing. A yes
+ * also goes to the folders the project has at that moment, so a folder that comes later, new or moved in, opens nothing until
+ * it is asked; and a project that gets another parent begins without one, its folders too: it was said for other people.
  * Only who made the project can say it: who calls this looks for that.
  */
 final readonly class LinkYes
 {
+    /** After a yes: what a folder that came later holds. */
+    public const IN_FOLDERS = ":count recording in the folders of this project came in by itself. The project's own share links don't show it.|:count recordings in the folders of this project came in by themselves. The project's own share links don't show them.";
+
     public function __construct(private ProjectTree $projects) {}
 
     /**
@@ -34,13 +37,14 @@ final readonly class LinkYes
      */
     public function opened(Client $project): Builder
     {
-        return $this->in($project)->when($project->link_yes_at === null, fn (Builder $q) => $q->where('link_waits', false));
+        return $this->in($project)->where(fn (Builder $q) => $q->where('link_waits', false)
+            ->when($project->link_yes_at !== null, fn (Builder $q) => $q->orWhereIn('client_id', self::withYes())));
     }
 
-    /** How many recordings its link would open with the yes that it doesn't open now, those of its folders too. */
+    /** How many recordings its own link doesn't show now: what a yes said now opens, in it and in its folders. */
     public function waiting(Client $project): int
     {
-        return $project->link_yes_at !== null ? 0 : $this->in($project)->where('link_waits', true)->count();
+        return $this->in($project)->where('link_waits', true)->when($project->link_yes_at !== null, fn (Builder $q) => $q->whereNotIn('client_id', self::withYes()))->count();
     }
 
     /** Whether there is something to ask about [$project]: one waits, or a caller, a rule or a request link may bring one. */
@@ -55,40 +59,31 @@ final readonly class LinkYes
                 ->where(fn (Builder $q) => $q->whereNull('expires_at')->orWhere('expires_at', '>', now()))->exists();
     }
 
-    /** Whether a link of [$project] itself is open: the yes is about these. One of a project above asks that one. */
-    public function hasLink(Client $project): bool
-    {
-        return self::openLinks()->where('client_id', $project->id)->exists();
-    }
-
-    /**
-     * The names of the projects whose open links would open [$project] once it is in [$into], the nearest first. Not those
-     * that open it where it is now.
-     *
-     * @return list<string>
-     */
-    public function opensIn(Client $project, ?string $into): array
-    {
-        $parents = $this->projects->parents($project->workspace_id, $project->user_id);
-        $above = function (?string $id) use ($parents): array {
-            for ($ids = []; $id !== null && ! in_array($id, $ids, true); $id = $parents[$id] ?? null) {
-                $ids[] = $id;
-            }
-
-            return $ids;
-        };
-        $new = array_values(array_diff($above($into), $above($project->parent_id)));
-        $names = Client::acrossPeople()->where('user_id', $project->user_id)->whereKey($new)->whereIn('id', self::openLinks()->whereNotNull('client_id')->select('client_id'))->pluck('name', 'id');
-
-        return array_values(array_filter(array_map(fn (string $id): ?string => $names[$id] ?? null, $new)));
-    }
-
-    /** The maker of [$project] says yes, or takes it back. */
+    /** The maker of [$project] says yes, for it and the folders it has now; or takes back its own. */
     public function say(Client $project, bool $yes): void
     {
+        // With the other changes of the workspace's projects waiting, so a folder that moves is in it or not.
+        DB::transaction(function () use ($project, $yes): void {
+            ProjectTree::lock($project->workspace_id);
+            $this->write($yes ? $this->projects->withDescendants($project) : [$project->id], $yes);
+        });
         $project->refresh();
-        if ($yes === ($project->link_yes_at === null)) {
-            $project->forceFill(['link_yes_at' => $yes ? now() : null])->save();
+    }
+
+    /** The folders below [$project] when it gets another parent; its own yes ends as it is saved (Client). */
+    public function movedWith(Client $project): void
+    {
+        $this->write($this->projects->descendantIds($project), false);
+    }
+
+    /** @param  list<string>  $projects */
+    private function write(array $projects, bool $yes): void
+    {
+        // One by one: a yes that ends is noted for a restore (DeletedKinds).
+        foreach (Client::acrossPeople()->whereKey($projects)->orderBy('id')->lockForUpdate()->get() as $each) {
+            if ($yes === ($each->link_yes_at === null)) {
+                $each->forceFill(['link_yes_at' => $yes ? now() : null])->save();
+            }
         }
     }
 
@@ -99,9 +94,9 @@ final readonly class LinkYes
         return CaptureSession::acrossPeople()->where('user_id', $project->user_id)->whereIn('client_id', $this->projects->withDescendants($project));
     }
 
-    /** @return Builder<ShareLink> */
-    private static function openLinks(): Builder
+    /** @return Builder<Client> */
+    private static function withYes(): Builder
     {
-        return ShareLink::query()->whereNull('revoked_at')->where(fn (Builder $q) => $q->whereNull('expires_at')->orWhere('expires_at', '>', now()));
+        return Client::acrossPeople()->whereNotNull('link_yes_at')->select('id');
     }
 }

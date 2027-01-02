@@ -47,23 +47,32 @@ beforeEach(function () {
     $this->page = fn () => Livewire::actingAs($this->owner->fresh())->test(ViewClient::class, ['record' => $this->project->id])->call('setTab', 'members');
 });
 
-it('says how many came in by themselves while a link of its own is open, those of its folders too', function () {
+it('says how many came in by themselves while a link reaches it, its own or one of the folder it is in', function (string $whose) {
     ($this->came)();
     ($this->came)(byItself: false);
     expect(($this->members)())->not->toContain('data-link-yes');
 
-    ($this->link)();
+    ($this->link)($whose === 'own' ? $this->project : $this->folder);
     expect(($this->members)())->toContain('data-link-yes="ask"')->toContain(CAME_ONE);
     ($this->came)(Client::query()->create(['user_id' => $this->owner->id, 'name' => 'Old', 'color' => '#8B5CF6', 'parent_id' => $this->project->id]));
     expect(($this->members)())->toContain(CAME_TWO)->not->toContain(SHOWN_TOO);
-});
+})->with(['own', 'folder']);
 
-it('leaves the question about a link of the project above to that project, whose yes it is', function () {
+it('says both after a yes when a folder came later: what is shown, and how many in its folders are not', function () {
+    ($this->link)();
     ($this->came)();
-    ($this->link)($this->folder);
-    expect(($this->members)())->toContain('data-member-link')->not->toContain('data-link-yes');
-    $this->project = $this->folder;
-    expect(($this->members)())->toContain('data-link-yes="ask"')->toContain(CAME_ONE);
+    ($this->page)()->callAction('showWhatComes');
+    $later = Client::query()->create(['user_id' => $this->owner->id, 'name' => 'Later', 'color' => '#8B5CF6', 'parent_id' => $this->project->id]);
+    ($this->came)($later);
+    expect(($this->members)())->toContain('data-link-yes="stop"')->toContain(SHOWN_TOO)->toContain('data-link-yes="ask"')
+        ->toContain('1 recording in the folders of this project came in by itself. The project\'s own share links don\'t show it.')->not->toContain(CAME_ONE);
+    // The same under the switch, which stands on and is not pressed.
+    ($this->page)()->mountAction('share')->assertMountedActionModalSee('1 recording in the folders of this project came in by itself.')->assertMountedActionModalDontSee('that is there now');
+    linkYesShare($this);
+    expect($later->fresh()->link_yes_at)->toBeNull();
+
+    ($this->page)()->callAction('showWhatComes');
+    expect($later->fresh()->link_yes_at)->not->toBeNull()->and(($this->members)())->not->toContain('data-link-yes="ask"');
 });
 
 it('shares the project above and leaves a folder\'s own yes alone', function () {
@@ -178,36 +187,4 @@ it('takes the yes back in the dialog when the switch is turned off', function ()
     $this->project->forceFill(['link_yes_at' => now()])->save();
     linkYesShare($this, ['link_yes' => false]);
     expect($this->project->fresh()->link_yes_at)->toBeNull();
-});
-
-it('says in the move dialog who can open the project there, when a share link of the new place or one above it is open', function () {
-    $acme = Fx::client($this->owner, 'Acme');
-    $inside = Client::query()->create(['user_id' => $this->owner->id, 'name' => 'Inside', 'color' => '#8B5CF6', 'parent_id' => $acme->id]);
-    $says = function (?Client $into, array $see, array $not = []): void {
-        $page = ($this->page)()->mountAction('moveProject')->setActionData(['parent_id' => $into?->id]);
-        $see === [] ?: $page->assertMountedActionModalSee($see);
-        $page->assertMountedActionModalDontSee($not);
-    };
-    $sentence = 'can then open the recordings of this project too.';
-    $says($acme, [], [$sentence]);
-
-    $link = ($this->link)($acme);
-    $says($acme, ["People with the share link of “Acme” {$sentence}"]);
-    $says($inside, ["People with the share link of “Acme” {$sentence}"]);
-    ($this->link)($inside);
-    $says($inside, ["People with the share link of “Inside”, “Acme” {$sentence}"]);
-    // Nothing new: the top level, and the folder it is in already, whose link opens it now.
-    ($this->link)($this->folder);
-    $says(null, [], [$sentence]);
-    $says($this->folder, [], [$sentence]);
-
-    $link->forceFill(['revoked_at' => now()])->save();
-    $says($acme, [], [$sentence]);
-});
-
-it('names no project of somebody else in the move dialog', function () {
-    $other = Fx::user(['name' => 'Omar Ali', 'email' => 'omar@example.test']);
-    $theirs = Fx::client($other, 'Hidden name');
-    ($this->link)($theirs);
-    ($this->page)()->mountAction('moveProject')->setActionData(['parent_id' => $theirs->id])->assertMountedActionModalDontSee('Hidden name');
 });

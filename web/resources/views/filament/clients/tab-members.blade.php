@@ -58,13 +58,21 @@
         </section>
     @endif
 
-    {{-- What came in by itself (LinkYes): no share link of its own shows it before the yes, which stands here and can be taken back. --}}
-    @if ($linkYes || $linkWaits > 0)
-        <div class="v2-members-actions" data-link-yes="{{ $linkYes ? 'stop' : 'ask' }}">
-            <p class="v2-help v2-members-note">{{ $linkYes ? __("The project's own share links also show recordings that come in by themselves.")
-                : trans_choice(":count recording came into this project by itself. The project's own share links don't show it.|:count recordings came into this project by themselves. The project's own share links don't show them.", $linkWaits, ['count' => $linkWaits]) }}</p>
+    {{-- What came in by itself (LinkYes): no share link shows it before the yes, which stands here and can be taken back. After it, what a folder that came later holds still waits. --}}
+    @if ($linkYes)
+        <div class="v2-members-actions" data-link-yes="stop">
+            <p class="v2-help v2-members-note">{{ __("The project's own share links also show recordings that come in by themselves.") }}</p>
             @if ($saysLinkYes)
-                <button type="button" class="v2-btn v2-btn-secondary" wire:click="{{ $linkYes ? 'stopShowingWhatComes' : "mountAction('showWhatComes')" }}">{{ $linkYes ? __('Stop showing them') : __('Show them…') }}</button>
+                <button type="button" class="v2-btn v2-btn-secondary" wire:click="stopShowingWhatComes">{{ __('Stop showing them') }}</button>
+            @endif
+        </div>
+    @endif
+    @if ($linkWaits > 0)
+        <div class="v2-members-actions" data-link-yes="ask">
+            <p class="v2-help v2-members-note">{{ trans_choice($linkYes ? \App\Services\Sharing\LinkYes::IN_FOLDERS
+                : ":count recording came into this project by itself. The project's own share links don't show it.|:count recordings came into this project by themselves. The project's own share links don't show them.", $linkWaits, ['count' => $linkWaits]) }}</p>
+            @if ($saysLinkYes)
+                <button type="button" class="v2-btn v2-btn-secondary" wire:click="mountAction('showWhatComes')">{{ __('Show them…') }}</button>
             @endif
         </div>
     @endif

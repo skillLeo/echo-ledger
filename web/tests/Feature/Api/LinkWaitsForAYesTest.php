@@ -204,42 +204,86 @@ it('shuts all of it at once when the yes is taken back, and leaves what a person
     expect(linkShows($this, $link, $itself))->toBe(LINK_IS_SHUT)->and(linkShows($this, $link, $picked))->toBe(LINK_OPENS);
 });
 
-it('asks the project whose link is opened, and no other: its yes opens its folders too, and no link of a project above', function () {
+/** Which links show the recording [$id] now: each all of it, or nothing of it. */
+function linksThatShow(object $test, array $links, string $id): array
+{
+    return array_map(function (string $link) use ($test, $id): bool {
+        $shows = linkShows($test, $link, $id);
+        expect($shows)->toBeIn([LINK_OPENS, LINK_IS_SHUT]);
+
+        return $shows === LINK_OPENS;
+    }, $links);
+}
+
+it('shows it only when both say yes: the project whose link is opened, and the one it is in', function () {
     $folder = Client::factory()->create([...$this->mine, 'name' => 'Website', 'parent_id' => $this->project->id]);
     $deep = linkReady($this, ($this->send)(['client_id' => $folder->id]));
-    $own = linkReady($this, ($this->send)(['client_id' => $this->project->id]));
+    $links = array_map($this->link, [$this->top, $this->project, $folder]);
+    $say = fn (?string $top, ?string $project, ?string $in) => array_map(fn (Client $of, ?string $at) => $of->forceFill(['link_yes_at' => $at])->save(), [$this->top, $this->project, $folder], [$top, $project, $in]);
+    $yes = now()->toDateTimeString();
+
+    // A yes above and none in the folder; one in the folder and none above; both, and the one in between says nothing.
+    foreach ([[[$yes, $yes, null], [false, false, false]], [[null, null, $yes], [false, false, true]], [[$yes, null, $yes], [true, false, true]], [[$yes, $yes, $yes], [true, true, true]]] as [$said, $shown]) {
+        $say(...$said);
+        expect(linksThatShow($this, $links, $deep))->toBe($shown);
+    }
+});
+
+it('gives a yes to the folders a project has at that moment, and a stop takes only its own', function () {
+    $folder = Client::factory()->create([...$this->mine, 'name' => 'Website', 'parent_id' => $this->project->id]);
+    $deep = linkReady($this, ($this->send)(['client_id' => $folder->id]));
     $links = array_map($this->link, [$this->top, $this->project, $folder]);
     ($this->yes)($this->project)->assertOk();
+    expect(linksThatShow($this, $links, $deep))->toBe([false, true, true])->and($this->top->fresh()->link_yes_at)->toBeNull();
 
-    $shows = fn (string $id): array => array_map(fn (string $link): array => linkShows($this, $link, $id), $links);
-    expect($shows($deep))->toBe([LINK_IS_SHUT, LINK_OPENS, LINK_IS_SHUT]);
-    expect(linkShows($this, $links[1], $own))->toBe(LINK_OPENS)->and(linkShows($this, $links[0], $own))->toBe(LINK_IS_SHUT);
-    expect($folder->fresh()->link_yes_at)->toBeNull()->and($this->top->fresh()->link_yes_at)->toBeNull();
-
-    // A folder's own yes is for its own links, and nothing that is said above gives or takes it.
-    ($this->yes)($folder)->assertOk();
     ($this->yes)($this->project, false)->assertOk();
-    expect($shows($deep))->toBe([LINK_IS_SHUT, LINK_IS_SHUT, LINK_OPENS]);
+    expect(linksThatShow($this, $links, $deep))->toBe([false, false, true])->and($folder->fresh()->link_yes_at)->not->toBeNull();
+});
+
+it('opens nothing of a folder that comes later under a yes, chosen for everything or moved in, until it is asked', function (string $how) {
+    $links = array_map($this->link, [$this->top, $this->project]);
     ($this->yes)($this->top)->assertOk();
-    ($this->yes)($this->top, false)->assertOk();
-    expect($folder->fresh()->link_yes_at)->not->toBeNull()->and($shows($deep))->toBe([LINK_IS_SHUT, LINK_IS_SHUT, LINK_OPENS]);
-});
-
-it('opens nothing when a project with a yes is moved under one with an open link', function () {
-    $elsewhere = Client::factory()->create([...$this->mine, 'name' => 'Private']);
-    $before = linkReady($this, ($this->send)(['client_id' => $elsewhere->id]));
-    ($this->yes)($elsewhere)->assertOk();
-    $link = ($this->link)($this->project);
-    $this->asToken($this->token)->patchJson("/api/clients/{$elsewhere->id}", ['parent_id' => $this->project->id])->assertOk();
-
-    $later = linkReady($this, ($this->send)(['client_id' => $elsewhere->id]));
-    foreach ([$before, $later] as $id) {
-        expect(linkShows($this, $link, $id))->toBe(LINK_IS_SHUT);
+    $later = Client::factory()->create([...$this->mine, 'name' => 'Shop', 'parent_id' => $how === 'new' ? $this->project->id : null]);
+    $before = linkReady($this, ($this->send)(['client_id' => $later->id]));
+    if ($how !== 'new') {
+        $how !== 'moved in, with a yes of its own' ?: ($this->yes)($later)->assertOk();
+        $this->asToken($this->token)->patchJson("/api/clients/{$later->id}", ['parent_id' => $this->project->id])->assertOk();
     }
-    // And the question at that link names them.
-    $this->asToken($this->token)->getJson("/api/clients/{$this->project->id}/members")->assertOk()
-        ->assertJsonPath('link_yes', false)->assertJsonPath('link_waits', 2)->assertJsonPath('link_asks', true);
-});
+    $call = linkReady($this, ($this->send)(['client_id' => $later->id]));
+
+    foreach ([$before, $call] as $id) {
+        expect(linksThatShow($this, $links, $id))->toBe([false, false]);
+    }
+    // The app that chooses it for everything hears that there is a link and no yes; above, that two are not shown.
+    $members = fn (Client $of) => $this->asToken($this->token)->getJson("/api/clients/{$of->id}/members")->assertOk();
+    expect($members($later)->assertJsonPath('link_yes', false)->assertJsonPath('link_waits', 2)->json('links'))->toHaveCount(2);
+    $members($this->top)->assertJsonPath('link_yes', true)->assertJsonPath('link_waits', 2);
+
+    ($this->yes)($later)->assertOk();
+    expect(linksThatShow($this, $links, $call))->toBe([true, true]);
+})->with(['new', 'moved in', 'moved in, with a yes of its own']);
+
+it('ends the yes of a project that gets another parent, and of its folders, and no other', function (string $way) {
+    $moving = Client::factory()->create([...$this->mine, 'name' => 'Private', 'parent_id' => $way === 'its folder is deleted' ? $this->project->id : null]);
+    $below = Client::factory()->create([...$this->mine, 'name' => 'Below', 'parent_id' => $moving->id]);
+    $deep = Client::factory()->create([...$this->mine, 'name' => 'Deep', 'parent_id' => $way === 'moved' ? $below->id : $moving->id]); // four levels at most
+    $all = [$this->top, $moving, $below, $deep];
+    foreach ([$this->top, $this->project, $moving] as $each) {
+        ($this->yes)($each)->assertOk();
+    }
+    $has = fn (): array => array_map(fn (Client $of): bool => $of->fresh()->link_yes_at !== null, $all);
+    $patch = fn (array $with) => $this->asToken($this->token)->patchJson("/api/clients/{$moving->id}", $with);
+
+    // Another name is no other place, and a move that is refused moves nothing.
+    $patch(['name' => 'Private 2', 'parent_id' => $moving->parent_id])->assertOk();
+    $patch(['parent_id' => $below->id])->assertUnprocessable();
+    expect($has())->toBe([true, true, true, true]);
+
+    $way === 'moved' ? $patch(['parent_id' => $this->top->id])->assertOk() : $this->asToken($this->token)->deleteJson("/api/clients/{$this->project->id}")->assertOk();
+    expect($moving->fresh()->parent_id)->toBe($this->top->id)->and($has())->toBe([true, false, false, false]);
+    // Moved and said yes in one request: said for the new place.
+    $patch(['parent_id' => null, 'link_yes' => true])->assertOk()->assertJsonPath('data.link_yes', true);
+})->with(['moved', 'its folder is deleted']);
 
 it('takes no yes for a project that is only being made', function () {
     $this->asToken($this->token)->postJson('/api/clients', ['name' => 'New', 'link_yes' => true])->assertUnprocessable()->assertJsonPath('code', 'validation_failed');
@@ -293,9 +337,9 @@ it('says how many wait in the project and its folders, and whether there is a ye
     $members($this->top)->assertJsonPath('link_waits', 2);
     ($this->yes)($this->project)->assertOk();
     $members($this->project)->assertJsonPath('link_yes', true)->assertJsonPath('link_waits', 0);
-    // All that its own link would open: the yes of another one takes nothing off.
+    // What its own link doesn't show now: above there is no yes, so none of them; the folder got one with the project.
     $members($this->top)->assertJsonPath('link_yes', false)->assertJsonPath('link_waits', 2);
-    $members($folder)->assertJsonPath('link_yes', false)->assertJsonPath('link_waits', 1);
+    $members($folder)->assertJsonPath('link_yes', true)->assertJsonPath('link_waits', 0);
 });
 
 it('tells an app whether there is something to ask about when a link is made', function () {

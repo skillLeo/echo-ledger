@@ -88,7 +88,8 @@ final class SharingActions
                     ->visible(fn (): bool => $hasAudio === null || $hasAudio()),
                 // What comes into a project by itself: asked where there is something to ask, and kept (LinkYes).
                 Toggle::make('link_yes')->label(__('Also show recordings that come in by themselves'))
-                    ->helperText(fn (): string => trans_choice('{0} Every new one.|{1} Every new one, and also the one that is there now.|[2,*] Every new one, and also the :count that are there now.',
+                    ->helperText(fn (): string => trans_choice(($project = $target()) instanceof Client && $project->link_yes_at !== null && app(LinkYes::class)->waiting($project) > 0 ? LinkYes::IN_FOLDERS
+                        : '{0} Every new one.|{1} Every new one, and also the one that is there now.|[2,*] Every new one, and also the :count that are there now.',
                         $waiting = ($project = $target()) instanceof Client ? app(LinkYes::class)->waiting($project) : 0, ['count' => $waiting]))
                     ->default($said = fn (): bool => ($project = $target()) instanceof Client && $project->link_yes_at !== null)
                     ->visible(fn (): bool => ($project = $target()) instanceof Client && ($project->link_yes_at !== null || app(LinkYes::class)->asks($project))),
@@ -239,10 +240,7 @@ final class SharingActions
             ->modalWidth('lg')
             ->fillForm(fn (Client $record): array => ['parent_id' => $record->parent_id])
             ->schema([
-                Select::make('parent_id')->label(__('Move into'))->placeholder(__('Top level (no folder)'))->searchable()->live()
-                    // A link of the new place, or of one above it, opens what is in this project too.
-                    ->helperText(fn (Client $record, Get $get): ?string => ($names = app(LinkYes::class)->opensIn($record, filled($get('parent_id')) ? (string) $get('parent_id') : null)) === [] ? null
-                        : __('People with the share link of “:name” can then open the recordings of this project too.', ['name' => implode('”, “', $names)]))
+                Select::make('parent_id')->label(__('Move into'))->placeholder(__('Top level (no folder)'))->searchable()
                     ->options(fn (Client $record): array => self::folderOptions($record)),
             ])
             ->modalSubmitActionLabel(__('Move'))

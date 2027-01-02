@@ -2812,18 +2812,20 @@ recording (`/s/{token}`) and what was sent to a teammate are not concerned.
 - `client_picked` (boolean, optional; `POST /api/sessions` and `POST /api/sessions/{id}/finish`, beside `client_id`): a person
   picked this project for this recording. Without `client_id` in the same request it says nothing. A `finish` with the
   same project and `true` confirms it; `false` takes nothing back that a person picked.
-- **The yes:** `PATCH /api/clients/{id}` `{"link_yes": true}`, and `false` takes it back: what came in by itself is closed again
-  at once. It belongs to the project whose link is opened, and to no other: it counts for all that project's own links open,
-  the folders below too, what came before and what comes after. A folder's own yes is for the folder's own links; a yes of a
-  project above does not give or take it, and a link of the project above does not read it. So a project with a yes that
-  moves under one without is not opened there, and one that moves under a project with a yes is. It is kept when a link ends.
-  `link_yes` stands on every project object. `POST /api/clients` does not take it (`422 validation_failed`).
-- `GET /api/clients/{id}/members` has `link_yes`, `link_waits` (how many recordings of the project and its folders its own links
-  would show with the yes and do not show now; 0 with the yes) and `link_asks` (`true` while one waits, or a contact, a
-  filing rule or an open request link may bring one). An app asks when a project is chosen for everything while a link of its own
-  is open (one in `links` with `project: null`), and when a link of it is made; never when `link_yes` is `true`, and not
-  when the fields are missing (an older server). It sends `link_yes` only for a press: a switch that nobody touched sends nothing,
-  as another device may have changed it meanwhile.
+- **The yes:** `PATCH /api/clients/{id}` `{"link_yes": true}`, for what came before and what comes after. Two projects count: a
+  link shows a waiting recording only when the project whose link is opened has a yes and the project the recording is in has
+  one (often the same). A folder in between without a yes closes nothing below it. `true` also goes to the folders the
+  project has at that moment; a folder that comes later, new or moved in, has none, so nothing of it opens before it is asked.
+  `false` takes back the project's own yes alone, and its links close at once; its folders keep theirs. A project that gets
+  another parent loses its yes, and so do the folders below it, whoever moves it: it was said for other people (`link_yes` in the
+  same request is said for the new place). The yes is kept when a link ends. `link_yes` stands on every project object. `POST /api/clients`
+  does not take it (`422 validation_failed`).
+- `GET /api/clients/{id}/members` has `link_yes`, `link_waits` (how many waiting recordings of the project and its folders its own
+  link does not show now, which is what `true` would open; above 0 also with a yes, when a folder came later) and `link_asks`
+  (`true` while one waits, or a contact, a filing rule or an open request link may bring one). An app asks when a project is
+  chosen for everything while `link_yes` is `false` and any open link reaches it (`links` is not empty: its own or one of a
+  project above), and when a link of it is made; not when the fields are missing (an older server). It sends
+  `link_yes` only for a press: a switch that nobody touched sends nothing, as another device may have changed it meanwhile.
 - **From before:** recordings that say how they came (`filed_by` `contact` or `rule`, or a request link's) wait since the update.
   Those of a project an app files everything in cannot be told from picked ones and stay under the link.
 
