@@ -110,9 +110,9 @@ export function CallsPageV2({ settings, patch, platform, onSites, onConsent, onR
         <div className="el-settings-v2__reset"><Button variant="quiet" onClick={onConsent}>{t("Read the recording consent notice")}</Button></div>
       )}
       {/* While the account's rules are kept, its After each call, When to ask and Short calls are reset as well: the
-          question says so, and that calls are recorded by themselves again (also after Don't record calls). */}
+          question says so, and that calls are recorded automatically again (also after Don't record calls). */}
       <ResetDefaults page={t("Calls & meetings")} what={[
-        t("Calls in every listed app are recorded by themselves, and you are asked after each call. The other choices go back too."),
+        t("Calls in every listed app are recorded automatically, and you are asked after each call. The other choices go back too."),
         account ? t("Your call sites and call rules stay.") : t("Your call sites stay."),
         account ? t("The choices for after each call and for short calls change on your other computers and the website too.") : "",
       ].filter(Boolean).join(" ")} onReset={() => {

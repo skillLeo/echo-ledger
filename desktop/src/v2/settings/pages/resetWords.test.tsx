@@ -1,6 +1,6 @@
 // "Reset … to defaults?" says what goes back and what stays (designer-2 #73): one or two sentences under the title, true
 // for what the page really changes, and the person's own lists (call sites, replacements, apps never captured) are never
-// part of it. Calls & meetings says that calls are recorded by themselves again, also after Don't record calls.
+// part of it. Calls & meetings says that calls are recorded automatically again, also after Don't record calls.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import type { SettingsPatch } from "../../../lib/ipc";
@@ -65,7 +65,7 @@ afterEach(() => {
 
 /** Each page with a Reset, what its question says, and all that its reset changes. */
 const PAGES: readonly [string, string, readonly (keyof SettingsPatch)[]][] = [
-  ["calls", "Calls in every listed app are recorded by themselves, and you are asked after each call. The other choices go back too. Your call sites stay.",
+  ["calls", "Calls in every listed app are recorded automatically, and you are asked after each call. The other choices go back too. Your call sites stay.",
     ["autoMode", "askUnknownApps", "browserAutomation", "afterCall", "askWhen", "skipCallsShorterThanS", "recordingReminder", "autoRecordApps"]],
   ["mic", "The microphone goes back to Automatic, and the silent caller warning is turned on. Nothing else changes.", ["inputDevice", "farSideWarning"]],
   ["screen", "Screen moments are turned on: the meeting window, during calls. Your list of apps that are never captured stays.", ["screenMoments", "screenTarget", "screensDuring"]],
@@ -73,7 +73,7 @@ const PAGES: readonly [string, string, readonly (keyof SettingsPatch)[]][] = [
   ["captions", "Live captions are turned on, and the call window opens for every call. Your caption style stays.", ["captionsOnRecord", "callWindowOpens"]],
   ["captions.style", "The size, the place, the colours and the rest of the style go back. Nothing else changes.", ["captionLines", "overlayCorner", "captionStyle"]],
   ["transcription.language", "New recordings go back to Auto. Transcripts you already have stay as they are.", ["transcriptionLanguage"]],
-  ["words", "No project is chosen any more. The project and its words stay. New recordings no longer all go into it by themselves.", ["clientId"]],
+  ["words", "No project is chosen any more. The project and its words stay. New recordings no longer go into it just because it was chosen.", ["clientId"]],
   ["lock", "“Lock after” goes back to 5 minutes. The lock itself and your PIN stay as they are.", ["lockAfterMinutes"]],
   ["notifications", "All notifications and their sounds are turned on, and quiet hours are turned off. The times of your quiet hours stay.",
     ["activityNotifications", "quietHours", "notificationCategories", "notificationSounds"]],
@@ -103,7 +103,7 @@ describe("Reset … to defaults? says what goes back and what stays", () => {
     respond("call_rules_get", { after_call: "dont_record", ask_when: "after_call", short_calls: "keep", short_call_seconds: 30, version: 1, updated_at: null, declined: [], rules: [] });
     render(<CallsPageV2 settings={SETTINGS} patch={vi.fn().mockResolvedValue(true)} platform="windows" onSites={vi.fn()} onConsent={vi.fn()} onRules={vi.fn()} />);
     await act(flushAsync);
-    expect(await reset()).toBe("Calls in every listed app are recorded by themselves, and you are asked after each call. The other choices go back too. "
+    expect(await reset()).toBe("Calls in every listed app are recorded automatically, and you are asked after each call. The other choices go back too. "
       + "Your call sites and call rules stay. The choices for after each call and for short calls change on your other computers and the website too.");
   });
 

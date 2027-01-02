@@ -157,10 +157,10 @@ export function stoppedLine(upload: { lastError?: string | null; imported?: bool
   const why = upload.lastError;
   const fault = uploadFault(why);
   if (fault === "gone") return upload.imported ? { text: t("This recording isn't on this computer any more"), again: false } : { text: t("Upload interrupted."), again: true };
-  const reason = fault === "deleted" ? t("This recording was deleted on the server, so its upload was stopped.")
-    : fault === "too large" ? t("This file is too large for the server.")
-      : fault === "refused" ? t("The server did not accept this.")
-        : fault === null && why ? serversOwn(t(why), lang) : null;
+  if (fault === "deleted") return { text: t("This recording was deleted in your account. Its audio is still on this computer. Press Try again to save it again."), again: true };
+  const reason = fault === "too large" ? t("This file is too large for the server.")
+    : fault === "refused" ? t("The server did not accept this.")
+      : fault === null && why ? serversOwn(t(why), lang) : null;
   const text = reason ? [reason, t("It is still on this computer.")]
     : [t("Upload interrupted."), upload.imported ? t("Your file is safe on this computer.") : t("Your recording is safe on this computer.")];
   return { text: text.join(" "), again: true };

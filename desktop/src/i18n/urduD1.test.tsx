@@ -56,6 +56,12 @@ describe("D1's words, in English as before and in Urdu", () => {
     const now = Date.parse("2026-10-28T10:00:00Z");
     expect([eraseInWords("2026-10-28T15:30:00Z", now), eraseInWords("2026-10-28T11:10:00Z", now), eraseInWords("2026-10-28T10:20:00Z", now)])
       .toEqual(["erased in 5 hours", "erased in 1 hour", "erased soon"]);
+    // Nobody counts 165 hours: from two days on the day it goes, as a calendar counts it. 60 hours are two days in the morning and three at night.
+    const from = (hour: number, hours: number) => {
+      const at = new Date(2026, 9, 28, hour).getTime();
+      return eraseInWords(new Date(at + hours * 3_600_000).toISOString(), at);
+    };
+    expect([from(10, 165), from(10, 47), from(10, 48), from(10, 60), from(20, 60)]).toEqual(["erased in 7 days", "erased in 47 hours", "erased in 2 days", "erased in 2 days", "erased in 3 days"]);
     expect([recordings(1), recordings(3000)]).toEqual(["1 recording", "3000 recordings"]);
     await urdu();
     expect(trashTime(48)).toBe(`${iso(2)} دن`);
@@ -63,6 +69,7 @@ describe("D1's words, in English as before and in Urdu", () => {
     expect(binSentence(48)).toBe(`حذف شدہ ریکارڈنگز ${iso(`${iso(2)} دن`)} تک یہاں رہتی ہیں، پھر ان کی آڈیو اور ٹرانسکرپٹس مٹا دیے جاتے ہیں۔`);
     expect(eraseInWords("2026-10-28T15:30:00Z", now)).toBe(`${iso(5)} گھنٹوں میں مٹ جائے گی`);
     expect(eraseInWords("2026-10-28T11:10:00Z", now)).toBe(`${iso(1)} گھنٹے میں مٹ جائے گی`);
+    expect(from(10, 165)).toBe(`${iso(7)} دنوں میں مٹ جائے گی`);
     expect(recordings(1)).toBe(`${iso(1)} ریکارڈنگ`);
     expect(recordings(3)).toBe(`${iso(3)} ریکارڈنگز`);
   });

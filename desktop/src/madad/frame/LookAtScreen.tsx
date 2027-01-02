@@ -65,8 +65,8 @@ export function LookPopUp({ lang, assistant, look, privacy, sign, onHide, onClos
   // Where that button stood no look goes: when it is gone its place stays empty, for a second press that comes too fast.
   const [twoStood, setTwoStood] = useState(canHide);
   if (canHide && !twoStood) setTwoStood(true);
-  // On the grey button: what to press where a press helps, and else what it waits for.
-  const reason = canHide ? w("phone.hideWindow") : held;
+  // On the grey button: what comes first where a press helps, and else what it waits for.
+  const reason = canHide ? w("look.hideFirst") : held;
   // The button says the rule. In words it stands only where the sign does not say what is wrong.
   const why = held && <><p className="mdt-why">{sign === "private" ? held : w(PRIVACY[sign].about)}</p><CheckPlace lang={lang} sign={sign} /></>;
   const hide = canHide && <Act look={asks ? "outlined" : "main"} icon="lock" onPress={onHide}>{w("phone.hideWindow")}</Act>;

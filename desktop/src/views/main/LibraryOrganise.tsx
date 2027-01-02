@@ -2,7 +2,7 @@
 // row menu, and bulk actions for the selected recordings. Every change goes to the server; the library refreshes
 // when it answers.
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
-import { hoursWords, useTrashKeepHours } from "../../lib/trash";
+import { hoursWords, timeLeft, useTrashKeepHours } from "../../lib/trash";
 import { api, errorMessage, type BinItem, type BulkAction, type BulkExportFormat, type ClientFolder, type ExportView, type LibraryItem } from "../../lib/ipc";
 import { formatWhen } from "../../lib/format";
 import { MAX_LABEL_CHARS, withLabel } from "../../lib/organise";
@@ -358,10 +358,11 @@ export function BulkBar({ ids, clients, knownLabels, notify, onDone, onClientCre
     </div>
   );
 }
-/** "erased in 5 hours" from the erase time; "erased soon" in the last minutes. */
+/** "erased in 7 days" or "erased in 5 hours" from the erase time; "erased soon" in the last minutes. */
 export function eraseIn(eraseAt: string, now: number = Date.now()): string {
-  const hours = Math.floor((Date.parse(eraseAt) - now) / 3_600_000);
-  return hours >= 1 ? `erased in ${hours} hour${hours === 1 ? "" : "s"}` : "erased soon";
+  const left = timeLeft(eraseAt, now);
+  if (!left) return "erased soon";
+  return "days" in left ? `erased in ${left.days} days` : `erased in ${left.hours} hour${left.hours === 1 ? "" : "s"}`;
 }
 
 /** Trash (B17): the undo bin (for the server's hours, lib/trash.ts) with Restore and Delete now. */

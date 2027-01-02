@@ -23,6 +23,7 @@ describe("the recording-consent notice", () => {
   it("opens the server's Terms and Privacy pages when the server has them", async () => {
     respond("server_page_open", undefined);
     render(<ConsentNotice legal />);
+    expect(screen.getByText("The Terms and Privacy policy say who handles recordings and for how long.")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Terms" }));
     fireEvent.click(screen.getByRole("button", { name: "Privacy" }));
     await flushAsync();

@@ -239,10 +239,10 @@ it('words the History window in Urdu: an unedited transcript, then each change w
     expect($history())->toContain('اس ٹرانسکرپٹ میں کوئی ترمیم نہیں کی گئی۔')->not->toContain('This transcript has not been edited');
 
     Livewire::test(ViewCaptureSession::class, ['record' => $this->call->id])->callAction('replace', data: ['find' => 'proforma', 'replace' => 'pro forma']);
-    expect($history())->toContain('انجن کا اصل متن')->toContain('ڈھونڈیں اور بدلیں یا الفاظ کی فہرست')->toContain($this->owner->name.' کی طرف سے')
+    expect($history())->toContain('پہلا ورژن، جیسے سنا گیا')->toContain('ڈھونڈیں اور بدلیں یا الفاظ کی فہرست')->toContain($this->owner->name.' کی طرف سے')
         // The day as the console writes dates in Urdu ("25 دسمبر 2026 · صبح 9:05"), never "Dec 25, 2026 · 9:05 AM".
         ->toMatch('/\d{1,2} \p{Arabic}+ \d{4} · /u')->not->toMatch('/[A-Z][a-z]{2} \d{1,2}, \d{4}/')
-        ->not->toContain('Original from the engine')->not->toContain('Find and replace or vocabulary')->not->toContain('>by ');
+        ->not->toContain('First version, as it was heard')->not->toContain('Find and replace or vocabulary')->not->toContain('>by ');
 });
 
 it('names the call notes\' language switch and each note\'s Play link in Urdu (BW-84)', function () {

@@ -92,8 +92,8 @@ describe("clear progress", () => {
 
   it("one that stopped for a reason a person can use says the reason", () => {
     const here = "It is still on this computer.";
-    expect(stopped("This recording was deleted. Press Try again to upload it."))
-      .toEqual({ text: `This recording was deleted on the server, so its upload was stopped. ${here}`, again: true });
+    for (const imported of [true, false]) expect(stopped("This recording was deleted. Press Try again to upload it.", imported))
+      .toEqual({ text: "This recording was deleted in your account. Its audio is still on this computer. Press Try again to save it again.", again: true });
     expect(stopped("This file is too large for the server.")).toEqual({ text: `This file is too large for the server. ${here}`, again: true });
     expect(stopped("Server returned 413: Request Entity Too Large").text).toBe(`This file is too large for the server. ${here}`);
     expect(stopped("Server returned 403: <html>Forbidden</html>").text).toBe(`The server did not accept this. ${here}`);

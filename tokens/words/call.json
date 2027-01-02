@@ -2485,9 +2485,9 @@
       "note": "Draft for Hassam and the lawyer: why Start is grey"
     },
     "yes.sign": {
-      "en": "Their yes",
-      "ar": "موافقتهم",
-      "ur": "ان کی ہاں",
+      "en": "They said yes",
+      "ar": "لقد وافقوا",
+      "ur": "انہوں نے ہاں کہا",
       "note": "Draft for Hassam and the lawyer: the sign in the top bar during the call"
     },
     "yes.pressed": {
@@ -3113,6 +3113,12 @@
       "ar": "افتح الإعدادات",
       "ur": "ترتیبات کھولیں",
       "note": "New text, not in the design: Look at screen"
+    },
+    "look.hideFirst": {
+      "en": "First hide EchoLedger from screen shares.",
+      "ar": "أخفِ EchoLedger أولاً عند مشاركة الشاشة.",
+      "ur": "پہلے EchoLedger کو اسکرین شیئرز سے چھپائیں۔",
+      "note": "New text, not in the design: why Look at this window and Send anyway are grey, where one press takes that away"
     },
     "look.connecting": {
       "en": "The assistant is connecting. Try again in a moment.",

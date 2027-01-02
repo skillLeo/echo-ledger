@@ -360,7 +360,7 @@ export function SpeakersDialog({ sessionId, transcriptId, segments, heard, names
 /** What made a revision, in the window's language (an unknown source as the server says it). */
 function revisionWords(source: TranscriptRevision["source"]): string {
   switch (source) {
-    case "original": return t("Original from the engine");
+    case "original": return t("First version, as it was heard");
     case "edit": return t("Edited");
     case "replace": return t("Find and replace or vocabulary");
     case "restore": return t("Original restored");

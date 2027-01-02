@@ -1076,7 +1076,7 @@ describe("transcript tools", () => {
     fireEvent.click(within(tools()).getByRole("button", { name: "Edit text" }));
     await act(flushAsync);
     expect(screen.queryByRole("radiogroup", { name: "Show as" })).toBeNull();
-    expect(screen.getByText(/Show as is off while you edit/)).toBeInTheDocument();
+    expect(screen.getByText("While you edit, you see the words as they were heard.")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Edit line 1: Hello, this is Sam." }));
     expect(screen.getByRole("textbox", { name: "Edit line" })).toHaveValue("Hello, this is Sam.");
   });
@@ -1340,7 +1340,7 @@ describe("transcript tools", () => {
     fireEvent.click(within(tools()).getByRole("button", { name: "History" }));
     await act(flushAsync);
     const dialog = screen.getByRole("dialog", { name: "History" });
-    expect(within(dialog).getByRole("list", { name: "Changes" })).toHaveTextContent("Original from the engine");
+    expect(within(dialog).getByRole("list", { name: "Changes" })).toHaveTextContent("First version, as it was heard");
     expect(dialog).toHaveTextContent("by Ayesha");
     const asked = answerConfirm();
     asked.mockReturnValue(true);

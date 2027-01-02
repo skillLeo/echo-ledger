@@ -169,7 +169,7 @@ describe("the sign during the call", () => {
     fireEvent.click(box.getByRole("button", { name: "Someone said no" }));
     fireEvent.click(box.getByRole("button", { name: "Go on with the call" }));
     expect(onNo).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole("button", { name: "Their yes" }));
+    fireEvent.click(screen.getByRole("button", { name: "They said yes" }));
     expect(screen.getByRole("dialog").textContent).toContain("Somebody new joined?");
   });
 

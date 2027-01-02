@@ -306,7 +306,7 @@ export function SpeakersPanel({ segments, heard, names, failed, onReload, hasCli
 }
 
 const REVISION_LABEL: Record<TranscriptRevision["source"], string> = {
-  original: "Original from the engine",
+  original: "First version, as it was heard",
   edit: "Edited",
   replace: "Find and replace or vocabulary",
   restore: "Original restored",

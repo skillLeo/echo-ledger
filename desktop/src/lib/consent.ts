@@ -8,4 +8,4 @@ export const CONSENT_TICK = "I understand and will get consent where required";
 /** The Settings switch, as on the phone. */
 export const CONSENT_SWITCH = "I understand";
 /** Where the server's Terms and Privacy policy list who handles recordings. */
-export const LEGAL_HINT = "Your server's Terms and Privacy policy say who handles recordings and for how long.";
+export const LEGAL_HINT = "The Terms and Privacy policy say who handles recordings and for how long.";

@@ -22,6 +22,8 @@ describe("keep, the undo bin and storage (B17)", () => {
     expect(eraseIn("2026-10-28T15:30:00Z", now)).toBe("erased in 5 hours");
     expect(eraseIn("2026-10-28T11:10:00Z", now)).toBe("erased in 1 hour");
     expect(eraseIn("2026-10-28T10:20:00Z", now)).toBe("erased soon");
+    const ten = new Date(2026, 9, 28, 10).getTime();
+    expect([165, 47, 48].map((hours) => eraseIn(new Date(ten + hours * 3_600_000).toISOString(), ten))).toEqual(["erased in 7 days", "erased in 47 hours", "erased in 2 days"]);
     // As every app writes a size (web/tests/Fixtures/sizes.json): MB or GB, never B or KB.
     expect(fileSize(512)).toBe("0.1 MB");
     expect(fileSize(640 * 1024)).toBe("0.6 MB");

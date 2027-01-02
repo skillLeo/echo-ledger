@@ -135,7 +135,7 @@ export function FreeUpSheet({ notify, onClose }: { notify: Notify; onClose: () =
         )}
         {value && !nothing && !confirming && space.later > 0 && (
           <p className="el-caption el-secondary el-freeup__later" dir="auto">
-            {permanent ? t("The audio's space comes back the next time the Trash is emptied.") : t("The space comes back when the Trash is emptied.")}
+            {permanent ? t("You get the audio's space back when the Trash is emptied.") : t("The space comes back when the Trash is emptied.")}
           </p>
         )}
         {value && confirming && (

@@ -110,7 +110,7 @@ const appKeyRows = (): readonly [string, string][] => [
   ["N", t("Start or stop a voice note")],
   ["Space", t("Play or pause the open recording")],
   ["Shift+← / →", t("Back or forward 10 seconds (← / → 5 seconds)")],
-  ["Ctrl+F", t("Find in the open transcript (in the new design, search when no recording is open)")],
+  ["Ctrl+F", t("Find in the open transcript. When no recording is open: search.")],
   ["[", t("Collapse or expand the sidebar")],
   ["?", t("Help & shortcuts")],
 ];
