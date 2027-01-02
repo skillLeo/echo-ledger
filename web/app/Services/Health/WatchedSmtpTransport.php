@@ -13,6 +13,7 @@ use Symfony\Component\Mailer\Exception\UnexpectedResponseException;
 use Symfony\Component\Mailer\SentMessage;
 use Symfony\Component\Mailer\Transport\Smtp\EsmtpTransport;
 use Symfony\Component\Mailer\Transport\Smtp\Stream\SocketStream;
+use Symfony\Component\Mime\Address;
 
 /**
  * The transport of every mail of the site, whoever sends it and however: at once, through the queue, as a notification. It is
@@ -25,8 +26,11 @@ use Symfony\Component\Mailer\Transport\Smtp\Stream\SocketStream;
  */
 final class WatchedSmtpTransport extends EsmtpTransport
 {
-    /** @param  string  $mailbox  which one it signs in to (MailSettings::mailbox()) */
-    public function __construct(EsmtpTransport $made, private readonly MailWatch $watch, private readonly string $mailbox)
+    /**
+     * @param  string  $mailbox  which one it signs in to (MailSettings::mailbox())
+     * @param  float|null  $until  the moment after which it asks the mail server nothing more (MailSettings::within())
+     */
+    public function __construct(EsmtpTransport $made, private readonly MailWatch $watch, private readonly string $mailbox, private readonly ?float $until = null)
     {
         $stream = $made->getStream();
         if (! $stream instanceof SocketStream) {
@@ -48,8 +52,29 @@ final class WatchedSmtpTransport extends EsmtpTransport
                 throw new LogicException('The framework made no SMTP transport.');
             }
 
-            return ($config['name'] ?? null) === MailSettings::TEST_MAILER ? $made : new self($made, app(MailWatch::class), MailSettings::mailbox($config));
+            return ($config['name'] ?? null) === MailSettings::TEST_MAILER ? $made : new self($made, app(MailWatch::class), MailSettings::mailbox($config), is_float($config['until'] ?? null) ? $config['until'] : null);
         });
+    }
+
+    public function start(): void
+    {
+        $this->inTime();
+        parent::start();
+    }
+
+    /** @param  array<int, int>  $codes */
+    public function executeCommand(string $command, array $codes): string
+    {
+        $this->inTime();
+
+        return parent::executeCommand($command, $codes);
+    }
+
+    private function inTime(): void
+    {
+        if ($this->until !== null && microtime(true) > $this->until) {
+            throw new TransportException('The time for this mail is over.');
+        }
     }
 
     protected function doSend(SentMessage $message): void
@@ -57,7 +82,10 @@ final class WatchedSmtpTransport extends EsmtpTransport
         try {
             parent::doSend($message);
         } catch (TransportExceptionInterface $e) {
-            $this->watch->failed($e, $this->mailbox);
+            // That it was not done in a short time says nothing, only what the server answered does.
+            if ($this->until === null || $e->getCode() > 0) {
+                $this->watch->failed($e, $this->mailbox, array_map(static fn (Address $to): string => $to->getAddress(), $message->getEnvelope()->getRecipients()));
+            }
 
             throw self::withoutItsWords($e);
         }

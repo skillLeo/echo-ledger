@@ -10,7 +10,8 @@ declare(strict_types=1);
  *   refuses        does not let anybody in: 535
  *   drops          hangs up as soon as it was told the password (it asks for the name and the password one by one)
  *   silent         takes the call and never says a word
- *   busy           hangs up at once: 421
+ *   slow           takes every mail, with nine tenths of a second before each answer
+ *   busy           hangs up at once, also on who is connected already: 421
  *   plain          has no encryption to offer
  *   sender         lets you in, and does not take the sender's address: 550
  *   sender-late    the same, said only when it hears the recipient: 553
@@ -48,6 +49,7 @@ while (posix_getppid() === $parent) { // ends with the test that started it
             if ($app !== false) {
                 $note('CONNECT');
                 $apps[(int) $app] = ['app' => $app, 'got' => '', 'mail' => false, 'login' => 0];
+                $does() === 'slow' && usleep(900_000);
                 match ($does()) {
                     'silent' => null,
                     'busy' => fwrite($app, "421 {$says}\r\n"),
@@ -72,6 +74,16 @@ while (posix_getppid() === $parent) { // ends with the test that started it
             $now = $does();
             if ($now === 'silent') {
                 continue;
+            }
+            if ($now === 'busy') {
+                fwrite($one, "421 {$says}\r\n");
+                fclose($one);
+                unset($apps[$id]);
+
+                continue;
+            }
+            if ($now === 'slow' && (! $apps[$id]['mail'] || $line === '.')) {
+                usleep(900_000);
             }
             if ($apps[$id]['mail']) {
                 if ($line === '.') {

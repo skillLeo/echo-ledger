@@ -53,15 +53,18 @@ never their recordings. A workspace always has one owner, so an owner who wants 
      files and test emails keep the saved ones;
    - a change needs a code: **Save settings** asks for it in a window, then saves by itself, and asks no more for 10 minutes;
    - every super admin gets an email about the change, sent through the server and From address it was before, and
-     the same in their bell;
+     the same in their bell; while that server does not take our mail, or not within 5 seconds, only the bell says it;
    - **Encryption: None** is only for a server on this machine or a private network (localhost, a private IP address
      such as 10.0.0.5, a name without dots, or a name under .local, .internal or .lan).
 
    **When the site cannot send mail** (since 2.4.1), super admins see a red line on every page of the admin panel, with the
-   time it began and a link to these settings. The bell of the website and of their apps says it too. It means that the mail
-   server does not answer, has no encryption, or refuses the sign-in or the From address; that it refuses one person's
-   address is not meant. After you saved the right settings the line goes by itself within about two minutes. Mails that
-   failed before are not sent again by themselves: who waits for a code or a link asks for a new one.
+   time it began and a button to these settings. The tab **Email** says what is wrong and what to do. The bell of the website
+   and of their apps says it too. It means that the mail server does not answer, has no encryption, or refuses the sign-in,
+   the From address or everybody we write to (three different people in a row: a mailbox over its limit, or blocked); that it
+   refuses one person's address is not meant. After you saved the right settings the line goes by itself within about two
+   minutes. When the server let us in and refused our mail, only another account or From address ends it, or a mail that
+   really goes out: **Send a test email** is one. Mails that failed before are not sent again by themselves: who waits for a
+   code or a link asks for a new one.
 2. **Google sign-in (optional).** One OAuth client of type *Web application*: the steps are in
    [Google sign-in: the OAuth client](#google-sign-in-the-oauth-client) below.
 3. **Who can sign up.** Admin panel → Sign-up → Who can sign up:

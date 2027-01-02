@@ -6,6 +6,7 @@ namespace App\Services;
 
 use App\Models\Setting;
 use App\Support\Brand;
+use Closure;
 use Illuminate\Mail\MailManager;
 use Illuminate\Mail\Message;
 use Illuminate\Support\Facades\Mail;
@@ -290,6 +291,37 @@ final class MailSettings
         };
 
         return hash_hmac('sha256', (string) json_encode([strtolower(trim((string) ($mailer['host'] ?? ''))), $port, trim((string) ($mailer['username'] ?? '')), $encryption]), (string) config('app.key'));
+    }
+
+    /**
+     * What tells the account and the sender of the mails of the site from any other: server, port, user, encryption, password and
+     * From address. The From name is none of it. It can be written down: nobody reads anything out of it.
+     */
+    public function account(): string
+    {
+        $mailer = (array) config('mail.mailers.'.(string) config('mail.default'));
+
+        return hash_hmac('sha256', (string) json_encode([self::mailbox($mailer), (string) ($mailer['password'] ?? ''), strtolower(trim((string) config('mail.from.address')))]), (string) config('app.key'));
+    }
+
+    /**
+     * Runs [$send], whose mails go out while somebody waits for a page: together they take at most [$seconds], whatever the mail
+     * server does (WatchedSmtpTransport). After that the mails go as before.
+     */
+    public function within(int $seconds, Closure $send): void
+    {
+        $mailer = 'mail.mailers.'.(string) config('mail.default');
+        $before = config($mailer);
+        // Nothing is asked any more in the last seconds, so that the last answer still fits in.
+        $answer = max(1, intdiv($seconds, 2));
+        config([$mailer => [...(array) $before, 'timeout' => $answer, 'until' => microtime(true) + $seconds - $answer]]);
+        Mail::purge();
+        try {
+            $send();
+        } finally {
+            Mail::purge();
+            config([$mailer => $before]);
+        }
     }
 
     /**

@@ -905,7 +905,7 @@ class Settings extends Page
                 ->success()->send();
         } catch (Throwable $e) {
             if ($isSaved && $e instanceof TransportExceptionInterface) {
-                app(MailWatch::class)->failed($e, MailSettings::mailbox($mailer));
+                app(MailWatch::class)->failed($e, MailSettings::mailbox($mailer), [$to]);
             }
             $message = $e->getMessage();
             if (filled($password)) {
@@ -1141,6 +1141,9 @@ class Settings extends Page
         }
     }
 
+    /** How long a save waits at most for the mails about a changed mail server, all of them together. */
+    private const TELL_SECONDS = 5;
+
     /** What a save of a mail server without encryption on a public host answers. */
     private const PLAIN_SMTP_REFUSED = 'Without encryption only for a server on this machine or a private network: localhost, a private IP address such as 10.0.0.5, or a name without dots.';
 
@@ -1156,6 +1159,7 @@ class Settings extends Page
             MailWatch::SIGN_IN => 'The mail server refuses the password. Type the new password, then press Save settings.',
             MailWatch::AWAY => 'The mail server does not answer. Look at the server name and the port.',
             MailWatch::ENCRYPTION => 'The encryption does not fit the mail server. Look at the port and the encryption.',
+            MailWatch::EVERYBODY => 'The mail server lets us in, but refuses every mail. Ask the mail provider whether the mailbox is blocked or over its limit, then send a test email.',
             MailWatch::SENDER => 'The mail server does not accept the From address. Type the address of this mailbox, then press Save settings.',
             default => null,
         } : null;
@@ -1240,7 +1244,8 @@ class Settings extends Page
     /**
      * The email to every super admin about a mail server change, sent at once through the server and sender it was
      * before, as nothing new is saved yet (a server that cannot send does not stop the save); the same in their bell,
-     * which needs no mail server; and the change in the audit log.
+     * which needs no mail server; and the change in the audit log. The save does not wait for a mail server that is known not to
+     * take our mail (MailWatch), and for any other at most TELL_SECONDS: this is often the very save that puts it right.
      *
      * @param  array<string, mixed>  $before
      * @param  array{values: array<string, mixed>, password: ?string, forget: bool, changed: bool}  $change
@@ -1269,15 +1274,28 @@ class Settings extends Page
         app(AuditLog::class)->record('mail_server_changed', (int) auth()->id(), null, Str::limit("Mail server: {$from} → {$to}; sender: {$senderBefore} → {$senderAfter}", 250, '…'),
             ['from' => $from, 'to' => $to, 'sender_before' => $senderBefore, 'sender_after' => $senderAfter, 'password_changed' => $change['password'] !== null, 'password_removed' => $change['forget']]);
         $mail = new MailServerChangedMail($line, self::getUrl(['tab' => 'email'], panel: 'admin'));
-        app(MailSettings::class)->apply(); // the server it was, still saved
-        foreach (User::query()->where('is_super_admin', true)->get() as $admin) {
+        $admins = User::query()->where('is_super_admin', true)->get();
+        foreach ($admins as $admin) {
             app(ActivityFeed::class)->post($admin, ActivityFeed::SERVER_PROBLEM, 'The mail server was changed', $line, null, 'heroicon-o-shield-exclamation', url: $mail->url, actor: $user instanceof User ? $user : null);
-            try {
-                Mail::to($admin->email)->sendNow(clone $mail);
-            } catch (Throwable $e) {
-                Log::warning('Mail server change email not sent', ['admin' => $admin->id, 'error' => $e::class]);
-            }
         }
+        app(MailSettings::class)->apply(); // the server it was, still saved
+        app(MailSettings::class)->within(self::TELL_SECONDS, static function () use ($admins, $mail): void {
+            foreach ($admins as $admin) {
+                if (app(MailWatch::class)->since() !== null) {
+                    Log::warning('Mail server change email not sent: the site cannot send mail');
+
+                    break;
+                }
+                try {
+                    Mail::to($admin->email)->sendNow(clone $mail);
+                } catch (Throwable $e) {
+                    Log::warning('Mail server change email not sent', ['admin' => $admin->id, 'error' => $e::class]);
+                    if ($e->getCode() === 0) {
+                        break; // No answer in time: the next one would wait for the same.
+                    }
+                }
+            }
+        });
     }
 
     /** "Confirm it's you" before a save that needs it (needsProof()): after the proof, the page saves. */

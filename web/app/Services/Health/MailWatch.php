@@ -25,10 +25,12 @@ use Throwable;
  * mail server every few minutes (echoledger:mail-check), which signs in and hangs up, before anybody needs a mail.
  *
  * Only a reason of the site counts: no connection, no answer, no encryption, a refused sign-in, a refused sender. That one
- * recipient is refused, or what one mail says, is about that mail.
+ * recipient is refused, or what one mail says, is about that mail; but when PEOPLE different ones in a row are refused and
+ * nobody gets a mail between them, it is our mailbox: over its limit, or blocked.
  *
- * It is over with a mail that went out, and with a good sign-in. But when the server let us in and refused our sender, a good
- * sign-in says nothing: then it is over with a mail that went out, or with a good sign-in after the settings were saved.
+ * It is over with a mail that went out, and with a good sign-in. But once the server let us in and refused our mail, a good
+ * sign-in says nothing. Then only two things end it: a mail that went out, or a good sign-in to an account or with a sender
+ * that is really another one (MailSettings::account()).
  *
  * What is known is about one mailbox. The alarms of the server have a second one, of the .env file: ways() says which of the
  * two an alarm can use.
@@ -36,7 +38,8 @@ use Throwable;
  * It is kept with the alarms (ReservedFileStore), so a deploy does not forget it. It sends no mail and calls no alarm. What
  * the senders of mail and the pages call never throws: a mail that fails is never made worse by this.
  *
- * @phpstan-type Known array{since: int|null, why: string, mailbox: string, let_in: bool, refused: int, looked: int, asked: bool, told: bool, shut: array<string, int>}
+ * @phpstan-type Held array{account: string, why: string}
+ * @phpstan-type Known array{since: int|null, why: string, mailbox: string, held: Held|null, people: list<string>, refused: int, looked: int, asked: bool, told: bool, shut: array<string, int>}
  */
 final class MailWatch
 {
@@ -64,8 +67,14 @@ final class MailWatch
     /** … the server and the settings do not agree on the encryption, … */
     public const ENCRYPTION = 'encryption';
 
-    /** … or the From address is refused. */
+    /** … the From address is refused, … */
     public const SENDER = 'sender';
+
+    /** … or everybody we write to. */
+    public const EVERYBODY = 'everybody';
+
+    /** So many different people refused in a row are no wrong addresses any more. */
+    private const PEOPLE = 3;
 
     /** Held while somebody looks: never two at the same time. */
     public const LOOKING = 'alarms:mail-looking';
@@ -75,13 +84,14 @@ final class MailWatch
     private const LOCK = 'alarms:mail-lock';
 
     /**
-     * since: when it began, null while mail goes. why: SIGN_IN and so on. mailbox: which one it is about (MailSettings::mailbox()). let_in: that one took
-     * the sign-in and refused the mail. refused: how many looks in a row were refused. looked: when the last look was. asked: look
-     * with the next minute. told: the bell says it. shut: the mailboxes that refused our sign-in, and when last.
+     * since: when it began, null while mail goes. why: SIGN_IN and so on. mailbox: which one it is about (MailSettings::mailbox()).
+     * held: the account that let us in and refused our mail, and why. people: who was refused in a row, by keyed hashes. refused:
+     * how many looks in a row were refused. looked: when the last look was. asked: look with the next minute. told: the bell says
+     * it. shut: the mailboxes that refused our sign-in, and when last.
      *
      * @var Known
      */
-    private const NOTHING = ['since' => null, 'why' => self::AWAY, 'mailbox' => '', 'let_in' => false, 'refused' => 0, 'looked' => 0, 'asked' => false, 'told' => false, 'shut' => []];
+    private const NOTHING = ['since' => null, 'why' => self::AWAY, 'mailbox' => '', 'held' => null, 'people' => [], 'refused' => 0, 'looked' => 0, 'asked' => false, 'told' => false, 'shut' => []];
 
     public function __construct(private readonly MailSettings $mail, private readonly ActivityFeed $feed) {}
 
@@ -96,15 +106,15 @@ final class MailWatch
     }
 
     /**
-     * Why the site cannot send mail: SIGN_IN, AWAY, ENCRYPTION or SENDER. Null while it can, and while settings that were just
-     * saved wait for the look: what was wrong before says nothing about them.
+     * Why the site cannot send mail: SIGN_IN, AWAY, ENCRYPTION, SENDER or EVERYBODY. Null while it can, and while settings that
+     * were just saved wait for the look: what was wrong before says nothing about them, unless it is known to be the same.
      */
     public function why(): ?string
     {
         return $this->since() === null ? null : self::safely(function (): ?string {
             $known = $this->known();
 
-            return $known['asked'] ? null : $known['why'];
+            return $known['asked'] && ! $this->stillHeld($known) ? null : $known['why'];
         });
     }
 
@@ -130,10 +140,18 @@ final class MailWatch
         }) ?? [MailSettings::SITE, MailSettings::ENV];
     }
 
-    /** [$mailbox] did not take a mail of the site. */
-    public function failed(TransportExceptionInterface $e, string $mailbox): void
+    /**
+     * [$mailbox] did not take a mail of the site.
+     *
+     * @param  list<string>  $to  who it was for; one mail to several is one
+     */
+    public function failed(TransportExceptionInterface $e, string $mailbox, array $to = []): void
     {
-        self::safely(fn () => self::isOurs($e) ? $this->began($e, $mailbox) : null);
+        self::safely(function () use ($e, $mailbox, $to): void {
+            if (self::isOurs($e) || $this->refusesEverybody($to)) {
+                $this->began($e, $mailbox);
+            }
+        });
     }
 
     /** The mailbox of the .env did not take an alarm. That says nothing about the mails of the site. */
@@ -153,14 +171,16 @@ final class MailWatch
             $known = $this->known();
             if ($known['since'] !== null && $known['mailbox'] === $mailbox) {
                 $this->ended($mailbox);
+            } elseif ($known['people'] !== []) {
+                $this->change(static fn (array $known): array => [...$known, 'people' => []]);
             }
         });
     }
 
-    /** The mail settings were saved: looked at with the next minute. What was refused before says nothing about them. */
+    /** The settings were saved: looked at with the next minute, whether they are others or it was put right at the provider. */
     public function settingsSaved(): void
     {
-        self::safely(fn () => $this->change(static fn (array $known): array => [...$known, 'asked' => true, 'let_in' => false, 'refused' => 0, 'shut' => []]));
+        self::safely(fn () => $this->change(static fn (array $known): array => [...$known, 'asked' => true, 'refused' => 0, 'shut' => []]));
     }
 
     /** Whether this minute has something to do: a look, or something to say in the bell. */
@@ -236,7 +256,7 @@ final class MailWatch
             // First: a server that wants encryption says so with the number of a missing sign-in.
             str_contains($e->getMessage(), 'STARTTLS'), $e->getCode() === 538 => self::ENCRYPTION,
             self::wasRefused($e), in_array($e->getCode(), [530, 535], true) => self::SIGN_IN,
-            self::wasLetIn($e) => self::SENDER,
+            self::wasLetIn($e) => self::isOurs($e) ? self::SENDER : self::EVERYBODY,
             default => self::AWAY,
         };
     }
@@ -267,14 +287,42 @@ final class MailWatch
         return $e !== null && self::wasRefused($e) ? [...$still, $mailbox => $now] : $still;
     }
 
+    /**
+     * Notes that the mail to [$to] was refused, and says whether that makes PEOPLE different ones in a row.
+     *
+     * @param  list<string>  $to
+     */
+    private function refusesEverybody(array $to): bool
+    {
+        $to = array_map(mb_strtolower(...), $to);
+        sort($to);
+        $one = substr(hash_hmac('sha256', implode(',', $to), (string) config('app.key')), 0, 16);
+        $this->change(static fn (array $known): array => [...$known, 'people' => array_slice([...array_diff($known['people'], [$one]), $one], -self::PEOPLE)]);
+
+        return count($this->known()['people']) >= self::PEOPLE;
+    }
+
+    /**
+     * Whether the account of the settings as they are now is the one that lets us in and refuses our mail.
+     *
+     * @param  Known  $known
+     */
+    private function stillHeld(array $known): bool
+    {
+        return $known['held'] !== null && $known['held']['account'] === $this->mail->account();
+    }
+
     /** The site cannot send mail through [$mailbox], for [$e]: now, or still. */
     private function began(TransportExceptionInterface $e, string $mailbox, bool $looking = false): void
     {
         $new = false;
-        $this->change(function (array $known) use ($e, $mailbox, $looking, &$new): array {
+        $why = self::whyOf($e);
+        // That a busy server or a refused sign-in comes between says nothing about a mail that it refused before.
+        $held = self::wasLetIn($e) ? ['account' => $this->mail->account(), 'why' => $why] : null;
+        $this->change(function (array $known) use ($e, $why, $held, $mailbox, $looking, &$new): array {
             $new = $known['since'] === null;
 
-            return [...$known, 'since' => $known['since'] ?? now()->getTimestamp(), 'why' => self::whyOf($e), 'mailbox' => $mailbox, 'let_in' => self::wasLetIn($e),
+            return [...$known, 'since' => $known['since'] ?? now()->getTimestamp(), 'why' => $why, 'mailbox' => $mailbox, 'held' => $held ?? $known['held'],
                 'refused' => $known['refused'] + ($looking && self::wasRefused($e) ? 1 : 0), 'shut' => self::stillShut($known['shut'], $e, $mailbox)];
         });
         if ($new) {
@@ -288,12 +336,13 @@ final class MailWatch
         $over = false;
         $this->change(function (array $known) use ($mailbox, $bySignIn, &$over): array {
             $known = [...$known, 'refused' => 0, 'shut' => array_diff_key($known['shut'], [$mailbox => true])];
-            if ($bySignIn && $known['let_in']) {
-                return $known;
+            if ($bySignIn && $this->stillHeld($known)) {
+                return [...$known, 'why' => $known['held']['why'] ?? $known['why']];
             }
             $over = $known['since'] !== null;
 
-            return [...$known, 'since' => null, 'let_in' => false];
+            // A sign-in says nothing about the people who were refused: only a mail that went out ends their row.
+            return [...$known, 'since' => null, 'held' => null, 'people' => $bySignIn && ! $over ? $known['people'] : []];
         });
         if ($over) {
             // A warning, because the live server writes nothing below that.
