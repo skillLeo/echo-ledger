@@ -178,7 +178,7 @@ describe('an answer in the person\'s own words', function () {
     it('stays when our AI words its question differently or leaves it out, and goes into the call', function () {
         [$questions, $pack] = ($this->again)([($this->asked)('How many shops did you visit?'), ($this->asked)('Why this job?')]);
 
-        expect($questions)->toBe([$this->mine, ['How many shops did you visit?', 'The words of our AI.', false], ['Why this job?', 'The words of our AI.', false]])
+        expect($questions)->toBe([['How many shops did you visit?', 'The words of our AI.', false], $this->mine, ['Why this job?', 'The words of our AI.', false]])
             ->and($pack)->toContain('How big was your route?')->toContain('Forty shops, every week. (Your words)');
         // And the next time too.
         expect(($this->again)([])[0])->toBe([$this->mine]);
@@ -196,6 +196,9 @@ describe('an answer in the person\'s own words', function () {
         // The first own question is left out, the second one is there: no answer moves over to it, and a question of our AI gets no "Your words".
         expect(($this->again)([($this->asked)('Have you used SAP?'), ($this->asked)('Did you travel much?', 'Forty shops, every week.'), ($this->asked)('Why this job?')])[0])
             ->toBe([['Have you used SAP?', 'Forty shops, every week.', true], $this->mine, ['Why this job?', 'The words of our AI.', false]]);
+        // And when our AI answers the second one with the words of the first.
+        $this->prepApi->postJson("/api/assist/preps/{$this->prepId}/answers/0", ['text' => 'No, never.'])->assertOk();
+        expect(($this->again)([($this->asked)('Have you used SAP?', 'Forty shops, every week.')])[0])->toBe([['Have you used SAP?', 'No, never.', true], $this->mine]);
     });
 
     it('takes the place of the last questions of our AI, when there are twelve', function () {
@@ -203,14 +206,14 @@ describe('an answer in the person\'s own words', function () {
 
         [$questions] = ($this->again)(array_map(fn (string $n): array => ($this->asked)("Is this question {$n}?"), $twelve));
 
-        expect(array_column($questions, 0))->toBe([$this->mine[0], ...array_map(fn (string $n): string => "Is this question {$n}?", array_slice($twelve, 0, 11))])
-            ->and(array_column($questions, 2))->toBe([true, ...array_fill(0, 11, false)]);
+        expect(array_column($questions, 0))->toBe(['Is this question one?', $this->mine[0], ...array_map(fn (string $n): string => "Is this question {$n}?", array_slice($twelve, 1, 10))])
+            ->and(array_column($questions, 2))->toBe([false, true, ...array_fill(0, 10, false)]);
     });
 
     it('stays after a correction in which our AI loses it', function () {
         $this->ai->corrected = fn (array $result): array => [...$result, 'questions' => [($this->asked)('Why this job?')]];
 
-        expect(($this->again)([], correct: 'The job is in Lahore.')[0])->toBe([$this->mine, ['Why this job?', 'The words of our AI.', false]]);
+        expect(($this->again)([], correct: 'The job is in Lahore.')[0])->toBe([['Why this job?', 'The words of our AI.', false], $this->mine]);
     });
 
     it('stays when it is saved while our AI writes', function () {
@@ -218,7 +221,7 @@ describe('an answer in the person\'s own words', function () {
 
         [$questions] = ($this->again)([($this->asked)('Why this job?')]);
 
-        expect($questions)->toBe([$this->mine, ['Have you used SAP?', 'I learn a new program in a week.', true], ['Why this job?', 'The words of our AI.', false]]);
+        expect($questions)->toBe([['Why this job?', 'The words of our AI.', false], $this->mine, ['Have you used SAP?', 'I learn a new program in a week.', true]]);
     });
 });
 

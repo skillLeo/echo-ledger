@@ -250,8 +250,8 @@ final class AssistPrepBuild
 
     /**
      * [$result] with each answer that the person wrote, as written: [$was] has the questions that stood there until now. It stands behind its
-     * own question. When our AI left that out it comes back: in the place of one that our AI gave these words to, else in front of the
-     * others, and the last ones of our AI go when there are too many.
+     * own question, each at one. When our AI left that out it comes back where it stood, in the place of a question that our AI gave its
+     * words to; and the last ones of our AI go when there are too many.
      *
      * @param  array<string, mixed>  $result  as clean() gives it
      * @param  list<array<string, mixed>>  $was
@@ -261,20 +261,24 @@ final class AssistPrepBuild
     {
         $is = static fn (mixed $one, mixed $other): bool => mb_strtolower(Str::squish((string) $one)) === mb_strtolower(Str::squish((string) $other));
         [$questions, $back] = [$result['questions'], []];
-        $left = [];
-        foreach (array_filter($was, static fn (array $question): bool => ($question['own'] ?? false) === true) as $mine) {
-            $at = array_find_key($questions, static fn (array $question): bool => $is($question['q'], $mine['q']));
-            $at === null ? $left[] = $mine : $questions[$at] = [...$questions[$at], 'answer' => $mine['answer'], 'own' => true];
+        foreach (array_filter($was, static fn (array $question): bool => ($question['own'] ?? false) === true) as $place => $mine) {
+            $at = array_find_key($questions, static fn (array $question): bool => ! $question['own'] && $is($question['q'], $mine['q']));
+            $at === null ? $back[$place] = $mine : $questions[$at] = [...$questions[$at], 'answer' => $mine['answer'], 'own' => true];
         }
-        foreach ($left as $mine) {
-            $at = array_find_key($questions, static fn (array $question): bool => ! $question['own'] && $is($question['answer'], $mine['answer']));
-            $at === null ? $back[] = $mine : $questions[$at] = $mine;
+        $ofAi = static fn (array $question): bool => ! $question['own'];
+        foreach ($back as $mine) {
+            $twin = array_find_key($questions, static fn (array $question): bool => $ofAi($question) && $is($question['answer'], $mine['answer']));
+            unset($questions[$twin ?? '']);
         }
-        while (count($back) + count($questions) > self::QUESTIONS && ($last = array_find_key(array_reverse($questions, true), static fn (array $question): bool => ! $question['own'])) !== null) {
+        while (count($back) + count($questions) > self::QUESTIONS && ($last = array_find_key(array_reverse($questions, true), $ofAi)) !== null) {
             unset($questions[$last]);
         }
+        $questions = array_values($questions);
+        foreach ($back as $place => $mine) {
+            array_splice($questions, $place, 0, [$mine]);
+        }
 
-        return [...$result, 'questions' => [...$back, ...array_values($questions)]];
+        return [...$result, 'questions' => $questions];
     }
 
     /**
