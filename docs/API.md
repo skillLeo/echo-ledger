@@ -3,7 +3,8 @@
 Server: `web/` (Laravel). Clients: `desktop/` (Tauri, all HTTP in Rust) and `mobile/` (Kotlin, OkHttp).
 If implementation and this file disagree, fix one of them in the same change — never leave drift.
 
-**Contract revision: 2.0.0-ds (2027-01-01; accepted when merged)** — bumped whenever a section below changes; briefs name the revision they build on. After the freeze, only its owner changes this file, always with a bump.
+**Contract revision: 2.0.0-dt (2027-01-02; accepted when merged)** — bumped whenever a section below changes; briefs name the revision they build on. After the freeze, only its owner changes this file, always with a bump.
+2.0.0-dt (proposed 2027-01-02, accepted when merged; built on 2.0.0-ds; see "What comes into a project by itself (since 2.0.0-dt)"): a project's share link opens what a person put into the project. What came in by itself (the project an app files everything in, a caller, a rule, a request link) is in the project as before, and no share link of a project shows it before the project's maker said yes. `POST /api/sessions` and its `finish` take `client_picked`, `PATCH /api/clients/{id}` takes `link_yes`, project objects have `link_yes`, and `GET /api/clients/{id}/members` has `link_yes`, `link_waits` and `link_asks`. Of what was in a project before this revision, what a caller, a rule or a request link brought waits too; the rest stays under its link. No code is new and nothing is refused: a recording of an app that sends no `client_picked` waits. **Clients:** send `client_picked` where a person picks the project of one recording, and ask the question where a project is chosen for everything or shared.
 2.0.0-ds (proposed 2027-01-01, accepted when merged; built on 2.0.0-dq; `dr` belongs to another branch; see "Editing transcripts (since v1.1)" and "`PUT /api/sessions/{id}/speakers`"): a name that a client remembers stands in `speaker_names` by itself only for `"Me"`, the person's own microphone, and only where one of the apps recorded for them: on the two tracks of an imported file, of a file that came through a request link and of a teammate's copy anybody can speak, so no name stands there by itself. A voice that an engine counted ("Speaker 1") and the other side of a call (`"Client"`) have only names that somebody gave in that recording, or the caller's own name when the call itself says who it is (`caller.name`, but not the title of a window or a calendar entry). Until now the name from another recording stood there, whoever it was. The website asks "Who is who?" and offers the remembered names. `remember_for_client` keeps everybody who stands in the recording: a name that was given at the same label in another one stays beside the new one, and a name that is corrected or taken away goes only when no other recording of the client has it. An empty name keeps its voice without one. No request, field or code is new, and released apps show "Speaker 1" without an update. **Clients** (Mac, Windows and Android): the sentence beside the box is "Remember these names for this project".
 2.0.0-dq (proposed 2027-01-01, accepted when merged; built on 2.0.0-dp; see "Editing transcripts (since v1.1)" and "`PUT /api/sessions/{id}/speakers`"): a name somebody gave to a voice that an engine counted ("Speaker 1") belongs to the version of the text it was given in, because another engine can count the voices the other way round. After an Improve or "Use this version" `speaker_names` has no name for the voices of the other version, not even one the project remembers, until somebody names them (the website asks "Who is who?" and offers the names of the version before); a version that is chosen again has its own names again. With one voice before and one now its name goes along. The names of `"Me"` and `"Client"`, the two tracks of a recording, stay as they are. An export has the names of the version it is of. `PUT /api/sessions/{id}/speakers` takes the optional `transcript_id`, the version in front of the person: when the recording shows another one by now it is `409 transcript_replaced` with the `transcript` of now, and nothing is saved; without it everything is as before. No other request changes and no code is new. **Clients** (Mac, Windows and Android): show the names of `GET /api/sessions/{id}` only in the transcript that the same answer names as `transcript.final_transcript_id` (or in the live captions while there is none), in any other version only those of `"Me"` and `"Client"`; send `transcript_id` with the names, and after a refusal let the person see what each voice says in the version of now before they save again.
 2.0.0-dp (proposed 2027-01-01, accepted when merged; built on 2.0.0-do; see "`POST /api/usage`"; docs/API_ASSIST.md 1.10.17): the last speech of a practice is the practice's, also when the next practice runs already. The relay token of a running practice holds all that is left of the month's Practice budget, so a report that came some seconds after the end of the practice before was stored as `dictation` and took minutes of the plan. Held is not spent: the report is `practice` as without a next one, within the same limits (the practice's own time and a minute, 5 minutes after its end, what the month's Practice budget has left). No field and no code is new; the apps need no change.
@@ -1771,6 +1772,8 @@ recording, which the app then deletes. An app never turns such a call into a rec
   **(since v1.1)**. If it matches a deleted session the tombstone is returned unchanged (`200`, upload slots
   refuse chunks) — create the recording again with a new `client_ref`.
 - `404 client_not_found` for an unknown `client_id`; `409 too_many_open_uploads` / `409 too_many_open_sessions`.
+- `client_picked` (boolean, optional, since 2.0.0-dt): a person picked `client_id` for this recording (see "What comes into a
+  project by itself").
 - **Imports (since v1.4):** `"skip_duplicate": true` (one-shot create only) asks the server to skip a file whose primary
   artifact has the same `sha256` as a live recording of the same workspace: `409 duplicate_recording` with
   `session_id` of that recording, and nothing is stored. A repeat with the same `client_ref` still answers `200` with
@@ -1794,7 +1797,8 @@ finish it (others: `404 session_not_found`; a deleted session: `404 session_not_
 ```
 - `ended_at` (≥ `started_at`) and `duration_ms` (0–86 400 000) are required; `artifacts` 1–3 with the same rules as
   create. `title` (≤ 200) and `client_id` are optional: when the key is present (even `null`) the value replaces
-  the stored one; when absent the stored value stays.
+  the stored one; when absent the stored value stays. Since 2.0.0-dt `client_picked` beside `client_id`, as in create (see
+  "What comes into a project by itself").
 - Idempotent: when the session already left `recording` (a repeated finish after a lost answer) the server changes
   nothing and returns `200` with the current session and slots.
 - `404 client_not_found`, `409 too_many_open_uploads`, `422 validation_failed`.
@@ -2609,8 +2613,8 @@ ready (the others keep their own words), with the same unsure-word markers.
 required and unique per owner (≤ 120), `color` is `#rrggbb`, `avatar` keeps one emoji or two letters (upper case).
 
 ### `PATCH /api/clients/{id}` — `sessions:write` (since v1.1)
-Any of `name`, `color`, `avatar`, `pinned`, `retention_days` (1-365, `null` = the general setting) →
-`200 {"data": <client>}`; `404 client_not_found`.
+Any of `name`, `color`, `avatar`, `pinned`, `retention_days` (1-365, `null` = the general setting), `link_yes` (boolean, since
+2.0.0-dt, see "What comes into a project by itself") → `200 {"data": <client>}`; `404 client_not_found`.
 ### Projects (since v1.5)
 The apps call client folders **Projects**; the API keeps the name `clients`, and everything above still holds. A
 project can sit inside another one (subfolders, at most 4 levels), and recordings that are in no project are the
@@ -2793,6 +2797,35 @@ Share links can now be for a project too, and say who may open them.
   named on a link, of this project (`project: null`) or of a project it sits in (a send holds its subfolders, and a
   project's link opens them too). `links` are the open links that open it, newest first, those of the projects it sits
   in included. The console's Members tab counts the same. A server before 2.0.0-bp answers `404 not_found`.
+
+### What comes into a project by itself (since 2.0.0-dt)
+A project's share link (`/p/{token}`, its own or one of a project it sits in) opens the recordings a person put into the
+project. A recording that came in by itself is in the project like any other, and waits: it is not in the link's list, and
+its page, its sound and its download answer `404` there, until the project's maker said yes. A share link of that one
+recording (`/s/{token}`) and what was sent to a teammate are not concerned.
+
+- **By itself:** the project an app files everything in (Custom words), a contact or a caller, a filing rule, a request
+  link. **By hand:** a create or `finish` with `client_picked: true`; an import from a computer (`skip_duplicate`) that says
+  nothing; an upload on the website with its project chosen; `PATCH /api/sessions/{id}` with `client_id`, also with the
+  project it is in already, which confirms it; `move` of `POST /api/sessions/bulk`; a request message that is moved. Whatever
+  does not say so counts as by itself. So an app never sends these requests without a press.
+- `client_picked` (boolean, optional; `POST /api/sessions` and `POST /api/sessions/{id}/finish`, beside `client_id`): a person
+  picked this project for this recording. Without `client_id` in the same request it says nothing. A `finish` with the
+  same project and `true` confirms it; `false` takes nothing back that a person picked.
+- **The yes:** `PATCH /api/clients/{id}` `{"link_yes": true}`, and `false` takes it back: what came in by itself is closed again
+  at once. It belongs to the project whose link is opened, and to no other: it counts for all that project's own links open,
+  the folders below too, what came before and what comes after. A folder's own yes is for the folder's own links; a yes of a
+  project above does not give or take it, and a link of the project above does not read it. So a project with a yes that
+  moves under one without is not opened there, and one that moves under a project with a yes is. It is kept when a link ends.
+  `link_yes` stands on every project object. `POST /api/clients` does not take it (`422 validation_failed`).
+- `GET /api/clients/{id}/members` has `link_yes`, `link_waits` (how many recordings of the project and its folders its own links
+  would show with the yes and do not show now; 0 with the yes) and `link_asks` (`true` while one waits, or a contact, a
+  filing rule or an open request link may bring one). An app asks when a project is chosen for everything while a link of its own
+  is open (one in `links` with `project: null`), and when a link of it is made; never when `link_yes` is `true`, and not
+  when the fields are missing (an older server). It sends `link_yes` only for a press: a switch that nobody touched sends nothing,
+  as another device may have changed it meanwhile.
+- **From before:** recordings that say how they came (`filed_by` `contact` or `rule`, or a request link's) wait since the update.
+  Those of a project an app files everything in cannot be told from picked ones and stay under the link.
 
 ### Sending to a teammate (since v1.5)
 - `POST /api/sessions/{id}/send` and `POST /api/clients/{id}/send` — `sessions:write`: `{"to": ["ana@example.com"],

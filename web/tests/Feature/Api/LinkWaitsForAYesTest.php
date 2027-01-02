@@ -182,14 +182,14 @@ it('does the same when the link was open before', function (array $with, array $
     expect(linkShows($this, $links[0], $id))->toBe($shows)->and(linkShows($this, $links[1], $id))->toBe($shows);
 })->with(['by itself' => [[], LINK_IS_SHUT], 'picked' => [['client_picked' => true], LINK_OPENS]]);
 
-it('opens both what came before and what comes later after one yes, for every link, and keeps the yes', function () {
+it('opens both what came before and what comes later after one yes, for every link of the project, and keeps the yes', function () {
     $before = linkReady($this, ($this->send)(['client_id' => $this->project->id]));
     $link = ($this->link)($this->project);
     ($this->yes)($this->project)->assertOk()->assertJsonPath('data.link_yes', true);
     $later = linkReady($this, ($this->send)(['caller' => ['name' => 'Acme', 'source' => 'contacts']]));
 
     foreach ([$before, $later] as $id) {
-        expect(linkShows($this, $link, $id))->toBe(LINK_OPENS)->and(linkShows($this, ($this->link)($this->top), $id))->toBe(LINK_OPENS);
+        expect(linkShows($this, $link, $id))->toBe(LINK_OPENS)->and(linkShows($this, ($this->link)($this->project), $id))->toBe(LINK_OPENS);
     }
 });
 
@@ -204,22 +204,46 @@ it('shuts all of it at once when the yes is taken back, and leaves what a person
     expect(linkShows($this, $link, $itself))->toBe(LINK_IS_SHUT)->and(linkShows($this, $link, $picked))->toBe(LINK_OPENS);
 });
 
-it('takes a yes for the folders a project has now, and none for one that comes later or for the project above', function () {
+it('asks the project whose link is opened, and no other: its yes opens its folders too, and no link of a project above', function () {
     $folder = Client::factory()->create([...$this->mine, 'name' => 'Website', 'parent_id' => $this->project->id]);
+    $deep = linkReady($this, ($this->send)(['client_id' => $folder->id]));
+    $own = linkReady($this, ($this->send)(['client_id' => $this->project->id]));
+    $links = array_map($this->link, [$this->top, $this->project, $folder]);
     ($this->yes)($this->project)->assertOk();
-    $later = Client::factory()->create([...$this->mine, 'name' => 'Shop', 'parent_id' => $this->project->id]);
-    $elsewhere = Client::factory()->create([...$this->mine, 'name' => 'Private']);
-    $moved = linkReady($this, ($this->send)(['client_id' => $elsewhere->id]));
-    $this->asToken($this->token)->patchJson("/api/clients/{$elsewhere->id}", ['parent_id' => $this->project->id])->assertOk();
-    $link = ($this->link)($this->top);
 
-    expect(linkShows($this, $link, linkReady($this, ($this->send)(['client_id' => $folder->id]))))->toBe(LINK_OPENS)
-        ->and(linkShows($this, $link, linkReady($this, ($this->send)(['client_id' => $later->id]))))->toBe(LINK_IS_SHUT)
-        ->and(linkShows($this, $link, $moved))->toBe(LINK_IS_SHUT)
-        ->and(linkShows($this, $link, linkReady($this, ($this->send)(['client_id' => $this->top->id]))))->toBe(LINK_IS_SHUT);
-    // Taken back for the folder alone, it stands for the project.
-    ($this->yes)($folder, false)->assertOk();
-    expect($this->project->fresh()->link_yes_at)->not->toBeNull()->and($folder->fresh()->link_yes_at)->toBeNull();
+    $shows = fn (string $id): array => array_map(fn (string $link): array => linkShows($this, $link, $id), $links);
+    expect($shows($deep))->toBe([LINK_IS_SHUT, LINK_OPENS, LINK_IS_SHUT]);
+    expect(linkShows($this, $links[1], $own))->toBe(LINK_OPENS)->and(linkShows($this, $links[0], $own))->toBe(LINK_IS_SHUT);
+    expect($folder->fresh()->link_yes_at)->toBeNull()->and($this->top->fresh()->link_yes_at)->toBeNull();
+
+    // A folder's own yes is for its own links, and nothing that is said above gives or takes it.
+    ($this->yes)($folder)->assertOk();
+    ($this->yes)($this->project, false)->assertOk();
+    expect($shows($deep))->toBe([LINK_IS_SHUT, LINK_IS_SHUT, LINK_OPENS]);
+    ($this->yes)($this->top)->assertOk();
+    ($this->yes)($this->top, false)->assertOk();
+    expect($folder->fresh()->link_yes_at)->not->toBeNull()->and($shows($deep))->toBe([LINK_IS_SHUT, LINK_IS_SHUT, LINK_OPENS]);
+});
+
+it('opens nothing when a project with a yes is moved under one with an open link', function () {
+    $elsewhere = Client::factory()->create([...$this->mine, 'name' => 'Private']);
+    $before = linkReady($this, ($this->send)(['client_id' => $elsewhere->id]));
+    ($this->yes)($elsewhere)->assertOk();
+    $link = ($this->link)($this->project);
+    $this->asToken($this->token)->patchJson("/api/clients/{$elsewhere->id}", ['parent_id' => $this->project->id])->assertOk();
+
+    $later = linkReady($this, ($this->send)(['client_id' => $elsewhere->id]));
+    foreach ([$before, $later] as $id) {
+        expect(linkShows($this, $link, $id))->toBe(LINK_IS_SHUT);
+    }
+    // And the question at that link names them.
+    $this->asToken($this->token)->getJson("/api/clients/{$this->project->id}/members")->assertOk()
+        ->assertJsonPath('link_yes', false)->assertJsonPath('link_waits', 2)->assertJsonPath('link_asks', true);
+});
+
+it('takes no yes for a project that is only being made', function () {
+    $this->asToken($this->token)->postJson('/api/clients', ['name' => 'New', 'link_yes' => true])->assertUnprocessable()->assertJsonPath('code', 'validation_failed');
+    expect(Client::acrossPeople()->where('name', 'New')->exists())->toBeFalse();
 });
 
 it('takes the yes of the project\'s maker alone, and it counts for no other person\'s project', function () {
@@ -269,6 +293,9 @@ it('says how many wait in the project and its folders, and whether there is a ye
     $members($this->top)->assertJsonPath('link_waits', 2);
     ($this->yes)($this->project)->assertOk();
     $members($this->project)->assertJsonPath('link_yes', true)->assertJsonPath('link_waits', 0);
+    // All that its own link would open: the yes of another one takes nothing off.
+    $members($this->top)->assertJsonPath('link_yes', false)->assertJsonPath('link_waits', 2);
+    $members($folder)->assertJsonPath('link_yes', false)->assertJsonPath('link_waits', 1);
 });
 
 it('tells an app whether there is something to ask about when a link is made', function () {
