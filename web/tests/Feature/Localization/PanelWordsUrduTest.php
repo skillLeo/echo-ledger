@@ -58,7 +58,6 @@ const PANEL_WORDS_WITHOUT_URDU = [
     'filament-forms::components.rich_editor.*' => ['No form has a rich text editor.', ['RichEditor::make']],
     'filament-forms::components.toggle_buttons.*' => ['No form has toggle buttons.', ['ToggleButtons::make']],
     'filament-forms::components.repeater.columns.*' => ['The repeater is not drawn as a table.', ['Repeater\TableColumn']],
-    'filament-schemas::components.callout.*' => ['Notices are the app\'s own.', ['Callout::make']],
     'filament-schemas::components.wizard.header.*' => ['The one wizard, the authenticator app\'s set-up, hides its header.', ['Wizard::make', 'HasWizard', 'Wizard\Step']],
     'filament-infolists::components.entries.icon.*' => ['No record page has an icon entry.', ['IconEntry::make']],
     'filament::components/badge.actions.delete.*' => ['The only badges with a remove button, a list\'s filters, name it themselves.', ['deleteButton']],
