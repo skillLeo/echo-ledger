@@ -749,7 +749,8 @@ final class ClientWorkspace
     {
         $brief = ClientBrief::query()->withoutGlobalScopes()->firstOrNew(['client_id' => $client->id]);
         $brief->workspace_id = $client->workspace_id;
-        if ($brief->exists && $brief->edited && ! $force) {
+        // Asked for again, and no longer waiting for it: the person has saved their own text since.
+        if ($brief->exists && $brief->edited && (! $force || $brief->status !== 'working')) {
             return $brief;
         }
         $files = self::briefFiles($client->id)->where('status', 'ready')->orderBy('created_at')->get();

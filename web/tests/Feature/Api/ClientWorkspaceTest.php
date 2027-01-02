@@ -221,19 +221,32 @@ describe('the workspace, brief and memory', function () {
         $call = clientCall($this, $this->client);
         app(ClientWorkspace::class)->makeNotes($call);
         $save = fn (string $goal) => $this->putJson("/api/clients/{$this->client->id}/brief", ['sections' => ['goal' => $goal]])->assertOk();
+        // As the press of Make again leaves it, until its turn comes.
+        $again = function (): ClientBrief {
+            $this->postJson("/api/clients/{$this->client->id}/brief/refresh")->assertStatus(202);
+
+            return app(ClientWorkspace::class)->refreshBrief($this->client, true);
+        };
         $force ? $save('My first words') : null;
         $this->ai->duringBrief = fn () => $save('My own words');
-        $brief = app(ClientWorkspace::class)->refreshBrief($this->client, $force);
+        $brief = $force ? $again() : app(ClientWorkspace::class)->refreshBrief($this->client);
         expect($brief->fresh())->edited->toBeTrue()->status->toBe('ready')->sections->toMatchArray(['goal' => 'My own words'])
             ->and($brief->sections['goal'])->toBe('My own words');
 
         // Nobody saves meanwhile: a new one takes its place, as the person asked for it.
         $this->ai->duringBrief = null;
-        expect(app(ClientWorkspace::class)->refreshBrief($this->client, true)->fresh())->edited->toBeFalse()->sections->toMatchArray(['goal' => 'An online shop']);
+        expect($again()->fresh())->edited->toBeFalse()->sections->toMatchArray(['goal' => 'An online shop']);
+
+        // Saved after the press and before its turn: that is the newest wish.
+        $this->postJson("/api/clients/{$this->client->id}/brief/refresh")->assertStatus(202);
+        $save('My newest words');
+        $asked = count($this->ai->calls);
+        expect(app(ClientWorkspace::class)->refreshBrief($this->client, true)->fresh())->edited->toBeTrue()->status->toBe('ready')->sections->toMatchArray(['goal' => 'My newest words'])
+            ->and($this->ai->calls)->toHaveCount($asked);
 
         $save('My own words');
         CallNote::query()->delete();
-        expect(app(ClientWorkspace::class)->refreshBrief($this->client, true)->fresh())->edited->toBeTrue()->status->toBe('ready')->sections->toMatchArray(['goal' => 'My own words']);
+        expect($again()->fresh())->edited->toBeTrue()->status->toBe('ready')->sections->toMatchArray(['goal' => 'My own words']);
     })->with(['the first one' => false, 'Make again' => true]);
 
     it('lets a person add, edit, pin and remove memory lines', function () {
