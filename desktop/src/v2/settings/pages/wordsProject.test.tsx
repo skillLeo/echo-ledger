@@ -111,6 +111,8 @@ describe.each(["the new design", "the classic design"])("choosing a project whos
 
   it.each<[string, () => void]>([
     ["no link is open", () => { open!.links = []; }],
+    // That link never shows what came by itself in here, with or without a yes.
+    ["only a link of a project above is open", () => { open!.links = [{ id: "l1", project: { id: "c9", name: "Above" } }]; }],
     ["the yes was said before", () => { open!.link_yes = true; }],
     ["the server is older", () => { open = { links: [{ id: "l1" }] }; }],
     ["there is no connection", () => { open = null; }],
@@ -123,12 +125,8 @@ describe.each(["the new design", "the classic design"])("choosing a project whos
     expect(screen.queryByRole("alert")).toBeNull();
   });
 
-  // A link shows what came by itself once both said yes: the project it opens, and the one the recording is in.
-  it.each([
-    ["its own", [{ id: "l1", project: null }]],
-    ["one of a project above", [{ id: "l1", project: { id: "c9", name: "Above" } }]],
-  ])("asks when the open link is %s", async (_whose, links) => {
-    open!.links = links;
+  it("asks while a link of its own is open, whatever else opens it", async () => {
+    open!.links = [{ id: "l1", project: { id: "c9", name: "Above" } }, { id: "l2", project: null }];
     await choose("c1");
     expect(asked).toHaveBeenCalledTimes(1);
   });

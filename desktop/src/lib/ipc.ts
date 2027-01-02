@@ -1989,7 +1989,7 @@ export interface ProjectMembers {
   links: (ShareLink & { project: { id: string; name: string } | null })[];
   /** Since 2.0.0-dt (lib/linkYes.ts), missing on an older server: its links also show what came in by itself. */
   link_yes?: boolean;
-  /** How many recordings wait for that yes, in it and its folders. */
+  /** How many recordings right in it wait for that yes; 0 once it is said. */
   link_waits?: number;
   /** One waits, or a caller, a rule or a request link may bring one. */
   link_asks?: boolean;

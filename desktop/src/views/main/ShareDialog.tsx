@@ -282,7 +282,7 @@ function ComesByItself({ projectId, notify }: { projectId: string; notify: Notif
     try {
       if (yes && !(await askLinkYes(now.waits))) return;
       await api.updateClient(projectId, { link_yes: yes });
-      setNow((await readLinkYes(projectId)) ?? { ...now, yes });
+      setNow((await readLinkYes(projectId)) ?? { ...now, yes, waits: yes ? 0 : now.waits });
     } catch (e) {
       notify(errorMessage(e), true);
     } finally {
