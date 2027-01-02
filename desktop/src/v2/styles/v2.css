@@ -557,6 +557,8 @@ input.el-input:not([type="date"]):dir(rtl):not(:lang(ur)) { padding-inline-start
   white-space: normal; overflow-wrap: break-word;
   display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2;
 }
+/* The server's own problem ends with what to do: in a narrow window it takes a third line, before anything is cut. */
+.el-row:has(> .el-row__leading--danger) .el-row__meta-text { -webkit-line-clamp: 3; line-clamp: 3; }
 /* A title that is a sentence (the claim row) takes two lines before it is cut: next to the row's buttons, in Urdu or in a
    narrow window, its end stays on screen. */
 .el-row--title-2 .el-row__title {
