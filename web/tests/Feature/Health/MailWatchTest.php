@@ -1,0 +1,709 @@
+<?php
+
+declare(strict_types=1);
+
+use App\Filament\Admin\Pages\Settings;
+use App\Mail\EmailCodeMail;
+use App\Mail\VerifyEmailMail;
+use App\Models\StaffRole;
+use App\Models\User;
+use App\Services\Accounts\WebProof;
+use App\Services\ActivityFeed;
+use App\Services\CredentialVault;
+use App\Services\Health\AlarmKind;
+use App\Services\Health\ErrorAlerts;
+use App\Services\Health\MailWatch;
+use App\Services\MailSettings;
+use App\Services\SettingsRepository;
+use Filament\Actions\Testing\TestAction;
+use Filament\Facades\Filament;
+use Illuminate\Console\Scheduling\Event as ScheduledEvent;
+use Illuminate\Console\Scheduling\Schedule;
+use Illuminate\Log\Events\MessageLogged;
+use Illuminate\Notifications\Messages\MailMessage;
+use Illuminate\Notifications\Notification;
+use Illuminate\Support\Facades\Artisan;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Event;
+use Illuminate\Support\Facades\Mail;
+use Livewire\Features\SupportTesting\Testable;
+use Livewire\Livewire;
+use Symfony\Component\Mailer\Exception\TransportExceptionInterface;
+use Symfony\Component\Mailer\Exception\UnexpectedResponseException;
+use Symfony\Component\Mailer\Transport\Smtp\EsmtpTransport;
+use Tests\Feature\Security\Support\ApiClient;
+use Tests\Feature\Security\Support\SecurityFixtures as Fx;
+use Tests\Support\PretendMailServer\PretendMailServer;
+
+uses(ApiClient::class);
+
+/*
+| From 31 December 2026 on the site could send no mail for hours and nobody was told. Since then every mail that fails for a
+| reason of the site, and a look at the mail server every five minutes, open one problem: a red line on every page of Admin
+| and one item in the bell of the super admins (App\Services\Health\MailWatch). It ends by itself.
+*/
+
+const MAIL_WATCH_PASSWORD = 'Right-pass-8821';
+
+beforeEach(function (): void {
+    $this->travelTo(now()->startOfMinute());
+    $this->server = new PretendMailServer;
+});
+
+afterEach(fn () => $this->server->stop());
+
+/**
+ * The mail account of Settings → Email, at the pretended server.
+ *
+ * @param  array<string, mixed>  $other
+ */
+function mailWatchAccount(object $test, array $other = [], string $password = MAIL_WATCH_PASSWORD): void
+{
+    app(CredentialVault::class)->put(...[...MailSettings::VAULT, $password]);
+    app(SettingsRepository::class)->setMany(['mail.host' => '127.0.0.1', 'mail.port' => $test->server->port, 'mail.encryption' => 'none',
+        'mail.username' => PretendMailServer::USER, 'mail.from_address' => 'codes@pretend.internal', ...$other]);
+    app(MailSettings::class)->apply();
+}
+
+/** One mail of the site, sent at once. Whether it went. */
+function mailWatchSend(string $to = 'person@mailbox.internal'): bool
+{
+    try {
+        Mail::to($to)->sendNow(new EmailCodeMail('123456', 'sign_in', 10));
+
+        return true;
+    } catch (TransportExceptionInterface) {
+        return false;
+    }
+}
+
+function mailWatchSince(): ?int
+{
+    return app(MailWatch::class)->since()?->getTimestamp();
+}
+
+function mailWatchLine(): ScheduledEvent
+{
+    return collect(app(Schedule::class)->events())->sole(fn (ScheduledEvent $event): bool => str_contains((string) $event->command, 'echoledger:mail-check'));
+}
+
+/** So many minutes as the server lives them: in each the schedule asks whether the check is due, and runs it when it is. */
+function mailWatchMinutes(object $test, int $minutes): void
+{
+    $line = mailWatchLine();
+    foreach (range(1, $minutes) as $_) {
+        $test->travel(1)->minutes();
+        if ($line->filtersPass(app())) {
+            Artisan::call('echoledger:mail-check');
+        }
+    }
+}
+
+/** @return array<int, mixed> the items of the bell about the server, of [$user] */
+function mailWatchBell(User $user): array
+{
+    return $user->notifications()->get()->filter(fn ($item): bool => ActivityFeed::kindOf($item) === ActivityFeed::SERVER_PROBLEM)->values()->all();
+}
+
+function mailWatchPage(): Testable
+{
+    Filament::setCurrentPanel('admin');
+
+    return Livewire::test(Settings::class)->set('activeTab', 'email');
+}
+
+function mailWatchTestMail(): TestAction
+{
+    return TestAction::make('sendTestEmail')->schemaComponent('email.smtp-actions', schema: 'form');
+}
+
+describe('a mail that could not be sent', function (): void {
+    it('is a problem of the site when the site is the reason', function (string $does, array $account): void {
+        $this->server->does($does);
+        mailWatchAccount($this, $account);
+
+        expect(mailWatchSend())->toBeFalse()->and(mailWatchSince())->toBe(now()->getTimestamp());
+    })->with([
+        'the sign-in is refused' => ['refuses', []],
+        'the server hangs up at once' => ['busy', []],
+        'there is no encryption' => ['plain', ['mail.encryption' => 'tls']],
+        'nobody listens there' => ['takes', ['mail.port' => 1]],
+        'the sender is refused' => ['sender', []],
+        'the sender is refused, said only at the recipient' => ['sender-late', []],
+        'the server wants a sign-in for the mail' => ['locked', []],
+    ]);
+
+    it('is a problem of the site when the server never answers', function (): void {
+        $this->server->does('silent');
+        mailWatchAccount($this);
+        config(['mail.mailers.smtp.timeout' => 1]);
+
+        expect(mailWatchSend())->toBeFalse()->and(mailWatchSince())->not->toBeNull();
+    });
+
+    it('is none when only this recipient or these words were refused', function (string $does): void {
+        $admin = Fx::superAdmin();
+        $this->server->does($does);
+        mailWatchAccount($this);
+        mailWatchMinutes($this, 1);
+
+        expect(mailWatchSend())->toBeFalse()->and(mailWatchSend('another@mailbox.internal'))->toBeFalse()->and(mailWatchSend('third@mailbox.internal'))->toBeFalse();
+        mailWatchMinutes($this, 10);
+
+        expect(mailWatchSince())->toBeNull()->and(mailWatchBell($admin))->toBe([]);
+        $this->actingAs($admin, 'web')->get('/admin')->assertOk()->assertDontSee('data-mail-problem', false);
+    })->with(['nobody:550', 'nobody:553', 'nobody:554', 'nobody:450', 'words']);
+
+    it('tells a refused sender from a refused recipient by what the server says, wherever it says it', function (string $asked, string $said, bool $ours): void {
+        mailWatchAccount($this);
+        $number = (int) substr($said, 0, 3);
+        $e = new UnexpectedResponseException("Expected response code \"250\" but got code \"{$number}\", with message \"{$said}\".", $number);
+        $e->appendDebug("[2027-01-02T07:00:00.000000Z] > MAIL FROM:<codes@pretend.internal>\n[2027-01-02T07:00:00.000000Z] < 250 Ok\n[2027-01-02T07:00:00.000000Z] > {$asked}\n[2027-01-02T07:00:00.000000Z] < {$said}\n");
+
+        app(MailWatch::class)->failed($e);
+
+        expect(mailWatchSince() !== null)->toBe($ours);
+    })->with([
+        ['RCPT TO:<person@mailbox.internal>', '553 5.7.1 <codes@pretend.internal>: Sender address rejected: not owned by user codes', true],
+        ['RCPT TO:<person@mailbox.internal>', '550 Sender verify failed', true],
+        ['.', '550 5.7.60 SMTP; Client does not have permissions to send as this sender', true],
+        ['RCPT TO:<person@mailbox.internal>', '530 5.7.0 Authentication required', true],
+        ['RCPT TO:<person@mailbox.internal>', '550 5.1.1 <person@mailbox.internal>: Recipient address rejected: User unknown in virtual mailbox table', false],
+        ['RCPT TO:<sender@mailbox.internal>', '550 5.1.1 <sender@mailbox.internal>: User unknown', false],
+        ['RCPT TO:<person@mailbox.internal>', '550 5.7.1 The recipient does not take mail from this sender', false],
+        ['RCPT TO:<person@mailbox.internal>', '451 4.7.1 Greylisted, please try again later', false],
+        ['DATA', '554 5.5.1 Error: no valid recipients', false],
+        ['.', '552 5.3.4 Message size exceeds fixed limit', false],
+    ]);
+
+    it('is heard of whichever way it goes: at once, as plain text, through the queue, as a notification', function (Closure $send): void {
+        $this->server->does('refuses');
+        mailWatchAccount($this);
+        try {
+            $send(Fx::user(['email' => 'person@mailbox.internal']));
+        } catch (TransportExceptionInterface) {
+        }
+
+        expect(mailWatchSince())->not->toBeNull();
+    })->with([
+        'at once' => [fn (User $to) => Mail::to($to)->sendNow(new EmailCodeMail('123456', 'sign_in', 10))],
+        'as plain text' => [fn (User $to) => Mail::raw('Hello', fn ($mail) => $mail->to($to->email)->subject('Hello'))],
+        'through the queue' => [fn (User $to) => Mail::to($to)->queue(new VerifyEmailMail('https://ledger.test/verify/1'))],
+        'as a notification' => [fn (User $to) => $to->notify(new class extends Notification
+        {
+            public function via(): array
+            {
+                return ['mail'];
+            }
+
+            public function toMail(): MailMessage
+            {
+                return (new MailMessage)->line('Hello');
+            }
+        })],
+    ]);
+
+    it('is one problem however many fail: one line in the log, one item for each super admin, and it keeps the time of the first', function (): void {
+        $admins = [Fx::superAdmin(), Fx::superAdmin()];
+        $person = Fx::user();
+        $said = [];
+        Event::listen(MessageLogged::class, function (MessageLogged $line) use (&$said): void {
+            $said[] = $line->message;
+        });
+        $this->server->does('refuses');
+        mailWatchAccount($this);
+        $began = now()->getTimestamp();
+        foreach (range(1, 12) as $i) {
+            mailWatchSend("person{$i}@mailbox.internal");
+            mailWatchMinutes($this, 1);
+        }
+
+        expect(mailWatchSince())->toBe($began)
+            ->and(array_count_values($said))->toBe(['The site cannot send mail.' => 1])
+            ->and(mailWatchBell($person))->toBe([]);
+        foreach ($admins as $admin) {
+            expect(mailWatchBell($admin))->toHaveCount(1)
+                ->and(ActivityFeed::payload(mailWatchBell($admin)[0]))->toMatchArray(['title' => 'EchoLedger cannot send mail', 'read' => false, 'resolved' => false, 'repeat_count' => 1]);
+        }
+    });
+
+    it('never turns into another error, and never stops a page, when it cannot be written down', function (): void {
+        $this->server->does('refuses');
+        mailWatchAccount($this);
+        config(['echoledger.alerts.cache_store' => 'no-such-store']);
+
+        expect(mailWatchSend())->toBeFalse()->and(mailWatchSince())->toBeNull()->and(app(MailWatch::class)->due())->toBeFalse();
+        $this->actingAs(Fx::superAdmin(), 'web')->get('/admin')->assertOk();
+        $this->server->does('takes');
+        expect(mailWatchSend())->toBeTrue();
+    });
+});
+
+describe('the look at the mail server', function (): void {
+    it('signs in and hangs up, and sends no mail', function (): void {
+        mailWatchAccount($this);
+
+        $this->artisan('echoledger:mail-check')->expectsOutputToContain('The mail server lets the site in.')->assertSuccessful();
+
+        expect($this->server->asked())->toBe(['CONNECT', 'EHLO', 'AUTH', 'QUIT'])->and(mailWatchSince())->toBeNull();
+    });
+
+    it('opens the problem before anybody needs a mail: within six minutes, in Admin and in the bell', function (string $does): void {
+        $admin = Fx::superAdmin();
+        mailWatchAccount($this);
+        config(['mail.mailers.smtp.timeout' => 1]);
+        mailWatchMinutes($this, 7);
+        expect(mailWatchSince())->toBeNull();
+
+        // Somebody changes the password at the provider, or the server goes away.
+        $this->server->does($does);
+        mailWatchMinutes($this, 5);
+
+        expect(mailWatchSince())->not->toBeNull()->and(mailWatchBell($admin))->toHaveCount(1);
+        $this->actingAs($admin, 'web')->get('/admin')->assertOk()->assertSee('data-mail-problem', false);
+        // The computer app asks each minute, so it has it in the sixth.
+        $item = collect($this->api(Fx::token(Fx::device($admin)))->getJson('/api/activity')->assertOk()->json('data'))->firstWhere('kind', 'server_problem');
+        expect($item)->toMatchArray(['title' => 'EchoLedger cannot send mail', 'resolved' => false, 'read' => false]);
+    })->with(['the wrong password' => ['refuses'], 'it hangs up' => ['busy']]);
+
+    it('does not wait longer than it is told to for a server that never answers, and that is a problem too', function (): void {
+        $this->server->does('silent');
+        mailWatchAccount($this);
+        $began = hrtime(true);
+
+        app(MailWatch::class)->look(1);
+
+        expect((hrtime(true) - $began) / 1e9)->toBeLessThan(4.0)->and(mailWatchSince())->not->toBeNull()->and(MailWatch::SECONDS)->toBe(10);
+    });
+
+    it('comes every five minutes, in the background, and only from the schedule', function (): void {
+        mailWatchAccount($this);
+        mailWatchMinutes($this, 30);
+
+        expect($this->server->heard('CONNECT'))->toBe(6)->and($this->server->heard('MAIL'))->toBe(0);
+        $line = mailWatchLine();
+        expect($line->expression)->toBe('* * * * *')->and($line->runInBackground)->toBeTrue()->and($line->withoutOverlapping)->toBeTrue();
+    });
+
+    it('comes less often after three refusals in a row, so that nobody locks the mailbox', function (): void {
+        $this->server->does('refuses');
+        mailWatchAccount($this);
+        $looks = [];
+        foreach (range(1, 120) as $minute) {
+            $before = $this->server->heard('CONNECT');
+            mailWatchMinutes($this, 1);
+            if ($this->server->heard('CONNECT') > $before) {
+                $looks[] = $minute;
+            }
+        }
+
+        expect($looks)->toBe([1, 6, 11, 41, 71, 101]);
+        // Let in once: every five minutes again.
+        $this->server->does('takes');
+        mailWatchMinutes($this, 11);
+        $this->server->forget();
+        mailWatchMinutes($this, 10);
+        expect($this->server->heard('CONNECT'))->toBe(2);
+    });
+
+    it('goes on every five minutes when the server is only away: that locks nothing', function (): void {
+        $this->server->does('busy');
+        mailWatchAccount($this);
+        mailWatchMinutes($this, 30);
+
+        expect($this->server->heard('CONNECT'))->toBe(6);
+    });
+
+    it('is never done twice at the same time', function (): void {
+        mailWatchAccount($this);
+        $other = Cache::store('array')->lock(MailWatch::LOOKING, 60);
+        $other->get();
+
+        app(MailWatch::class)->look();
+        expect($this->server->asked())->toBe([]);
+
+        $other->release();
+        app(MailWatch::class)->look();
+        expect($this->server->heard('CONNECT'))->toBe(1);
+    });
+
+    it('is never done by a page: a page only reads what is known', function (): void {
+        $admin = Fx::superAdmin();
+        $this->server->does('refuses');
+        mailWatchAccount($this);
+        mailWatchMinutes($this, 1);
+        $this->server->does('silent');
+        $this->server->forget();
+        $this->travel(2)->hours();
+
+        $this->actingAs($admin, 'web')->get('/admin')->assertOk()->assertSee('data-mail-problem', false);
+        $this->get(Settings::getUrl(panel: 'admin'))->assertOk();
+        mailWatchPage()->assertOk();
+        expect($this->server->asked())->toBe([]);
+    });
+});
+
+describe('the end of it', function (): void {
+    it('comes by itself when the right password is saved: looked at with the next minute, and everybody sees that it is over', function (): void {
+        $admin = Fx::superAdmin();
+        $this->actingAs($admin, 'web');
+        $this->server->does('refuses');
+        mailWatchAccount($this, password: 'Old-pass-1');
+        mailWatchMinutes($this, 60); // long enough to be looked at only every half hour
+        expect(mailWatchSince())->not->toBeNull();
+        mailWatchMinutes($this, 5);
+
+        $this->server->does('takes');
+        $this->server->forget();
+        WebProof::remember();
+        mailWatchPage()->fillForm(['mail_password' => MAIL_WATCH_PASSWORD])->call('save')->assertHasNoFormErrors();
+        $this->server->forget();
+        mailWatchMinutes($this, 1);
+
+        expect($this->server->asked())->toBe(['CONNECT', 'EHLO', 'AUTH', 'QUIT'])->and(mailWatchSince())->toBeNull();
+        $this->get('/admin')->assertOk()->assertDontSee('data-mail-problem', false);
+        $item = collect(mailWatchBell($admin->fresh()))->sole(fn ($item): bool => $item->getAttribute('dedupe_key') !== null);
+        expect(ActivityFeed::payload($item))->toMatchArray(['title' => 'Fixed: EchoLedger can send mail again', 'resolved' => true, 'read' => true]);
+    });
+
+    it('is looked for at once after any save of the page, also when the password was put right at the provider', function (): void {
+        $this->actingAs(Fx::superAdmin(), 'web');
+        $this->server->does('refuses');
+        mailWatchAccount($this);
+        mailWatchMinutes($this, 60);
+        $this->server->does('takes');
+        mailWatchMinutes($this, 1);
+        expect(mailWatchSince())->not->toBeNull();
+
+        WebProof::remember();
+        mailWatchPage()->call('save')->assertHasNoFormErrors();
+        mailWatchMinutes($this, 1);
+        expect(mailWatchSince())->toBeNull();
+    });
+
+    it('comes with a mail that went out', function (): void {
+        $admin = Fx::superAdmin();
+        $this->server->does('refuses');
+        mailWatchAccount($this);
+        mailWatchSend();
+        mailWatchMinutes($this, 1);
+        expect(mailWatchBell($admin)[0]->getAttribute('resolved_at'))->toBeNull();
+
+        $this->server->does('takes');
+        expect(mailWatchSend())->toBeTrue()->and(mailWatchSince())->toBeNull();
+        mailWatchMinutes($this, 1);
+        expect(mailWatchBell($admin)[0]->getAttribute('resolved_at'))->not->toBeNull();
+    });
+
+    it('does not ring when a mail failed once and the server is fine a minute later', function (): void {
+        $admin = Fx::superAdmin();
+        $this->server->does('busy');
+        mailWatchAccount($this);
+        mailWatchSend();
+        $this->server->does('takes');
+        mailWatchMinutes($this, 3);
+
+        expect(mailWatchSince())->toBeNull()->and(mailWatchBell($admin))->toBe([]);
+    });
+
+    it('does not come with a good sign-in when it was the sender that was refused: only a mail that went out says that, or a save', function (string $does): void {
+        $this->actingAs(Fx::superAdmin(), 'web');
+        $this->server->does($does);
+        mailWatchAccount($this);
+        mailWatchSend();
+        mailWatchMinutes($this, 30);
+        expect(mailWatchSince())->not->toBeNull();
+
+        $this->server->does('takes');
+        mailWatchMinutes($this, 10);
+        expect(mailWatchSince())->not->toBeNull()->and(mailWatchSend())->toBeTrue()->and(mailWatchSince())->toBeNull();
+
+        $this->server->does($does);
+        mailWatchSend();
+        $this->server->does('takes');
+        WebProof::remember();
+        mailWatchPage()->fillForm(['mail_from_address' => 'other@pretend.internal'])->call('save')->assertHasNoFormErrors();
+        mailWatchMinutes($this, 1);
+        expect(mailWatchSince())->toBeNull();
+    })->with(['sender', 'sender-late', 'locked']);
+
+    it('rings at most once an hour when it comes and goes', function (): void {
+        $admin = Fx::superAdmin();
+        mailWatchAccount($this);
+        foreach (range(1, 4) as $_) {
+            $this->server->does('busy');
+            mailWatchMinutes($this, 5);
+            $this->server->does('takes');
+            mailWatchMinutes($this, 5);
+        }
+        expect(mailWatchBell($admin))->toHaveCount(1)->and(ActivityFeed::payload(mailWatchBell($admin)[0])['repeat_count'])->toBe(1);
+
+        $this->travel(1)->hours();
+        $this->server->does('busy');
+        mailWatchMinutes($this, 5);
+        expect(ActivityFeed::payload(mailWatchBell($admin)[0]))->toMatchArray(['repeat_count' => 2, 'read' => false, 'resolved' => false]);
+    });
+});
+
+describe('the alarms', function (): void {
+    beforeEach(fn () => config(['echoledger.alerts.email' => 'owner@mailbox.internal']));
+
+    it('send no mail about it, and wait with all others until the server lets the site in again', function (): void {
+        $this->server->does('refuses');
+        mailWatchAccount($this);
+        config(['queue.default' => 'database']);
+        Mail::to('person@mailbox.internal')->queue(new VerifyEmailMail('https://ledger.test/verify/1'));
+        foreach (range(1, 3) as $_) {
+            Artisan::call('queue:work', ['connection' => 'database', '--once' => true, '--sleep' => 0, '--memory' => 4096]);
+        }
+        ErrorAlerts::problem('backup', 'The backup did not finish', [], AlarmKind::Backup);
+        expect(ErrorAlerts::isOpen('mail'))->toBeTrue()->and(ErrorAlerts::isOpen('backup'))->toBeTrue();
+
+        // An hour of it: nobody tries the wrong password but the look at the mail server.
+        $this->server->forget();
+        foreach (range(1, 60) as $_) {
+            mailWatchMinutes($this, 1);
+            Artisan::call('echoledger:alarms');
+        }
+        expect($this->server->heard('CONNECT'))->toBeLessThanOrEqual(5)->and($this->server->heard('MAIL'))->toBe(0);
+
+        // It works again: what waited goes.
+        $this->server->does('takes');
+        foreach (range(1, 45) as $_) {
+            mailWatchMinutes($this, 1);
+            Artisan::call('echoledger:alarms');
+        }
+        expect(mailWatchSince())->toBeNull()->and($this->server->heard('TAKEN'))->toBe(2);
+    });
+
+    it('go on trying when it is only the sender that is refused: no password is at risk, and one that goes ends it', function (): void {
+        $this->server->does('sender');
+        mailWatchAccount($this);
+        ErrorAlerts::problem('backup', 'The backup did not finish', [], AlarmKind::Backup);
+        expect(mailWatchSince())->not->toBeNull();
+
+        $this->server->does('takes');
+        $this->travel(11)->minutes();
+        Artisan::call('echoledger:alarms');
+        expect($this->server->heard('TAKEN'))->toBe(1)->and(mailWatchSince())->toBeNull();
+    });
+
+    it('still tell a webhook while no mail goes', function (): void {
+        config(['echoledger.alerts.webhook_url' => 'https://hook.example.test/x']);
+        Illuminate\Support\Facades\Http::fake(['hook.example.test/*' => Illuminate\Support\Facades\Http::response('ok')]);
+        $this->server->does('refuses');
+        mailWatchAccount($this);
+        mailWatchSend();
+
+        expect(ErrorAlerts::problem('backup', 'The backup did not finish', [], AlarmKind::Backup))->toBeTrue();
+        Illuminate\Support\Facades\Http::assertSentCount(1);
+    });
+});
+
+describe('the red line in Admin', function (): void {
+    beforeEach(function (): void {
+        $this->server->does('refuses');
+        mailWatchAccount($this);
+    });
+
+    it('stands on every page, in one sentence with the way to the mail settings', function (): void {
+        $this->actingAs(Fx::superAdmin(), 'web');
+        app(SettingsRepository::class)->set('display.timezone', 'Asia/Karachi');
+        $this->travelTo(Illuminate\Support\Carbon::parse('2026-12-30 16:32:00', 'UTC'));
+        mailWatchSend();
+        Filament::setCurrentPanel('admin');
+        $panel = Filament::getPanel('admin');
+        $pages = [...array_map(fn (string $page): string => $page::getUrl(panel: 'admin'), array_filter($panel->getPages(), fn (string $page): bool => $page::canAccess())),
+            ...array_map(fn (string $resource): string => $resource::getUrl(panel: 'admin'), array_values($panel->getResources()))];
+        expect(count($pages))->toBeGreaterThan(25);
+
+        $without = [];
+        foreach ($pages as $page) {
+            $html = (string) $this->get($page)->assertOk()->getContent();
+            if (substr_count($html, 'data-mail-problem') !== 1) {
+                $without[] = $page;
+            }
+        }
+        expect($without)->toBe([]);
+
+        $this->get('/admin')->assertSee('EchoLedger cannot send mail since 9:32 PM.')->assertSee('Sign-up and password mails do not arrive.')->assertSee('Open the mail settings')
+            ->assertSee(e(Settings::getUrl(['tab' => 'email'], panel: 'admin')), false)->assertSee('role="alert"', false);
+        // The next day it says which day it was.
+        $this->travel(1)->days();
+        $this->get('/admin')->assertSee('EchoLedger cannot send mail since Dec 30, 9:32 PM.');
+    });
+
+    it('opens the mail settings on their own tab, and any other word opens the first one', function (): void {
+        $this->actingAs(Fx::superAdmin(), 'web');
+        Filament::setCurrentPanel('admin');
+
+        Livewire::withQueryParams(['tab' => 'email'])->test(Settings::class)->assertSet('activeTab', 'email');
+        Livewire::withQueryParams(['tab' => 'nothing'])->test(Settings::class)->assertSet('activeTab', 'general');
+        Livewire::withQueryParams(['tab' => ['email']])->test(Settings::class)->assertSet('activeTab', 'general');
+        Livewire::test(Settings::class)->assertSet('activeTab', 'general');
+    });
+
+    it('is for super admins only, and so is the item in the bell', function (): void {
+        $admin = Fx::superAdmin();
+        $support = Fx::user();
+        $support->forceFill(['staff_role_id' => StaffRole::query()->where('key', 'support')->value('id'), 'app_authentication_secret' => Fx::STAFF_TOTP_SECRET])->save();
+        mailWatchSend();
+        mailWatchMinutes($this, 1);
+
+        $this->actingAs($support->fresh(), 'web')->get('/admin')->assertOk()->assertDontSee('data-mail-problem', false)->assertDontSee('cannot send mail');
+        expect(mailWatchBell($support))->toBe([])->and(mailWatchBell($admin))->toHaveCount(1);
+
+        // Who is none any more keeps nothing of it.
+        $admin->forceFill(['is_super_admin' => false])->save();
+        expect(mailWatchBell($admin))->toBe([]);
+    });
+
+    it('leaves the word to the older note when no mail is set up at all', function (): void {
+        $this->actingAs(Fx::superAdmin(), 'web');
+        mailWatchSend();
+        config(['mail.default' => 'log']);
+        app()->forgetInstance(MailSettings::class);
+        app(SettingsRepository::class)->set('mail.host', null);
+
+        $this->get('/admin')->assertOk()->assertSee('data-mail-not-set-up', false)->assertDontSee('data-mail-problem', false);
+        mailWatchMinutes($this, 6);
+        $this->server->forget();
+        mailWatchMinutes($this, 6);
+        expect($this->server->asked())->toBe([])->and(app(MailWatch::class)->due())->toBeFalse();
+    });
+});
+
+it('is red on the bell of every app while it is not read, as a failure is', function (): void {
+    $admin = Fx::superAdmin();
+    $badge = fn (): array => $this->api(Fx::token(Fx::device($admin)))->getJson('/api/badge')->assertOk()->json();
+    $this->server->does('refuses');
+    mailWatchAccount($this);
+    mailWatchMinutes($this, 1);
+    expect($badge())->toBe(['count' => 1, 'label' => '1', 'tone' => 'danger']);
+
+    $admin->unreadNotifications()->get()->each->markAsRead();
+    expect($badge())->toBe(['count' => 0, 'label' => null, 'tone' => 'accent']);
+});
+
+it('says it in Urdu to who reads the site in Urdu', function (): void {
+    $admin = Fx::superAdmin();
+    $this->server->does('refuses');
+    mailWatchAccount($this);
+    mailWatchMinutes($this, 1);
+    $words = function () use ($admin): array {
+        app()->setLocale('ur');
+        $words = ActivityFeed::localized(mailWatchBell($admin)[0]);
+        app()->setLocale('en');
+
+        return $words;
+    };
+    expect($words()['title'])->toBe('EchoLedger ای میل نہیں بھیج سکتا')->and($words()['body'])->toMatch('/\p{Arabic}/u');
+
+    $this->server->does('takes');
+    mailWatchSend();
+    mailWatchMinutes($this, 1);
+    expect($words()['title'])->toMatch('/\p{Arabic}/u')->and($words()['body'])->toMatch('/\p{Arabic}/u');
+});
+
+it('writes neither an address nor the password nor a word of the mail server anywhere', function (string $does): void {
+    config(['queue.default' => 'database', 'echoledger.alerts.email' => 'owner@mailbox.internal']);
+    $admin = Fx::superAdmin(['email' => 'boss@mailbox.internal']);
+    $written = '';
+    Event::listen(MessageLogged::class, function (MessageLogged $line) use (&$written): void {
+        $written .= "\n".$line->message.' '.implode(' ', array_map(fn (mixed $one): string => $one instanceof Throwable ? (string) $one : (string) json_encode($one), $line->context));
+    });
+    $this->server->does($does);
+    mailWatchAccount($this);
+    Mail::to('person@mailbox.internal')->queue(new VerifyEmailMail('https://ledger.test/verify/1'));
+    foreach (range(1, 3) as $_) {
+        Artisan::call('queue:work', ['connection' => 'database', '--once' => true, '--sleep' => 0, '--memory' => 4096]);
+    }
+    mailWatchMinutes($this, 10);
+    Artisan::call('echoledger:mail-check');
+    $written .= Artisan::output();
+    Artisan::call('echoledger:alarms');
+    $written .= Artisan::output().DB::table('failed_jobs')->sole()->exception.json_encode(array_map(fn ($item): array => $item->data, mailWatchBell($admin)));
+    preg_match('/<div data-mail-problem.*?<\/a>/s', (string) $this->actingAs($admin, 'web')->get('/admin')->getContent(), $line);
+    $written .= $line[0] ?? '';
+
+    expect($written)->toContain((string) ['refuses' => 535, 'sender' => 550, 'nobody:550' => 550][$does]);
+    foreach ([PretendMailServer::SAYS, 'postmaster', PretendMailServer::USER, 'the-mailbox', 'pretend.internal', 'mailbox.internal', MAIL_WATCH_PASSWORD, base64_encode(MAIL_WATCH_PASSWORD), '127.0.0.1', 'rejected'] as $secret) {
+        expect(str_contains($written, $secret))->toBeFalse("\"{$secret}\" stands in: {$written}");
+    }
+})->with(['refuses', 'sender', 'nobody:550']);
+
+it('leaves the transport as it was made: the same server, sign-in, encryption and time limit', function (): void {
+    mailWatchAccount($this, ['mail.host' => 'mail.pretend.internal', 'mail.port' => 465, 'mail.encryption' => 'ssl']);
+    $transport = Mail::mailer()->getSymfonyTransport();
+
+    expect($transport)->toBeInstanceOf(EsmtpTransport::class)->and((string) $transport)->toBe('smtps://mail.pretend.internal')
+        ->and($transport->getUsername())->toBe(PretendMailServer::USER)->and($transport->getPassword())->toBe(MAIL_WATCH_PASSWORD)
+        ->and($transport->getStream()->isTLS())->toBeTrue()->and($transport->getStream()->getTimeout())->toBe(15.0)
+        ->and($transport->getLocalDomain())->toBe('echoledger.test');
+    app(SettingsRepository::class)->setMany(['mail.port' => 587, 'mail.encryption' => 'tls']);
+    app(MailSettings::class)->apply();
+    $transport = Mail::mailer()->getSymfonyTransport();
+    expect($transport->isTlsRequired())->toBeTrue()->and($transport->isAutoTls())->toBeTrue()->and($transport->getStream()->isTLS())->toBeFalse();
+});
+
+describe('the test mail of the settings page', function (): void {
+    beforeEach(fn () => $this->actingAs(Fx::superAdmin(), 'web'));
+
+    it('says that the values are not saved yet when it went out with others than the saved ones, until they are saved', function (array $typed): void {
+        mailWatchAccount($this, ['mail.from_name' => 'The team']);
+        WebProof::remember();
+
+        $page = mailWatchPage()->assertDontSee('This is not saved yet.')->fillForm($typed)
+            ->callAction(mailWatchTestMail(), ['to' => 'ops@mailbox.internal'])->assertNotified('Test email sent')
+            ->assertSee('This is not saved yet. Click Save settings.');
+        $page->set('activeTab', 'general')->set('activeTab', 'email')->assertSee('This is not saved yet. Click Save settings.');
+
+        $page->call('save')->assertHasNoFormErrors()->assertDontSee('This is not saved yet.');
+    })->with([
+        'a new password' => [['mail_password' => 'Another-pass-7']],
+        'another user' => [['mail_username' => 'other@pretend.internal', 'mail_password' => 'Another-pass-7']],
+        'another sender' => [['mail_from_address' => 'other@pretend.internal']],
+        'another name of the sender' => [['mail_from_name' => 'Somebody else']],
+        'no password any more' => [['mail_password_forget' => true]],
+    ]);
+
+    it('says nothing of it when the values are the saved ones, and nobody is told to save what does not work', function (): void {
+        mailWatchAccount($this);
+        mailWatchPage()->callAction(mailWatchTestMail(), ['to' => 'ops@mailbox.internal'])->assertNotified('Test email sent')->assertDontSee('This is not saved yet.');
+        // The stored password typed once more, and the server's name in capitals, are nothing new.
+        mailWatchPage()->fillForm(['mail_password' => MAIL_WATCH_PASSWORD])->callAction(mailWatchTestMail(), ['to' => 'ops@mailbox.internal'])->assertDontSee('This is not saved yet.');
+
+        $this->server->does('refuses');
+        $page = mailWatchPage()->fillForm(['mail_password' => 'Wrong-pass-3'])->callAction(mailWatchTestMail(), ['to' => 'ops@mailbox.internal'])
+            ->assertNotified('The test email was not sent')->assertDontSee('This is not saved yet.');
+        // One that went out before it does not stand there any longer either.
+        $this->server->does('takes');
+        $page->callAction(mailWatchTestMail(), ['to' => 'ops@mailbox.internal'])->assertSee('This is not saved yet.');
+        $this->server->does('refuses');
+        $page->callAction(mailWatchTestMail(), ['to' => 'ops@mailbox.internal'])->assertDontSee('This is not saved yet.');
+    });
+
+    it('proves nothing about the site while its values are not the saved ones', function (): void {
+        $this->server->does('refuses');
+        mailWatchAccount($this);
+        mailWatchPage()->fillForm(['mail_password' => 'Wrong-pass-3'])->callAction(mailWatchTestMail(), ['to' => 'ops@mailbox.internal']);
+        expect(mailWatchSince())->toBeNull();
+
+        mailWatchSend();
+        $this->server->does('takes');
+        mailWatchPage()->fillForm(['mail_password' => 'Right-but-not-saved'])->callAction(mailWatchTestMail(), ['to' => 'ops@mailbox.internal'])->assertNotified('Test email sent');
+        expect(mailWatchSince())->not->toBeNull();
+    });
+
+    it('ends the problem when it went out with the saved values, and opens it when it did not', function (): void {
+        $this->server->does('refuses');
+        mailWatchAccount($this);
+        mailWatchPage()->callAction(mailWatchTestMail(), ['to' => 'ops@mailbox.internal'])->assertNotified('The test email was not sent');
+        expect(mailWatchSince())->not->toBeNull();
+
+        $this->server->does('takes');
+        mailWatchPage()->callAction(mailWatchTestMail(), ['to' => 'ops@mailbox.internal'])->assertNotified('Test email sent');
+        expect(mailWatchSince())->toBeNull();
+    });
+});
