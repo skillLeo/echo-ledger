@@ -8,6 +8,7 @@ declare(strict_types=1);
  *
  *   takes          lets everybody in and takes every mail
  *   refuses        does not let anybody in: 535
+ *   drops          hangs up as soon as it was told the password (it asks for the name and the password one by one)
  *   silent         takes the call and never says a word
  *   busy           hangs up at once: 421
  *   plain          has no encryption to offer
@@ -82,6 +83,12 @@ while (posix_getppid() === $parent) { // ends with the test that started it
             }
             if ($apps[$id]['login'] > 0) { // the name and the password of AUTH LOGIN
                 $apps[$id]['login']--;
+                if ($now === 'drops' && $apps[$id]['login'] === 0) {
+                    fclose($one);
+                    unset($apps[$id]);
+
+                    continue;
+                }
                 fwrite($one, $apps[$id]['login'] > 0 ? "334 UGFzc3dvcmQ6\r\n" : ($now === 'refuses' ? "535 5.7.8 {$says}\r\n" : "235 2.7.0 In\r\n"));
 
                 continue;
@@ -93,7 +100,11 @@ while (posix_getppid() === $parent) { // ends with the test that started it
             }
             $apps[$id]['mail'] = $word === 'DATA';
             fwrite($one, match ($word) {
-                'EHLO', 'HELO' => $now === 'plain' ? "250-pretend\r\n250 8BITMIME\r\n" : "250-pretend\r\n250-8BITMIME\r\n250 AUTH PLAIN LOGIN\r\n",
+                'EHLO', 'HELO' => "250-pretend\r\n".match ($now) {
+                    'plain' => "250 8BITMIME\r\n",
+                    'drops' => "250 AUTH LOGIN\r\n",
+                    default => "250-8BITMIME\r\n250 AUTH PLAIN LOGIN\r\n",
+                },
                 'AUTH' => match (true) {
                     $apps[$id]['login'] === 2 => "334 VXNlcm5hbWU6\r\n",
                     $now === 'refuses' => "535 5.7.8 {$says}\r\n",

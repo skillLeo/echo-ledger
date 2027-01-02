@@ -130,6 +130,7 @@ describe('a mail that could not be sent', function (): void {
     })->with([
         'the sign-in is refused' => ['refuses', []],
         'the server hangs up at once' => ['busy', []],
+        'the server hangs up in the middle of the sign-in' => ['drops', []],
         'there is no encryption' => ['plain', ['mail.encryption' => 'tls']],
         'nobody listens there' => ['takes', ['mail.port' => 1]],
         'the sender is refused' => ['sender', []],
@@ -633,11 +634,11 @@ it('writes neither an address nor the password nor a word of the mail server any
     preg_match('/<div data-mail-problem.*?<\/a>/s', (string) $this->actingAs($admin, 'web')->get('/admin')->getContent(), $line);
     $written .= $line[0] ?? '';
 
-    expect($written)->toContain((string) ['refuses' => 535, 'sender' => 550, 'nobody:550' => 550][$does]);
-    foreach ([PretendMailServer::SAYS, 'postmaster', PretendMailServer::USER, 'the-mailbox', 'pretend.internal', 'mailbox.internal', MAIL_WATCH_PASSWORD, base64_encode(MAIL_WATCH_PASSWORD), '127.0.0.1', 'rejected'] as $secret) {
+    expect($written)->toContain(['refuses' => 'TransportException 535 at AUTH', 'drops' => 'TransportException at AUTH', 'sender' => 'UnexpectedResponseException 550 at MAIL', 'nobody:550' => 'UnexpectedResponseException 550 at RCPT'][$does]);
+    foreach ([PretendMailServer::SAYS, 'postmaster', PretendMailServer::USER, 'the-mailbox', base64_encode(PretendMailServer::USER), 'pretend.internal', 'mailbox.internal', MAIL_WATCH_PASSWORD, base64_encode(MAIL_WATCH_PASSWORD), '127.0.0.1', 'rejected'] as $secret) {
         expect(str_contains($written, $secret))->toBeFalse("\"{$secret}\" stands in: {$written}");
     }
-})->with(['refuses', 'sender', 'nobody:550']);
+})->with(['refuses', 'drops', 'sender', 'nobody:550']);
 
 it('leaves the transport as it was made: the same server, sign-in, encryption and time limit', function (): void {
     mailWatchAccount($this, ['mail.host' => 'mail.pretend.internal', 'mail.port' => 465, 'mail.encryption' => 'ssl']);
