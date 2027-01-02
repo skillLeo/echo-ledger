@@ -285,6 +285,8 @@ function ComesByItself({ projectId, notify }: { projectId: string; notify: Notif
       setNow((await readLinkYes(projectId)) ?? { ...now, yes, waits: yes ? 0 : now.waits });
     } catch (e) {
       notify(errorMessage(e), true);
+      // Only its answer may be lost: the switch shows what the server has.
+      setNow((await readLinkYes(projectId)) ?? now);
     } finally {
       setBusy(false);
     }

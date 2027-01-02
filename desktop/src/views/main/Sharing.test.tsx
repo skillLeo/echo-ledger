@@ -221,6 +221,18 @@ describe("the share dialog", () => {
       expect(callsOf("client_update")).toEqual([]);
     });
 
+    it("shows what the server has when only the answer to a yes got lost", async () => {
+      answerConfirm().mockReturnValue(true);
+      let now = members({ link_waits: 12 });
+      respondWith("project_members", () => now);
+      respondWith("client_update", () => { now = members({ link_yes: true }); return Promise.reject({ code: "network", message: "No connection." }); });
+      const { notify } = await renderShare(project, { data: [] });
+      fireEvent.click(toggle());
+      await waitFor(() => expect(toggle()).toHaveAttribute("aria-checked", "true"));
+      expect(notify).toHaveBeenCalledWith("No connection.", true);
+      expect(callsOf("client_update")).toHaveLength(1);
+    });
+
     it("is asked about for the project of Custom words too, before anything came", async () => {
       respond("get_settings", makeSettings({ clientId: "c1" }));
       respond("project_members", members({ link_asks: false }));
