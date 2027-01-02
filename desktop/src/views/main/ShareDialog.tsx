@@ -78,7 +78,7 @@ export function ShareDialog({ target, notify, onClose, start = "link", view = nu
         // As the server gives it out: a link shows the project as it is on the day it is opened, a sending keeps the
         // recordings of the day it was sent; both with its folders', neither with what belongs to the project itself.
         <p className="small muted">
-          {part === "link" ? t("They can play and read the recordings in this project and its folders, also ones you add later. Your notes and files are not shared.")
+          {part === "link" ? t("They can play and read the recordings in this project, also ones you add later. From its folders, only those that were put there by hand. Your notes and files are not shared.")
             : t("They get the recordings that are in this project and its folders now, not ones you add later. Your notes and files are not shared.")}
         </p>
       )}

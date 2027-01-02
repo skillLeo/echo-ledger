@@ -257,7 +257,7 @@ describe("the share dialog", () => {
     const project = { kind: "project" as const, id: "c1", name: "Acme" };
     respond("sent_of", { data: [] });
     await renderShare(project, { data: [] }, "link", { saysWhat: true });
-    expect(screen.getByText(/^They can play and read the recordings in this project and its folders, also ones you add later\. Your notes and files are not shared\./)).toBeInTheDocument();
+    expect(screen.getByText(/^They can play and read the recordings in this project, also ones you add later\. From its folders, only those that were put there by hand\. Your notes and files are not shared\./)).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Send to a teammate" }));
     expect(screen.getByText(/in this project and its folders now, not ones you add later\. Your notes and files are not shared\./)).toBeInTheDocument();
     expect(screen.queryByText(/also ones you add later/)).not.toBeInTheDocument();
