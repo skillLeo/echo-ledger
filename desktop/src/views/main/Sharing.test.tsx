@@ -10,7 +10,7 @@ import { ProjectsView } from "./ProjectsView";
 import { LibraryView } from "./LibraryView";
 import type { ClientFolder, ShareLink } from "../../lib/ipc";
 import { callsOf, emitEvent, fail, flushAsync, resetTauriMock, respond, respondWith } from "../../test/tauri";
-import { makeItem, makeTranscript, anyTarget } from "../../test/fixtures";
+import { makeItem, makeSettings, makeTranscript, anyTarget } from "../../test/fixtures";
 import { ConfirmHost } from "./ConfirmHost";
 import { SharedView } from "./SharedView";
 import { answerConfirm, confirmAsked } from "../../test/confirm";
@@ -156,11 +156,95 @@ describe("the share dialog", () => {
     expect(await screen.findByText("https://ledger.example.test/p/tok")).toBeInTheDocument();
   });
 
+  describe("what comes into a project by itself", () => {
+    const LABEL = "Also show recordings that come in by themselves";
+    const project = { kind: "project" as const, id: "c1", name: "Acme" };
+    const toggle = () => screen.getByRole("switch", { name: LABEL });
+    const members = (more: object) => ({ people: [], links: [], link_yes: false, link_waits: 0, link_asks: true, ...more });
+    beforeEach(() => respond("get_settings", makeSettings()));
+
+    it("is shown by its links only after the question, with the number that is there", async () => {
+      const asked = answerConfirm();
+      let now = members({ link_waits: 12 });
+      respondWith("project_members", () => now);
+      respondWith("client_update", () => { now = members({ link_yes: true }); return { data: { id: "c1", name: "Acme" } }; });
+      await renderShare(project, { data: [] });
+      expect(toggle()).toHaveAttribute("aria-checked", "false");
+      expect(toggle()).toHaveAccessibleDescription("Every new one, and also the 12 that are there now.");
+
+      fireEvent.click(toggle());
+      await flushAsync();
+      expect(asked.mock.calls).toEqual([["Show recordings that come in by themselves? The project's share links then show every new one, and also the 12 that are there now."]]);
+      expect(callsOf("client_update")).toEqual([]);
+      expect(toggle()).toHaveAttribute("aria-checked", "false");
+
+      asked.mockReturnValue(true);
+      fireEvent.click(toggle());
+      await waitFor(() => expect(toggle()).toHaveAttribute("aria-checked", "true"));
+      expect(callsOf("client_update")).toEqual([{ id: "c1", patch: { link_yes: true } }]);
+      expect(toggle()).toHaveAccessibleDescription("Every new one.");
+    });
+
+    it("is taken back at once, without a question", async () => {
+      const asked = answerConfirm();
+      let now = members({ link_yes: true, link_asks: false });
+      respondWith("project_members", () => now);
+      respondWith("client_update", () => { now = members({ link_waits: 1 }); return { data: { id: "c1", name: "Acme" } }; });
+      await renderShare(project, { data: [] });
+      fireEvent.click(toggle());
+      await waitFor(() => expect(toggle()).toHaveAttribute("aria-checked", "false"));
+      expect(asked).not.toHaveBeenCalled();
+      expect(callsOf("client_update")).toEqual([{ id: "c1", patch: { link_yes: false } }]);
+      expect(toggle()).toHaveAccessibleDescription("Every new one, and also the one that is there now.");
+    });
+
+    it("stays as it is, with the reason, when the server didn't hear it", async () => {
+      respond("project_members", members({ link_yes: true }));
+      respondWith("client_update", () => Promise.reject({ code: "network", message: "No connection." }));
+      const { notify } = await renderShare(project, { data: [] });
+      fireEvent.click(toggle());
+      await flushAsync();
+      expect(toggle()).toHaveAttribute("aria-checked", "true");
+      expect(notify).toHaveBeenCalledWith("No connection.", true);
+    });
+
+    it("is asked about for the project of Custom words too, before anything came", async () => {
+      respond("get_settings", makeSettings({ clientId: "c1" }));
+      respond("project_members", members({ link_asks: false }));
+      await renderShare(project, { data: [] });
+      expect(toggle()).toHaveAccessibleDescription("Every new one.");
+    });
+
+    it.each<[string, unknown]>([
+      ["nothing comes in by itself", members({ link_asks: false })],
+      ["the server is older", { people: [], links: [] }],
+      ["the server has no members", null],
+    ])("is not there when %s", async (_why, answer) => {
+      respond("project_members", answer);
+      await renderShare(project, { data: [] });
+      expect(screen.queryByRole("switch", { name: LABEL })).toBeNull();
+      expect(screen.getByRole("button", { name: "Make link" })).toBeEnabled();
+    });
+
+    it("is not there offline, and a link can be made as before", async () => {
+      respondWith("project_members", () => Promise.reject({ code: "network", message: "No connection." }));
+      const { notify } = await renderShare(project, { data: [] });
+      expect(screen.queryByRole("switch", { name: LABEL })).toBeNull();
+      expect(notify).not.toHaveBeenCalled();
+    });
+
+    it("is no matter of one recording", async () => {
+      await renderShare(session, { data: [] });
+      expect(callsOf("project_members")).toEqual([]);
+      expect(screen.queryByRole("switch", { name: LABEL })).toBeNull();
+    });
+  });
+
   it("says in the new design what of a project the other person gets: a link follows the project, a sending does not", async () => {
     const project = { kind: "project" as const, id: "c1", name: "Acme" };
     respond("sent_of", { data: [] });
     await renderShare(project, { data: [] }, "link", { saysWhat: true });
-    expect(screen.getByText(/every recording in this project and its folders, also ones you add later\. Your notes and files are not shared\./)).toBeInTheDocument();
+    expect(screen.getByText(/^They can play and read the recordings in this project and its folders, also ones you add later\. Your notes and files are not shared\./)).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Send to a teammate" }));
     expect(screen.getByText(/in this project and its folders now, not ones you add later\. Your notes and files are not shared\./)).toBeInTheDocument();
     expect(screen.queryByText(/also ones you add later/)).not.toBeInTheDocument();

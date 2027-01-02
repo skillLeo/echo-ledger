@@ -14,6 +14,7 @@ import { SharePanel } from "./TranscriptTools";
 import { SuccessCheck } from "../../components/SuccessCheck";
 import { NO_TARGET, type Notify } from "../../lib/notice";
 import { confirmAction } from "../../lib/confirm";
+import { askLinkYes, readLinkYes, type LinkYes } from "../../lib/linkYes";
 
 export type ShareTarget =
   | { kind: "session"; id: string; title: string | null; hasAudio: boolean }
@@ -77,7 +78,7 @@ export function ShareDialog({ target, notify, onClose, start = "link", view = nu
         // As the server gives it out: a link shows the project as it is on the day it is opened, a sending keeps the
         // recordings of the day it was sent; both with its folders', neither with what belongs to the project itself.
         <p className="small muted">
-          {part === "link" ? t("They can play and read every recording in this project and its folders, also ones you add later. Your notes and files are not shared.")
+          {part === "link" ? t("They can play and read the recordings in this project and its folders, also ones you add later. Your notes and files are not shared.")
             : t("They get the recordings that are in this project and its folders now, not ones you add later. Your notes and files are not shared.")}
         </p>
       )}
@@ -207,6 +208,7 @@ function LinkPart({ target, links, view, notify, onMade }: {
         </span>
         <button type="button" role="switch" aria-checked={download} aria-label={t("Allow downloads")} className={`switch ${download ? "on" : ""}`} onClick={() => setDownload(!download)} />
       </div>
+      {target.kind === "project" && <ComesByItself projectId={target.id} notify={notify} />}
       <div className="row organise-field">
         <label htmlFor={expiryId} className="small muted">{t("Stops working")}</label>
         <select id={expiryId} className="select" value={expiry} onChange={(e) => setExpiry(e.target.value as ExpiryChoice)}>
@@ -254,6 +256,50 @@ function LinkPart({ target, links, view, notify, onMade }: {
         )}
       </div>
     </>
+  );
+}
+
+/**
+ * Whether the project's links also show what came into it by itself (lib/linkYes.ts): asked before, taken back at once. It is the
+ * project's, for the links that are open already too, so it doesn't wait for Make link. Not there when nothing comes in so.
+ */
+function ComesByItself({ projectId, notify }: { projectId: string; notify: Notify }) {
+  const { t, tc } = useT();
+  const [now, setNow] = useState<LinkYes | null>(null);
+  const [isForWords, setForWords] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const hint = useId();
+  useEffect(() => {
+    let alive = true;
+    void readLinkYes(projectId).then((read) => { if (alive) setNow(read); });
+    api.settings().then((s) => { if (alive) setForWords(s.clientId === projectId); }).catch(() => undefined);
+    return () => { alive = false; };
+  }, [projectId]);
+  if (!now || !(now.yes || now.asks || isForWords)) return null;
+  const say = async () => {
+    const yes = !now.yes;
+    setBusy(true);
+    try {
+      if (yes && !(await askLinkYes(now.waits))) return;
+      await api.updateClient(projectId, { link_yes: yes });
+      setNow((await readLinkYes(projectId)) ?? { ...now, yes });
+    } catch (e) {
+      notify(errorMessage(e), true);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="toggle-row">
+      <span>
+        {t("Also show recordings that come in by themselves")}
+        <span id={hint} className="small muted" style={{ display: "block" }}>
+          {now.waits === 0 ? t("Every new one.") : tc("Every new one, and also the one that is there now.|Every new one, and also the :count that are there now.", now.waits)}
+        </span>
+      </span>
+      <button type="button" role="switch" aria-checked={now.yes} aria-label={t("Also show recordings that come in by themselves")} aria-describedby={hint} disabled={busy}
+        className={`switch ${now.yes ? "on" : ""}`} onClick={() => void say()} />
+    </div>
   );
 }
 

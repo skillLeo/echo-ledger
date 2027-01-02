@@ -5,6 +5,7 @@ import { useEffect, useState, type FormEvent } from "react";
 import { api, errorMessage, type Entitlements, type Settings, type TranscriptionLanguage } from "../../../lib/ipc";
 import { isLocked, keyAfterMinutes, refreshEntitlements } from "../../../lib/entitlements";
 import { confirmAction } from "../../../lib/confirm";
+import { newRecordingsLine, useLinkQuestion } from "../../../lib/linkYes";
 import { LANGUAGE_OPTIONS, languageLabel, menuLabel } from "../../../lib/languages";
 import { GROQ_KEYS } from "../../../views/main/Upgrade";
 import { Button, Card, Icons, ListRow, TextField } from "../../components";
@@ -25,21 +26,24 @@ export function LanguagePageV2({ settings, patch }: { settings: Settings; patch:
 }
 
 export function WordsPageV2({ settings, patch }: { settings: Settings; patch: Patch }) {
-  const [clients, setClients] = useState<{ id: string; name: string }[]>([]);
+  const [clients, setClients] = useState<{ id: string; name: string; link_yes?: boolean }[]>([]);
+  const { ask, problem } = useLinkQuestion();
   useEffect(() => {
     api.clients().then((r) => setClients(r.data)).catch(() => undefined);
   }, []);
   return (
     <>
       {/* The second line: src-tauri/src/actions.rs, recording_project (calls, voice notes and Record now; an import asks for its
-          own project). A project's share link always opens what is in it now; a teammate gets what it held when it was sent. */}
+          own project). A project's share link opens them only after the yes (lib/linkYes.ts); a teammate gets what it held when it was
+          sent. */}
       <Group footer={<>
         <p>{t("A project's names and terms help the transcript of recordings in that project.")}</p>
-        <p>{t("New recordings made on this computer go into the project you choose here, and whoever can open its share link can open them too.")}</p>
+        <p>{t(newRecordingsLine(clients))}</p>
+        {problem && <p className="el-row__error" role="alert">{problem}</p>}
       </>}>
         {/* "None" sends clientId: null (clears it); a missing key would keep the stored project. */}
         <SelectSetting id="words.project" value={settings.clientId ?? ""} options={[{ value: "", label: t("None") }, ...clients.map((c) => ({ value: c.id, label: c.name }))]}
-          onChange={(v) => void patch({ clientId: v || null })} />
+          onChange={(v) => { void patch({ clientId: v || null }); void ask(v || null); }} />
       </Group>
       <ResetDefaults page={t("Custom words")} what={t("No project is chosen any more. The project and its words stay. New recordings no longer all go into it by themselves.")} onReset={() => void patch({ clientId: null })} />
     </>

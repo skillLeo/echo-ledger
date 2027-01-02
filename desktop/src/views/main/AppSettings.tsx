@@ -10,6 +10,7 @@ import type { ThemeChoice } from "../../lib/theme";
 import { conflictFor } from "../../lib/shortcutConflicts";
 import { DURING_CALLS, HELP_ARTICLES, SHORTCUT_ACTIONS, WINDOW_SIZE_KEYS, setting, type SettingEntry } from "../../lib/settingsRegistry";
 import { firstSentence } from "../../lib/settingsIndex";
+import { newRecordingsLine, useLinkQuestion } from "../../lib/linkYes";
 import { getVersion } from "@tauri-apps/api/app";
 import { UpdatesPanel } from "./UpdateSettings";
 import { deviceCheckSection } from "./MacCheck";
@@ -45,7 +46,8 @@ export function LanguagePage({ settings, patch }: { settings: Settings; patch: P
 
 /** Transcription › Custom words: a project's names and terms help the transcript. */
 export function WordsPage({ settings, patch }: { settings: Settings; patch: Patch }) {
-  const [clients, setClients] = useState<{ id: string; name: string }[]>([]);
+  const [clients, setClients] = useState<{ id: string; name: string; link_yes?: boolean }[]>([]);
+  const { ask, problem } = useLinkQuestion("en");
   useEffect(() => {
     api.clients().then((r) => setClients(r.data)).catch(() => undefined);
   }, []);
@@ -53,11 +55,12 @@ export function WordsPage({ settings, patch }: { settings: Settings; patch: Patc
     <>
       <Section footer={<>
         <p>A project's names and terms help the transcript of recordings in that project.</p>
-        <p>New recordings made on this computer go into the project you choose here, and whoever can open its share link can open them too.</p>
+        <p>{newRecordingsLine(clients)}</p>
+        {problem && <p className="error-text" role="alert">{problem}</p>}
       </>}>
         {/* "None" sends clientId: null (clears it); a missing key would keep the stored client (A6.DU4). */}
         <SelectRow id="words.project" value={settings.clientId ?? ""} options={[["", "None"], ...clients.map((c) => [c.id, c.name] as const)]} width={260}
-          onChange={(v) => void patch({ clientId: v || null })} />
+          onChange={(v) => { void patch({ clientId: v || null }); void ask(v || null); }} />
       </Section>
       <ResetRow page="Custom words" onReset={() => void patch({ clientId: null })} />
     </>
