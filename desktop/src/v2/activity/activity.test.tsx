@@ -217,7 +217,8 @@ describe("the v2 Activity page", () => {
       { ...problem, id: "m1", title: "EchoLedger cannot send mail", read: false, opens: "mail_settings" },
       { ...problem, id: "m2", title: "Read, and still there", read: true, opens: "mail_settings" },
       { ...problem, id: "m3", title: "Fixed: EchoLedger can send mail again", read: true, resolved: true },
-      { ...problem, id: "m4", title: "The mail server was changed", read: true },
+      { ...problem, id: "m4", title: "The mail server was changed", read: false },
+      { ...problem, id: "m5", title: "Uploads are failing", read: false },
       { id: "u1", kind: "upload_failed", title: "Upload failed", body: "", session_id: "s1", read: false, at: NOW.toISOString() },
     ], unread_count: 2 });
     respond("server_page_open", null);
@@ -230,12 +231,13 @@ describe("the v2 Activity page", () => {
       expect(sign).toHaveTextContent("");
       expect(within(row(title)).getAllByRole("button").map((b) => b.textContent)).toEqual(["Open mail settings"]);
     }
-    // Over, or never a fault that lasts (a change somebody made, once it was read): no red, no button.
-    for (const title of ["Fixed: EchoLedger can send mail again", "The mail server was changed"]) {
+    // Only this problem, and only while it is open: everything else looks as it did, also a change that nothing ever ends.
+    for (const title of ["Fixed: EchoLedger can send mail again", "The mail server was changed", "Uploads are failing", "Upload failed"]) {
       expect(row(title).querySelector(".el-row__leading--danger"), title).toBeNull();
-      expect(within(row(title)).queryByRole("button"), title).toBeNull();
+      expect(row(title), title).not.toHaveClass("el-row--meta-2");
+      expect(within(row(title)).queryByRole("button", { name: "Open mail settings" }), title).toBeNull();
     }
-    expect(row("Upload failed").querySelector(".el-row__leading--danger")).toBeNull();
+    expect(within(row("The mail server was changed")).getByRole("button")).toHaveTextContent("Mark read");
 
     fireEvent.click(within(row("EchoLedger cannot send mail")).getByRole("button", { name: "Open mail settings" }));
     await act(flushAsync);

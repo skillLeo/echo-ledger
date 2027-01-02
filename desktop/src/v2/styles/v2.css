@@ -478,7 +478,7 @@ input.el-input:not([type="date"]):dir(rtl):not(:lang(ur)) { padding-inline-start
   background: var(--el-role-bg-subtle);
   color: var(--el-role-text-primary);
 }
-/* The server's own problem in Activity, until it is over. */
+/* The site cannot send mail, in Activity, until it is over. */
 .el-row__leading--danger { background: var(--el-role-danger-soft); color: var(--el-role-danger-default); }
 /* A recording's source: the app's logo (or the neutral glyph) with the device it was recorded on as a small badge. */
 .el-row__pin { display: inline-flex; color: var(--el-role-accent-text); }
@@ -557,7 +557,7 @@ input.el-input:not([type="date"]):dir(rtl):not(:lang(ur)) { padding-inline-start
   white-space: normal; overflow-wrap: break-word;
   display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2;
 }
-/* The server's own problem ends with what to do: in a narrow window it takes a third line, before anything is cut. */
+/* It ends with what to do: in a narrow window it takes a third line, before anything is cut. */
 .el-row:has(> .el-row__leading--danger) .el-row__meta-text { -webkit-line-clamp: 3; line-clamp: 3; }
 /* A title that is a sentence (the claim row) takes two lines before it is cut: next to the row's buttons, in Urdu or in a
    narrow window, its end stays on screen. */
