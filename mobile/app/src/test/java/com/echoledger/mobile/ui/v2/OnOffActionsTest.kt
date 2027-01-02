@@ -22,6 +22,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import com.echoledger.mobile.data.LibraryItem
+import com.echoledger.mobile.testsupport.EndsTheApp
 import com.echoledger.mobile.ui.v2.components.EchoIcons
 import com.echoledger.mobile.ui.v2.library.ActionIconKey
 import com.echoledger.mobile.ui.v2.library.ExportFormat
@@ -47,6 +48,9 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
 class OnOffActionsTest {
+    @get:Rule(order = Int.MIN_VALUE)
+    val endsTheApp = EndsTheApp()
+
     @get:Rule
     val compose = createComposeRule()
 

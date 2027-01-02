@@ -13,6 +13,7 @@ import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.unit.dp
+import com.echoledger.mobile.testsupport.EndsTheApp
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Rule
@@ -31,6 +32,9 @@ import org.robolectric.annotation.GraphicsMode
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [34])
 class PreviewBidiTest {
+    @get:Rule(order = Int.MIN_VALUE)
+    val endsTheApp = EndsTheApp()
+
     @get:Rule
     val compose = createComposeRule()
 

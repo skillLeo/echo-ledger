@@ -3,6 +3,7 @@ package com.echoledger.mobile.update
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import com.echoledger.mobile.data.AndroidReleaseDto
+import com.echoledger.mobile.testsupport.EndsTheApp
 import com.echoledger.mobile.ui.UpdateText
 import com.echoledger.mobile.ui.design.BannerKind
 import java.io.File
@@ -22,6 +23,9 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
 class AppUpdatesTest {
+    @get:Rule(order = Int.MIN_VALUE)
+    val endsTheApp = EndsTheApp()
+
     @get:Rule val folder = TemporaryFolder()
 
     private val release = AndroidReleaseDto(

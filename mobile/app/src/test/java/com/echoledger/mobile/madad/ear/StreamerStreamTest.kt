@@ -5,6 +5,7 @@ import com.echoledger.mobile.data.Grant
 import com.echoledger.mobile.net.SttCapacity
 import com.echoledger.mobile.net.SttEvent
 import com.echoledger.mobile.net.SttStreamer
+import com.echoledger.mobile.testsupport.EndsTheApp
 import java.util.concurrent.CopyOnWriteArrayList
 import mockwebserver3.MockResponse
 import mockwebserver3.MockWebServer
@@ -15,6 +16,7 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -24,6 +26,9 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
 class StreamerStreamTest {
+    @get:Rule(order = Int.MIN_VALUE)
+    val endsTheApp = EndsTheApp()
+
     private val server = MockWebServer()
     private val sound = CopyOnWriteArrayList<ByteArray>()
 

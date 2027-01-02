@@ -23,6 +23,7 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.echoledger.mobile.data.ClientDto
+import com.echoledger.mobile.testsupport.EndsTheApp
 import com.echoledger.mobile.ui.design.Avatar
 import com.echoledger.mobile.ui.design.RecordingRow
 import com.echoledger.mobile.ui.v2.components.EchoSearchField
@@ -46,6 +47,9 @@ import org.robolectric.annotation.GraphicsMode
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [34], qualifiers = "w360dp-h800dp")
 class LargeTextRowsTest {
+    @get:Rule(order = Int.MIN_VALUE)
+    val endsTheApp = EndsTheApp()
+
     @get:Rule
     val compose = createComposeRule()
 

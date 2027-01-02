@@ -7,9 +7,11 @@ import com.echoledger.mobile.core.PlanState
 import com.echoledger.mobile.data.ApiJson
 import com.echoledger.mobile.data.EntitlementsDto
 import com.echoledger.mobile.data.PlanOfferDto
+import com.echoledger.mobile.testsupport.EndsTheApp
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -23,6 +25,9 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
 class AssistantPlanRowsTest {
+    @get:Rule(order = Int.MIN_VALUE)
+    val endsTheApp = EndsTheApp()
+
     private val res = ApplicationProvider.getApplicationContext<Context>().resources
 
     private fun plan(json: String): PlanState =

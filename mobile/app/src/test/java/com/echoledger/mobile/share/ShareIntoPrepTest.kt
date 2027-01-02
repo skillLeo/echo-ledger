@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import androidx.test.core.app.ApplicationProvider
+import com.echoledger.mobile.testsupport.EndsTheApp
 import com.echoledger.mobile.ui.v2.assistant.Attachment
 import com.echoledger.mobile.ui.v2.assistant.Attachments
 import com.echoledger.mobile.ui.v2.assistant.CallKind
@@ -19,6 +20,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -31,6 +33,9 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
 class ShareIntoPrepTest {
+    @get:Rule(order = Int.MIN_VALUE)
+    val endsTheApp = EndsTheApp()
+
     private val context = ApplicationProvider.getApplicationContext<Context>()
     private val res = context.resources
     private lateinit var dir: File

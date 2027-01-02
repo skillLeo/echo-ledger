@@ -33,6 +33,7 @@ import androidx.compose.ui.test.swipeRight
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import com.echoledger.mobile.calls.CallChoice.Pick
+import com.echoledger.mobile.testsupport.EndsTheApp
 import com.echoledger.mobile.ui.v2.live.CallCardScreen
 import com.echoledger.mobile.ui.v2.live.CallChoiceCard
 import com.echoledger.mobile.ui.v2.live.V2AfterCallCard
@@ -60,6 +61,9 @@ import org.robolectric.annotation.GraphicsMode
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [34], qualifiers = "w360dp-h740dp-xhdpi")
 class CallChoiceCardTest {
+    @get:Rule(order = Int.MIN_VALUE)
+    val endsTheApp = EndsTheApp()
+
     @get:Rule
     val compose = createComposeRule()
 

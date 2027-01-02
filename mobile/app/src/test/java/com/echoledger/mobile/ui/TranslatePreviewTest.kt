@@ -25,6 +25,7 @@ import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.echoledger.mobile.testsupport.EndsTheApp
 import com.echoledger.mobile.translate.BoxStyle
 import com.echoledger.mobile.translate.SubtitleStyle
 import com.github.takahirom.roborazzi.captureRoboImage
@@ -48,6 +49,9 @@ import org.robolectric.annotation.GraphicsMode
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [34], qualifiers = "w360dp-h800dp")
 class TranslatePreviewTest {
+    @get:Rule(order = Int.MIN_VALUE)
+    val endsTheApp = EndsTheApp()
+
     @get:Rule
     val compose = createComposeRule()
 

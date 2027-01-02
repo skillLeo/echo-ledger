@@ -2,10 +2,12 @@ package com.echoledger.mobile.share
 
 import android.content.Intent
 import android.net.Uri
+import com.echoledger.mobile.testsupport.EndsTheApp
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Ignore
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -15,6 +17,9 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
 class ShareIntentEdgeCasesTest {
+    @get:Rule(order = Int.MIN_VALUE)
+    val endsTheApp = EndsTheApp()
+
     private fun send(type: String?, vararg uris: String, action: String = Intent.ACTION_SEND): Intent {
         val intent = Intent(action)
         type?.let { intent.setType(it) }

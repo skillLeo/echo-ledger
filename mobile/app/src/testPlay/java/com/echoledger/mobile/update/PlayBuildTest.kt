@@ -10,6 +10,7 @@ import com.echoledger.mobile.calls.PhoneCallLog
 import com.echoledger.mobile.net.ApiClient
 import com.echoledger.mobile.privilege.SetupStep
 import com.echoledger.mobile.recording.RecordingService
+import com.echoledger.mobile.testsupport.EndsTheApp
 import com.echoledger.mobile.testsupport.FakeServer
 import com.echoledger.mobile.translate.LiveTranslateService
 import com.echoledger.mobile.ui.capabilities
@@ -20,6 +21,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -29,6 +31,9 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
 class PlayBuildTest {
+    @get:Rule(order = Int.MIN_VALUE)
+    val endsTheApp = EndsTheApp()
+
     private lateinit var context: Context
     private lateinit var server: FakeServer
 

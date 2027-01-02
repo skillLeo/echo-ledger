@@ -2,11 +2,13 @@ package com.echoledger.mobile.assist
 
 import android.graphics.Bitmap
 import android.graphics.Color
+import com.echoledger.mobile.testsupport.EndsTheApp
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -22,6 +24,9 @@ import org.robolectric.annotation.GraphicsMode
 @Config(sdk = [34])
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class ScreenHelpTest {
+    @get:Rule(order = Int.MIN_VALUE)
+    val endsTheApp = EndsTheApp()
+
     @Test
     fun `a phone's tall screen goes out at most 1600 high, Look closer at its own size, never larger`() {
         assertEquals(720 to 1600, ScreenHelp.sendSize(1080, 2400, closer = false))

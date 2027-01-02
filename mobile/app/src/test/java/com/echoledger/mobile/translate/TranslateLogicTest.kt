@@ -1,9 +1,11 @@
 package com.echoledger.mobile.translate
 
 import android.media.AudioAttributes
+import com.echoledger.mobile.testsupport.EndsTheApp
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -13,6 +15,9 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
 class TranslateLogicTest {
+    @get:Rule(order = Int.MIN_VALUE)
+    val endsTheApp = EndsTheApp()
+
     private fun tone(level: Int, period: Int = 16) = ShortArray(SpeechGate.FRAME_SAMPLES) { i ->
         (
             if (i % period <

@@ -4,6 +4,7 @@ import com.echoledger.mobile.data.AudioSpec
 import com.echoledger.mobile.data.Grant
 import com.echoledger.mobile.data.LiveTranslateToken
 import com.echoledger.mobile.data.LiveTranslation
+import com.echoledger.mobile.testsupport.EndsTheApp
 import com.echoledger.mobile.translate.SonioxProtocol
 import com.echoledger.mobile.translate.SpeedPreset
 import java.util.concurrent.CopyOnWriteArrayList
@@ -26,6 +27,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -42,6 +44,9 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
 class SonioxRealServiceTest {
+    @get:Rule(order = Int.MIN_VALUE)
+    val endsTheApp = EndsTheApp()
+
     private val testKey: String? = System.getenv("ECHOLEDGER_SONIOX_TEST_KEY")
     private val http = OkHttpClient()
 

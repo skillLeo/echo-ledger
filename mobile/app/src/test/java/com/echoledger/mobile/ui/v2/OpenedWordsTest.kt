@@ -4,6 +4,7 @@ import android.content.res.Configuration
 import android.content.res.Resources
 import com.echoledger.mobile.R
 import com.echoledger.mobile.net.ApiException
+import com.echoledger.mobile.testsupport.EndsTheApp
 import com.echoledger.mobile.ui.MainViewModel.OpenedRun
 import com.echoledger.mobile.ui.classicOpenedWords
 import com.echoledger.mobile.ui.v2.library.openedProblem
@@ -12,6 +13,7 @@ import java.io.IOException
 import java.util.Locale
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -25,6 +27,9 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
 class OpenedWordsTest {
+    @get:Rule(order = Int.MIN_VALUE)
+    val endsTheApp = EndsTheApp()
+
     private val en: Resources = RuntimeEnvironment.getApplication().resources
     private val ur: Resources = RuntimeEnvironment.getApplication()
         .createConfigurationContext(Configuration(en.configuration).apply { setLocale(Locale("ur")) }).resources

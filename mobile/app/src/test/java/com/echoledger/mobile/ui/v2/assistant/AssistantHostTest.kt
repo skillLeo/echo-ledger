@@ -2,6 +2,7 @@ package com.echoledger.mobile.ui.v2.assistant
 
 import androidx.test.core.app.ApplicationProvider
 import com.echoledger.mobile.assist.AssistHub
+import com.echoledger.mobile.testsupport.EndsTheApp
 import java.time.Instant
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -14,6 +15,7 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -23,6 +25,9 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
 class AssistantHostTest {
+    @get:Rule(order = Int.MIN_VALUE)
+    val endsTheApp = EndsTheApp()
+
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
 
     @Before
