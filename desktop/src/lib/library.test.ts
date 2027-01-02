@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import type { LibraryItem } from "./ipc";
 import { bookmarksOf, dayGroup, filterByTag, groupItems, itemState, libraryTags, namedVersion, namesIn, recordingName, searchItems, sortItems } from "./library";
+import { rowState } from "../v2/library/model";
 
 function item(id: string, extra: Partial<LibraryItem> = {}): LibraryItem {
   return { id, deleted: false, updated_at: "2026-10-24T00:00:00Z", ...extra } as LibraryItem;
@@ -77,6 +81,38 @@ describe("itemState", () => {
     expect(itemState({ status: "processing" })).toBe("processing");
     expect(itemState({ status: "completed", transcript: { final_status: "failed", final_transcript_id: null, live_available: false, preview: null } })).toBe("failed");
     expect(itemState({ status: "failed" })).toBe("failed");
+  });
+
+  it("MX-219: a recording kept as audio only is that, not one whose text is being made", () => {
+    const none = { final_status: null, final_transcript_id: null, live_available: false, preview: null };
+    const kept = { status: "audio_only", transcript: none };
+    expect(itemState({ ...kept, facets: { status: "not_transcribed", state: "audio_only" } })).toBe("audio_only");
+    // A list saved here before the server sent its words for it: by the session's own status.
+    expect(itemState(kept)).toBe("audio_only");
+    expect(itemState({ ...kept, transcript: undefined })).toBe("audio_only");
+    expect(itemState({ ...kept, facets: null })).toBe("audio_only");
+    expect(itemState({ ...kept, facets: { status: "not_transcribed" } })).toBe("audio_only");
+    // Asked for: from then on its text is being made, whether its transcript has a place yet or not.
+    expect(itemState({ status: "processing", transcript: none, facets: { status: "processing", state: "transcribing" } })).toBe("processing");
+    expect(itemState({ status: "processing", transcript: { ...none, final_status: "pending" }, facets: { status: "processing", state: "transcribing" } })).toBe("processing");
+    // On its way up nobody here knows yet what was chosen for it.
+    expect(itemState({ status: "uploading", transcript: none, facets: { status: "processing", state: "waiting_to_upload" } })).toBe("processing");
+    // A start that failed is a failure, with its Try again; a finished text is ready.
+    expect(itemState({ ...kept, transcript: { ...none, final_status: "failed" }, facets: { status: "failed", state: "failed" } })).toBe("failed");
+    expect(itemState({ status: "completed", transcript: { ...none, final_status: "completed" }, facets: { status: "transcribed", state: "transcribed" } })).toBe("ready");
+  });
+
+  it("MX-219: says audio only for the same recordings as the newer Library and the server (web/tests/Fixtures/library-facets.json)", () => {
+    const file = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "..", "web", "tests", "Fixtures", "library-facets.json");
+    type Row = { id: string; status: string; started_at: string; ended_at: string | null; final_status: string | null; facets: { status: string; state: string } };
+    const { now: at, recordings } = JSON.parse(readFileSync(file, "utf8")) as { now: string; recordings: Row[] };
+    const said = (id: (r: Row) => boolean) => recordings.filter(id).map((r) => r.id);
+    const asItem = (r: Row) => ({ id: r.id, deleted: false, updated_at: r.started_at, started_at: r.started_at, ended_at: r.ended_at, status: r.status,
+      transcript: { final_status: r.final_status, final_transcript_id: null, live_available: false, preview: null }, facets: r.facets }) as LibraryItem;
+    const kept = said((r) => r.facets.state === "audio_only");
+    expect(kept.length).toBeGreaterThan(1);
+    expect(said((r) => itemState(asItem(r)) === "audio_only")).toEqual(kept);
+    expect(said((r) => rowState(asItem(r), Date.parse(at))?.key === "audio_only")).toEqual(kept);
   });
 
   it("calls a recording without sound No audio, not failed", () => {

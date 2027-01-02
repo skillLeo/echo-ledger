@@ -41,7 +41,7 @@ export const NOTIFY_ASKED = notifyAsked("en");
  * ("Uploading… 42% · about 2 min left"), and no other part of the page says it again.
  */
 export function RecordingStepsV2({ item, improving, making, percent = null, progress, say }: {
-  item: Pick<LibraryItem, "id" | "status" | "transcript">;
+  item: Pick<LibraryItem, "id" | "status" | "transcript" | "facets">;
   /** The views are being written (the converting line says it in words). */
   improving: boolean;
   /** Which one, for a screen reader at the ring ("Converting to Roman Urdu…"), and how far it is in percent, once its first lines are written. */

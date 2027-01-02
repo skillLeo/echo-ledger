@@ -1,4 +1,4 @@
-import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Fragment, lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useStickyHeight } from "../../lib/stickyHeight";
 import { isAnswerLost } from "../../lib/connection";
 import { useHeld } from "../../lib/useHeld";
@@ -25,7 +25,7 @@ import { bookmarksOf, namedVersion, namesIn, namesOf, filterByTag, itemState, LI
 import { GROUP_LABELS, groupBy, loadChoice, loadOpened, rememberOpened, saveChoice, toggleGroup, type GroupKey, type LibraryViewChoice } from "../../lib/libraryGroups";
 import { GroupHeader, ViewMenu } from "./LibraryGrouping";
 import { SourceAppBadge, SourceDeviceBadge } from "../../components/SourceBadge";
-import { AlertIcon, AppTileIcon, LucideChevronLeftIcon, LucideUserIcon, appKind, ChatIcon, CloseIcon, ColumnsIcon, CopyIcon, DeviceBadgeIcon, DownloadIcon, ImportIcon, LibraryIcon, LinkIcon, ListIcon, MonitorIcon, PinIcon, RefreshIcon, SearchIcon, SparkleIcon, TableIcon, TrashIcon } from "../../components/Icons";
+import { AlertIcon, AppTileIcon, LucideChevronLeftIcon, LucideFileTextIcon, LucideUserIcon, appKind, ChatIcon, CloseIcon, ColumnsIcon, CopyIcon, DeviceBadgeIcon, DownloadIcon, ImportIcon, LibraryIcon, LinkIcon, ListIcon, MonitorIcon, PinIcon, RefreshIcon, SearchIcon, SparkleIcon, TableIcon, TrashIcon } from "../../components/Icons";
 import { personInitial } from "../../lib/personInitials";
 import { NO_AUDIO_HINT } from "../../lib/pending";
 import { BookmarkIcon } from "../../components/ControlIcons";
@@ -51,6 +51,10 @@ import { confirmAction } from "../../lib/confirm";
 import { useChipKey } from "../../lib/chipSelect";
 import { needsPlayableCopy, playbackUrlNow, retryPlayback } from "../../lib/playable";
 import { overPage } from "../../lib/overPage";
+import { useT } from "../../i18n";
+
+/** The newer Library's Transcribe: its question with the minutes it uses and those left in the plan, and its one start. */
+const TranscribeDialog = lazy(() => import("../../v2/library/organise").then((m) => ({ default: m.TranscribeDialog })));
 
 type SourceFilter = "all" | "phone" | "desktop" | "web";
 
@@ -66,7 +70,7 @@ export function applyFilters(items: LibraryItem[], f: FilterState): LibraryItem[
     && (f.views.size === 0 || [...f.views].some((v) => inSmartView(i, v))));
 }
 
-/** Status only when it needs the person (DESIGN_SYSTEM.md): a ready recording shows its second line instead. */
+/** Status only when it needs the person (DESIGN_SYSTEM.md): a ready recording shows its second line instead, one kept as audio only says so before it. */
 const STATE_LABEL = { ready: "Ready", processing: "Transcribing", failed: "Transcription failed", no_audio: "No audio" } as const;
 
 /** Double-check: what a second transcription heard on a line it disagreed on, in the app's own words. The server's
@@ -76,6 +80,12 @@ const SECOND_HEARD = "A second transcription heard:";
 /** Transcript states in which the provider is still working: never shown as an empty transcript (A6.DU3). */
 const IN_FLIGHT = new Set(["pending", "submitted", "processing"]);
 const isTranscribing = (status?: string | null): boolean => !!status && IN_FLIGHT.has(status);
+/** What stands where the transcript would: "Audio only" is said of what is kept so, never of what is on its way to a text. */
+function noTranscriptLine(item: LibraryItem): string {
+  const final = item.transcript?.final_status;
+  if (isTranscribing(final) || (!final && item.status === "processing")) return transcribingLine(item.transcript?.final_progress, "en");
+  return transcriptStatusLine(!final && item.status === "uploading" ? "awaiting_device" : final, "en");
+}
 /** What a read of a transcript was for: the transcript, the recording as the server last changed it, the re-reads. */
 const readKey = (id: string, changed: string | null, recheck: number): string => `${id}|${changed ?? ""}|${recheck}`;
 
@@ -170,6 +180,7 @@ export function LibraryView({ notify, focus = null, onFocusHandled, openRequest 
   /** The nested column (v1.6, P4.2): the Library's places with their counts. */
   aside?: ReactNode;
 }) {
+  const { t } = useT();
   // How long a deleted recording can be restored: the server's number, its default until the core says (lib/trash.ts).
   const keepHours = useTrashKeepHours();
   // The Move dialog of one recording (its row menu).
@@ -233,6 +244,8 @@ export function LibraryView({ notify, focus = null, onFocusHandled, openRequest 
   const [cursor, setCursor] = useState<string | null>(null);
   // Send to WhatsApp (v1.6, P5.5): the recording its sheet is for (opened from its row's menu or its page).
   const [whatsFor, setWhatsFor] = useState<string | null>(null);
+  // Transcribe on a recording kept as audio only: the one its question is for.
+  const [transcribeFor, setTranscribeFor] = useState<readonly string[] | null>(null);
   const [density, setDensity] = useState<Density>(() => loadPreferences().density);
   useEffect(() => {
     const follow = (e: Event) => setDensity((e as CustomEvent<Preferences>).detail?.density ?? loadPreferences().density);
@@ -497,6 +510,7 @@ export function LibraryView({ notify, focus = null, onFocusHandled, openRequest 
     setVersion("final");
     setRetranscribeLanguage(current?.language ?? "");
     setEnglishWarned(false);
+    setTranscribeFor(null);
   }, [current?.id]);
   const englishRisk = retranscribeLanguage === "en" && englishOnlyRisk(current?.transcript?.final_language, current?.transcript?.preview);
   const retranscribe = async () => {
@@ -1404,6 +1418,11 @@ export function LibraryView({ notify, focus = null, onFocusHandled, openRequest 
   // The place shown after "Library" (the shell names it; on its own the Library names it itself).
   const place = crumb ?? (smartView ? LIBRARY_VIEWS.find(([v]) => v === smartView)?.[1] ?? null : smartFolder ? folderLabel(smartFolder) : null);
   const durationMs = current ? playerLength(current.duration_ms, transcript?.segments, mediaSeconds) : 0;
+  // Kept as audio only (the × on the card after a call): nobody asked for its text, so its owner can, here.
+  const audioOnly = !!current && itemState(current) === "audio_only";
+  const transcribeButton = (look: string) => audioOnly && !readOnly && (
+    <button type="button" className={`btn ${look}`} onClick={() => setTranscribeFor([current.id])}>{t("Transcribe")}</button>
+  );
   const pendingFix = readOnly ? null : openSuggestions.find((f) => f.id === openSuggestion) ?? null;
   return (
     <>
@@ -1600,7 +1619,8 @@ export function LibraryView({ notify, focus = null, onFocusHandled, openRequest 
                             <span className="item-time">{rowTime(item.started_at)}</span>
                           </div>
                           <div className="item-sub">
-                            {state === "ready" ? <RowSub sub={sub} line={rowViewsLine(rowViews.summaryFor(item), "en")} /> : (
+                            {state === "ready" ? <RowSub sub={sub} line={rowViewsLine(rowViews.summaryFor(item), "en")} />
+                              : state === "audio_only" ? <span>{[t("Audio only"), sub].filter(Boolean).join(" · ")}</span> : (
                               <span className={`pill ${state}`}>
                                 {state === "processing" ? <span className="spinner" aria-hidden="true" /> : state === "failed" ? <AlertIcon size={14} /> : null}
                                 {state === "processing" ? stepOf(item, null, "en").line ?? STATE_LABEL[state] : STATE_LABEL[state]}
@@ -1773,7 +1793,8 @@ export function LibraryView({ notify, focus = null, onFocusHandled, openRequest 
                   ) : (
                     <>
                       <div className="transcript-bar">
-                        <span className="small muted engine">{transcript.kind === "final" ? `Final transcript${transcript.edited_at ? " · edited" : ""}` : `Live captions (final transcript pending${partsText(current.transcript?.final_progress, "en") ? ` · ${partsText(current.transcript?.final_progress, "en")}` : ""})`}</span>
+                        <span className="small muted engine">{transcript.kind === "final" ? `Final transcript${transcript.edited_at ? " · edited" : ""}` : audioOnly ? t("Live captions") : `Live captions (final transcript pending${partsText(current.transcript?.final_progress, "en") ? ` · ${partsText(current.transcript?.final_progress, "en")}` : ""})`}</span>
+                        {transcript.kind === "live" && transcribeButton("compact")}
                         {(transcript.views?.available.length ?? 0) > 0 && transcript.kind === "final" && transcript.status === "completed" && transcript.segments.length > 0
                           && (!readOnly || transcript.views?.status === "ready") && (
                           <span className="segmented view-switch" role="group" aria-label="Show as">
@@ -1902,8 +1923,16 @@ export function LibraryView({ notify, focus = null, onFocusHandled, openRequest 
                     </div>
                   ) : readingTranscript ? (
                     <div className="empty" role="status" aria-busy="true" data-testid="transcript-loading"><span className="spinner" aria-hidden="true" /> Loading the transcript…</div>
+                  ) : audioOnly && !readOnly ? (
+                    <div className="empty-state" data-testid="audio-only">
+                      <span className="empty-icon"><LucideFileTextIcon size={26} /></span>
+                      <span className="empty-title">{t("Audio only")}</span>
+                      <p>{current.duration_ms ? t("Transcribe this recording to read, search and share what was said. It is :length long.", { length: formatDuration(current.duration_ms) })
+                        : t("Transcribe this recording to read, search and share what was said.")}</p>
+                      {transcribeButton("primary")}
+                    </div>
                   ) : (
-                    <div className="empty">{isTranscribing(finalStatus) ? transcribingLine(current.transcript?.final_progress, "en") : transcriptStatusLine(finalStatus, "en")}</div>
+                    <div className="empty">{noTranscriptLine(current)}</div>
                   )
                 )}
                 {current.client && !readOnly && <CallNotesSection key={`notes-${current.id}`} sessionId={current.id} clientName={current.client.name} onSeek={seek} notify={notify} />}
@@ -1931,6 +1960,13 @@ export function LibraryView({ notify, focus = null, onFocusHandled, openRequest 
       {whatsFor && current?.id === whatsFor && !readOnly && (
         <WhatsAppSheet sessionId={current.id} title={current.title ?? null} hasAudio={!!playbackUrl} notify={notify} onClose={() => setWhatsFor(null)}
           text={transcript && transcript.status === "completed" && transcript.segments.length > 0 ? whatsAppText() : null} />
+      )}
+      {transcribeFor && current?.id === transcribeFor[0] && (
+        <Suspense fallback={null}>
+          <div className="el-root el-embedded">
+            <TranscribeDialog ids={transcribeFor} onClose={() => setTranscribeFor(null)} say={(text, _action, error) => notify(text, !!error, { kind: "recording", id: transcribeFor[0] })} />
+          </div>
+        </Suspense>
       )}
       {moveFor && (
         <MoveRecordingsDialog ids={moveFor.ids} title={moveFor.title} current={moveFor.current} projects={folders} notify={notify}

@@ -494,6 +494,7 @@ select.chip option { color: var(--text); background: var(--surface); }
 .pill.processing { color: var(--text-muted); background: rgba(0, 0, 0, 0); }
 .pill.failed { color: var(--danger); background: rgba(0, 0, 0, 0); }
 .pill.no_audio { color: var(--text-muted); background: rgba(0, 0, 0, 0); }
+.pill.audio_only { color: var(--text-muted); background: rgba(0, 0, 0, 0); }
 .opened-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--accent); flex: none; align-self: center; }
 .detail { overflow: auto; position: relative; scroll-padding-block-end: calc(var(--player-dock-h, 0px) + var(--space-2)); }
 .detail.card { padding: 0; display: flex; flex-direction: column; }

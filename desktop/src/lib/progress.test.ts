@@ -123,6 +123,15 @@ describe("clear progress", () => {
     expect(stepOf(makeItem("d", { status: "failed" })).step).toBeNull();
   });
 
+  it("MX-219: a recording kept as audio only is at no step: nobody asked for its text, so none is being made", () => {
+    const none = { final_status: null, final_transcript_id: null, live_available: false, preview: null };
+    expect(stepOf(makeItem("a", { status: "audio_only", transcript: none, facets: { status: "not_transcribed", state: "audio_only" } }))).toEqual({ step: null, line: null });
+    expect(stepOf(makeItem("b", { status: "audio_only", transcript: none })), "a list from before the server said so").toEqual({ step: null, line: null });
+    // While it goes up, and from the moment somebody asks, as ever.
+    expect(stepOf(makeItem("c", { status: "uploading", transcript: none })).step).toBe("upload");
+    expect(stepOf(makeItem("d", { status: "processing", transcript: none, facets: { status: "processing", state: "transcribing" } }))).toEqual({ step: "transcribe", line: "Transcribing…" });
+  });
+
   it("lays the three steps out as done, running and waiting", () => {
     expect(stepStates("upload", false, false)).toEqual({ upload: "active", transcribe: "waiting", improve: "waiting" });
     expect(stepStates("transcribe", false, false)).toEqual({ upload: "done", transcribe: "active", improve: "waiting" });

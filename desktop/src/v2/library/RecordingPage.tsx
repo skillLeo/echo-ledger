@@ -744,7 +744,8 @@ export function RecordingPage({ item, startAt = null, onBack, onMessage, menu, o
   const failureCode = tDetail?.status === "failed" ? tDetail.error_code ?? null : item.transcript?.final_error_code ?? null;
   const liveParts = partsText(item.transcript?.final_progress);
   const liveLine = tDetail?.kind === "live"
-    ? (liveParts ? t("Live captions (final transcript pending · :parts)", { parts: liveParts }) : t("Live captions (final transcript pending)")) : null;
+    // Kept as audio only: no final transcript is pending, nobody asked for one.
+    ? state === "audio_only" ? t("Live captions") : (liveParts ? t("Live captions (final transcript pending · :parts)", { parts: liveParts }) : t("Live captions (final transcript pending)")) : null;
   const closeRename = () => {
     setRenaming(false);
     titleButton.current?.focus();
