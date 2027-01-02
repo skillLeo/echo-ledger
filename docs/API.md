@@ -2799,10 +2799,12 @@ Share links can now be for a project too, and say who may open them.
   in included. The console's Members tab counts the same. A server before 2.0.0-bp answers `404 not_found`.
 
 ### What comes into a project by itself (since 2.0.0-dt)
-A project's share link (`/p/{token}`, its own or one of a project it sits in) opens the recordings a person put into the
-project. A recording that came in by itself is in the project like any other, and waits: it is not in the link's list, and
-its page, its sound and its download answer `404` there, until the project's maker said yes. A share link of that one
-recording (`/s/{token}`) and what was sent to a teammate are not concerned.
+A project's share link (`/p/{token}`) opens the recordings a person put into the project and its folders. A recording that
+came in by itself is in its project like any other, and waits. **A link shows it only when it lies directly in the link's own
+project and that project's maker said yes.** Else it is not in the link's list, and its page, its sound and its download answer
+`404` there. What waits in a folder is never shown under a link of a project above, whatever yes stands anywhere: a link of that
+folder can show it, or a person puts it there by hand. A share link of that one recording (`/s/{token}`) and what was sent to
+a teammate are not concerned.
 
 - **By itself:** the project an app files everything in (Custom words), a contact or a caller, a filing rule, a request
   link. **By hand:** a create or `finish` with `client_picked: true`; an import from a computer (`skip_duplicate`) that says
@@ -2812,20 +2814,16 @@ recording (`/s/{token}`) and what was sent to a teammate are not concerned.
 - `client_picked` (boolean, optional; `POST /api/sessions` and `POST /api/sessions/{id}/finish`, beside `client_id`): a person
   picked this project for this recording. Without `client_id` in the same request it says nothing. A `finish` with the
   same project and `true` confirms it; `false` takes nothing back that a person picked.
-- **The yes:** `PATCH /api/clients/{id}` `{"link_yes": true}`, for what came before and what comes after. Two projects count: a
-  link shows a waiting recording only when the project whose link is opened has a yes and the project the recording is in has
-  one (often the same). A folder in between without a yes closes nothing below it. `true` also goes to the folders the
-  project has at that moment; a folder that comes later, new or moved in, has none, so nothing of it opens before it is asked.
-  `false` takes back the project's own yes alone, and its links close at once; its folders keep theirs. A project that gets
-  another parent loses its yes, and so do the folders below it, whoever moves it: it was said for other people (`link_yes` in the
-  same request is said for the new place). The yes is kept when a link ends. `link_yes` stands on every project object. `POST /api/clients`
-  does not take it (`422 validation_failed`).
-- `GET /api/clients/{id}/members` has `link_yes`, `link_waits` (how many waiting recordings of the project and its folders its own
-  link does not show now, which is what `true` would open; above 0 also with a yes, when a folder came later) and `link_asks`
-  (`true` while one waits, or a contact, a filing rule or an open request link may bring one). An app asks when a project is
-  chosen for everything while `link_yes` is `false` and any open link reaches it (`links` is not empty: its own or one of a
-  project above), and when a link of it is made; not when the fields are missing (an older server). It sends
-  `link_yes` only for a press: a switch that nobody touched sends nothing, as another device may have changed it meanwhile.
+- **The yes:** `PATCH /api/clients/{id}` `{"link_yes": true}`, and `false` takes it back: closed again at once. One yes, one
+  project, all its own links, those made later too; it counts for what came before and what comes after. Nothing goes to
+  folders or along with a move. `link_yes` stands on every project object. `POST /api/clients` does not take it (`422
+  validation_failed`).
+- `GET /api/clients/{id}/members` has `link_yes`, `link_waits` (how many recordings directly in the project wait, 0 with the yes: the
+  number for the question) and `link_asks` (`true` while one waits, or a contact, a filing rule or an open request link of the
+  project may bring one). An app asks when a project is chosen for everything while `link_yes` is `false` and a link of its own is
+  open (one in `links` with `project: null`), and when a link of it is made. A yes that stands is shown as a switch that is on,
+  as it counts for the new link too. It sends `link_yes` only for a press: another device may have changed it meanwhile. An older
+  server has none of these fields: then nothing is asked.
 - **From before:** recordings that say how they came (`filed_by` `contact` or `rule`, or a request link's) wait since the update.
   Those of a project an app files everything in cannot be told from picked ones and stay under the link.
 
