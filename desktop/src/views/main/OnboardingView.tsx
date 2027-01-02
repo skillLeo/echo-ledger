@@ -156,7 +156,7 @@ export function OnboardingView({ status, onStatus, onFinished, notify }: {
             <ConsentNotice legal={status.plan.known && status.paired} />
             <label className="row small"><input type="checkbox" checked={consent} onChange={(e) => setConsent(e.target.checked)} /> {CONSENT_TICK}</label>
             <OnboardingShareCheck platform={status.platform} />
-            <div className="row onboarding-actions"><span className="spacer" /><button type="button" className="btn primary" onClick={() => void finish()}>Start using EchoLedger</button></div>
+            <div className="row onboarding-actions"><span className="spacer" /><button type="button" className="btn primary" disabled={!consent} title={consent ? undefined : CONSENT_TICK} onClick={() => void finish()}>Start using EchoLedger</button></div>
           </section>
         )}
 

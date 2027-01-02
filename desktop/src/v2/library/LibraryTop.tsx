@@ -4,7 +4,7 @@
 // while the account is on its free Pro trial, a line above it says the days left. What needs the person is the sidebar's
 // Needs you now (PLAN_LIBRARY_FILTERS: it took the Library header's "6 need you" button's place).
 import { useEffect, useId, useState } from "react";
-import type { AppStatus, LibraryItem } from "../../lib/ipc";
+import { api, errorMessage, type AppStatus, type LibraryItem } from "../../lib/ipc";
 import { useReadyReport } from "../../views/main/ReadyCheck";
 import { accessOf, usePermissions } from "../../views/main/Permissions";
 import { permissionKinds } from "../setup/SetupHealth";
@@ -13,7 +13,7 @@ import { Button, Card, Icon, Icons } from "../components";
 import type { IconType } from "../components/Button";
 import { trialOffer, useEntitlements } from "../../lib/entitlements";
 import { startTrialInBrowser, trialLine } from "../../lib/trial";
-import { decideFirstDay, markFirstDay, setUseCase, useFirstDay, type UseCase } from "../home/firstDay";
+import { decideFirstDay, loginWasAnswered, markFirstDay, setUseCase, useFirstDay, type UseCase } from "../home/firstDay";
 import { SampleRecording } from "./SampleRecording";
 import { t, useLanguage } from "../../i18n";
 
@@ -98,9 +98,14 @@ export function LibraryTop({ status, items, onSetup, onReadyCheck, onRecord, onA
   }, [known, synced, account, fresh]);
   // Nothing of the first day until it is decided: no question flashes before the server's list.
   const firstDayOn = day.eligible === true;
+  const [login, setLogin] = useState<boolean | null>(null);
+  const [loginFailed, setLoginFailed] = useState<string | null>(null);
+  useEffect(() => {
+    if (firstDayOn && !loginWasAnswered()) void api.settings().then((s) => setLogin(s.autostart), () => undefined);
+  }, [firstDayOn]);
   const steps = known && !hidden ? checklist({
     permissionsOk, ready, recordings: live.length,
-    ...(firstDayOn ? { useCase: day.useCase, autoRecord: status.autoMode, sample: day.sample, practice: day.practice, coach: !!onCoach } : {}),
+    ...(firstDayOn ? { useCase: day.useCase, autoRecord: status.autoMode, sample: day.sample, practice: day.practice, coach: !!onCoach, login: login ?? undefined } : {}),
   }) : null;
   const ask = !!steps && firstDayOn && day.useCase === null;
   const trial = trialLine(entitlements?.plan?.trial);
@@ -113,6 +118,10 @@ export function LibraryTop({ status, items, onSetup, onReadyCheck, onRecord, onA
     // Auto-record on already: what is missing is the permission, or what the Ready check found.
     else if (id === "auto") (!status.autoMode ? onAutoRecord : permissionsOk === true ? onReadyCheck : onSetup)?.();
     else if (id === "practice") onCoach?.();
+    else if (id === "login") {
+      setLoginFailed(null);
+      void api.updateSettings({ autostart: true }).then((s) => setLogin(s.autostart), (e) => setLoginFailed(errorMessage(e)));
+    }
     else setSampleOpen(true);
   };
   const hide = () => {
@@ -181,6 +190,7 @@ export function LibraryTop({ status, items, onSetup, onReadyCheck, onRecord, onA
                   {/* Home's checklist words (HomeV2.tsx's checklist()), already in the window's language. */}
                   <span className="el-step__title">{item.title}</span>
                   <span className="el-caption">{item.done ? t("Done") : t("To do")}</span>
+                  {item.id === "login" && loginFailed && <span className="el-field__error" role="alert" dir="auto">{loginFailed}</span>}
                 </div>
                 {!item.done ? <Button size="sm" onClick={() => run(item.id)}>{item.action}</Button>
                   // The sample can be opened again while the card shows.

@@ -398,6 +398,13 @@ describe("Help › Shortcuts and Settings › Keyboard shortcuts follow the layo
     expect(appKeys("windows", true).map(([k]) => k)).toEqual(expect.arrayContaining(["Ctrl+1 … Ctrl+6", "Alt+1 … Alt+9", "Ctrl+\\", "Ctrl+[ / Ctrl+]"]));
     expect(windowKeys("windows").map(([k]) => k)).toContain("[");
     for (const keys of [windowKeys("windows", true), appKeys("windows", true)]) expect(keys).toContainEqual(["Ctrl+F", "Find in the open transcript. When no recording is open: search."]);
+    // No single key starts the microphone (MX-213): the voice note's own keys, where the window has them.
+    for (const keys of [windowKeys, appKeys]) {
+      expect(keys("windows", true)).toContainEqual(["Ctrl+Shift+N", "Start or stop a voice note"]);
+      expect(keys("macos", true)).toContainEqual(["⇧⌘N", "Start or stop a voice note"]);
+      for (const three of [true, false]) expect(keys("macos", three).map(([k]) => k)).not.toContain("N");
+      expect(keys("windows").some(([, what]) => what.includes("voice note"))).toBe(false);
+    }
     expect(appKeys("windows").map(([k]) => k)).toContain("[");
     // Help's Shortcuts tab reads the layout's list.
     render(<div className="el-root"><HelpV2 platform="macos" onBack={() => undefined} start={{ tab: "shortcuts", seq: 1 }} threeLevels /></div>);

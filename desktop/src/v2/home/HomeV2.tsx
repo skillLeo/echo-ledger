@@ -22,7 +22,7 @@ import { useClosedUntilChange } from "../../components/StateBanner";
 import { lineDir, t, tc, useLanguage } from "../../i18n";
 import type { UseCase } from "./firstDay";
 
-export type ChecklistItem = { id: "permissions" | "ready" | "first" | "auto" | "practice" | "sample"; title: string; done: boolean; action: string };
+export type ChecklistItem = { id: "permissions" | "ready" | "first" | "auto" | "practice" | "login" | "sample"; title: string; done: boolean; action: string };
 
 /** The Library's first day (PR-H06) adds to the checklist: what EchoLedger is for, and what only it can see done. */
 export type FirstDayInput = {
@@ -35,6 +35,8 @@ export type FirstDayInput = {
   practice?: boolean;
   /** Coach is there (Live Assist on, may record): a practice can be offered. */
   coach?: boolean;
+  /** EchoLedger opens with the computer; left out where the setup's last page asked it already. */
+  login?: boolean;
 };
 
 /**
@@ -54,6 +56,9 @@ export function checklist(input: { permissionsOk: boolean | null; ready: boolean
     ...((useCase === "calls" || useCase === "meetings") && input.autoRecord !== undefined
       ? [{ id: "auto" as const, title: t("Record calls and meetings by themselves"), done: input.autoRecord && input.permissionsOk === true && input.ready !== false,
         action: !input.autoRecord ? t("Turn on") : input.permissionsOk === true ? t("Check") : t("Set up") }] : []),
+    // Who skipped the setup was never asked, and after a restart no call is recorded then (MX-213): the setup's own words.
+    ...(input.login !== undefined
+      ? [{ id: "login" as const, title: t("Open EchoLedger at login (recommended, so calls are recorded automatically)"), done: input.login, action: t("Turn on") }] : []),
     // The verb (ریکارڈ کریں), where the rail's Record is the place.
     { id: "first", title: t("Make a test recording"), done: (input.recordings ?? 0) > 0, action: t("home_context.record") },
     ...(input.sample !== undefined ? [{ id: "sample" as const, title: t("Explore a sample recording"), done: input.sample, action: t("Open") }] : []),

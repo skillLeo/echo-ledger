@@ -377,7 +377,8 @@ fun V2WizardDone(onFinish: (consent: Boolean) -> Unit) {
         stringResource(R.string.v2_wiz_done_body),
         stringResource(R.string.v2_wiz_start_using),
         { onFinish(consent) },
-        onSkip = null
+        onSkip = null,
+        primaryEnabled = consent
     ) {
         EchoCheckbox(consent, { consent = it }, stringResource(R.string.v2_wiz_consent))
     }

@@ -1,5 +1,6 @@
 // Settings › Transcription › Language and Custom words, App › Appearance and Keyboard shortcuts, and Support › Help,
 // About and its Technical details (v1.7 rows).
+import { shortcutOf } from "../../v2/actions/registry";
 import { useEffect, useId, useState } from "react";
 import { navKeys } from "./HelpDialog";
 import { api, type AppStatus, type Settings, type SettingsPatch, type ShortcutAction, type TranscriptionLanguage } from "../../lib/ipc";
@@ -103,11 +104,12 @@ function DesignRow() {
 }
 
 /** Keys of the main window itself (not global; they work while EchoLedger is in front), said in the window's language. */
-const appKeyRows = (): readonly [string, string][] => [
+const appKeyRows = (platform: string, threeLevels: boolean): readonly [string, string][] => [
   ["Ctrl+K", t("Search recordings, pages, settings and commands")],
   ["/", t("Search this page's list")],
   ["J / K", t("Next or previous recording; Enter opens it, X selects it")],
-  ["N", t("Start or stop a voice note")],
+  // Only the three levels' layout hears its keys.
+  ...(threeLevels ? [[shortcutOf("file.newVoiceNote", platform === "macos" ? "macos" : "windows") ?? "", t("Start or stop a voice note")] as [string, string]] : []),
   ["Space", t("Play or pause the open recording")],
   ["Shift+← / →", t("Back or forward 10 seconds (← / → 5 seconds)")],
   ["Ctrl+F", t("Find in the open transcript. When no recording is open: search.")],
@@ -126,7 +128,7 @@ const macKeyRows = (): readonly [string, string][] => [
  * panel · page layout): its keys in place of the sidebar's "[".
  */
 export function appKeys(platform: string, threeLevels = false): readonly [string, string][] {
-  const rows = appKeyRows();
+  const rows = appKeyRows(platform, threeLevels);
   // The three levels' keys are Help's list's too (English there until Help is converted): said here in the window's language.
   const nav = (): [string, string][] => navKeys(platform, language()).map(([keys, what]) => [keys, t(what)]);
   const base = threeLevels ? rows.flatMap((row) => (row[0] === "[" ? nav() : [row])) : rows;

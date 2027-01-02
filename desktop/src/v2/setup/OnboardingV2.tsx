@@ -14,6 +14,7 @@ import { accessOf, PERMISSION_STEP, stepPlan, type StepAction } from "../../view
 import { OPEN_SYSTEM_SETTINGS, PATTERN_FLASH, sharePrivacyTop } from "../../views/main/PrivacySettings";
 import { testVerdict } from "../../views/main/CaptureSettings";
 import { SignInView } from "../../views/main/SignInView";
+import { loginAnswered } from "../home/firstDay";
 import { stepsFor, type Step } from "../../views/main/OnboardingView";
 import { Wordmark } from "../../components/BrandMark";
 import { Button, Card, Checkbox, Icon, Icons } from "../components";
@@ -140,6 +141,7 @@ export function OnboardingV2({ status, onStatus, onFinished, notify }: {
         onboardingDone: true, ...(consent ? { consentAcknowledged: true } : {}),
         ...(answered ? { autostart: atLogin, ...(mac ? { menuBarIcon: inMenuBar } : {}) } : {}),
       });
+      if (answered) loginAnswered();
       onFinished();
     } catch (e) {
       notify(errorMessage(e), true);
@@ -297,7 +299,7 @@ export function OnboardingV2({ status, onStatus, onFinished, notify }: {
         {step === "Done" && (
           <Page name={t("Done")} foot={(
             <div className="el-wizard__actions el-wizard__actions--end">
-              <div className="el-wizard__on">{back}<Button variant="primary" onClick={() => void finish(true)}>{t("Start using EchoLedger")}</Button></div>
+              <div className="el-wizard__on">{back}<Button variant="primary" disabled={!consent} title={consent ? undefined : t(CONSENT_TICK)} onClick={() => void finish(true)}>{t("Start using EchoLedger")}</Button></div>
             </div>
           )}>
             {title(open.length ? t("Almost done") : t("You are set"))}

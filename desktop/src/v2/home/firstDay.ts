@@ -76,6 +76,23 @@ export function markFirstDay(step: "sample" | "practice", account: string | null
   save(account, { [step]: true });
 }
 
+const LOGIN_KEY = "echoledger-login-answered";
+/** The setup's last page was seen, with its question whether EchoLedger opens with the computer: this computer asks it once. */
+export function loginAnswered() {
+  try {
+    window.localStorage.setItem(LOGIN_KEY, "1");
+  } catch {
+    // Nowhere to keep it: the first day's list asks once more.
+  }
+}
+export function loginWasAnswered(): boolean {
+  try {
+    return window.localStorage.getItem(LOGIN_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
 const subscribe = (l: () => void) => {
   listeners.add(l);
   return () => listeners.delete(l);

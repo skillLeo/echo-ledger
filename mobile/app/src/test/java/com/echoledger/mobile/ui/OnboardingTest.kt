@@ -134,7 +134,7 @@ class OnboardingTest : ScreenTest() {
     }
 
     @Test
-    fun `finishing without ticking consent leaves it off`() {
+    fun `the last step's button waits for the tick`() {
         runBlocking { app.pairLocally(server) }
         pumpUntil("paired") { vm.settings.value.paired }
         runBlocking { app.graph.settings.update { it.copy(onboardingDone = false) } }
@@ -143,10 +143,10 @@ class OnboardingTest : ScreenTest() {
         next("Continue")
         next("Skip the test")
 
-        next("Start using EchoLedger")
-
-        pumpUntil("wizard finished") { settings().onboardingDone }
-        assertFalse(settings().consentAcknowledged)
+        compose.onNodeWithText("Start using EchoLedger").assertIsNotEnabled()
+        assertFalse(settings().onboardingDone)
+        compose.onNode(isToggleable()).performClick()
+        compose.onNodeWithText("Start using EchoLedger").assertIsEnabled()
     }
 
     @Test

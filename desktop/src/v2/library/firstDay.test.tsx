@@ -4,12 +4,12 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { callsOf, fail, flushAsync, resetTauriMock, respond, respondWith } from "../../test/tauri";
-import { makeEntitlements, makeItem, makeStatus } from "../../test/fixtures";
+import { makeEntitlements, makeItem, makeSettings, makeStatus } from "../../test/fixtures";
 import { LibraryTop } from "./LibraryTop";
 import { LibraryV2 } from "./LibraryV2";
 import { resetSyncClock } from "./syncClock";
 import { checklist } from "../home/HomeV2";
-import { FIRST_DAY_PREFIX, activateFirstDay, firstDay, firstDayAccount, markFirstDay, resetFirstDayForTests } from "../home/firstDay";
+import { FIRST_DAY_PREFIX, activateFirstDay, decideFirstDay, firstDay, firstDayAccount, loginAnswered, markFirstDay, resetFirstDayForTests } from "../home/firstDay";
 import { resetEntitlementsForTests } from "../../lib/entitlements";
 import { PrepScreen } from "../assist/PrepScreen";
 import { resetLanguageForTests, setLanguage } from "../../i18n";
@@ -63,6 +63,44 @@ describe("the checklist follows what EchoLedger is for", () => {
     expect(auto({ autoRecord: false, permissionsOk: false })).toMatchObject({ done: false, action: "Turn on" });
     // Not known yet whether the Ready check passes: the switch and the permissions count.
     expect(auto({ ready: null })).toMatchObject({ done: true });
+  });
+});
+
+describe("who skipped the setup is asked once whether EchoLedger opens with the computer (MX-213)", () => {
+  const OPENS = "Open EchoLedger at login (recommended, so calls are recorded automatically)";
+  const show = async (autostart: boolean) => {
+    respond("get_settings", makeSettings({ autostart }));
+    respondWith("update_settings", (args) => makeSettings((args as { patch: { autostart: boolean } }).patch));
+    render(<LibraryTop synced status={makeStatus({ platform: "macos" })} items={[]} onSetup={vi.fn()} onReadyCheck={vi.fn()} account={ACCOUNT} />);
+    await act(flushAsync);
+    return screen.queryByText(OPENS)?.closest("li") ?? null;
+  };
+
+  it("Turn on turns it on and ticks the step", async () => {
+    const step = (await show(false))!;
+    fireEvent.click(within(step).getByRole("button", { name: "Turn on" }));
+    await act(flushAsync);
+    expect(callsOf("update_settings")).toEqual([{ patch: { autostart: true } }]);
+    expect(step).toHaveClass("el-step--done");
+  });
+
+  it("nobody who answered on the last page of the setup is asked again, yes or no", async () => {
+    loginAnswered();
+    expect(await show(false)).toBeNull();
+  });
+
+  it("nor an account that used the app before", async () => {
+    decideFirstDay(ACCOUNT, false);
+    expect(await show(false)).toBeNull();
+  });
+
+  it("when it can't be turned on, the step stays and says why", async () => {
+    const step = (await show(false))!;
+    fail("update_settings", "No.");
+    fireEvent.click(within(step).getByRole("button", { name: "Turn on" }));
+    await act(flushAsync);
+    expect(step).not.toHaveClass("el-step--done");
+    expect(within(step).getByRole("alert")).toHaveTextContent("No.");
   });
 });
 

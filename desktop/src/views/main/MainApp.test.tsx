@@ -582,19 +582,12 @@ describe("MainApp sidebar and keys", () => {
     await waitFor(() => expect(callsOf("list_clients").length).toBe(before + 1), { timeout: 3000 });
   });
 
-  it("N starts a voice note, never while typing; Ctrl+K opens search", async () => {
-    respond("toggle_mic_note", makeStatus({ recording: makeRecording({ mode: "mic_note" }) }));
+  it("Ctrl+K opens search; N alone starts no voice note, and takes nobody to another page (MX-213)", async () => {
     await renderPaired();
-    fireEvent.keyDown(screen.getByLabelText("Search recordings"), { key: "n" });
-    expect(callsOf("toggle_mic_note")).toHaveLength(0);
     fireEvent.keyDown(document.body, { key: "n" });
-    await waitFor(() => expect(callsOf("toggle_mic_note")).toHaveLength(1));
-    expect(screen.getByRole("heading", { name: "Record" })).toBeInTheDocument();
-    // REC-03: nothing pops up; a screen reader still hears it, from a live region no one sees.
-    await waitFor(() => expect(screen.getByTestId("spoken")).toHaveTextContent("Recording a voice note. Press N again to stop."));
-    expect(screen.getByTestId("spoken")).toHaveClass("sr-only");
-    expect(screen.getByTestId("spoken")).toHaveAttribute("aria-live", "polite");
-    expect(document.querySelector(".toast")).toBeNull();
+    await act(() => new Promise((done) => setTimeout(done, 600)));
+    expect(callsOf("toggle_mic_note")).toHaveLength(0);
+    expect(screen.queryByRole("heading", { name: "Record" })).toBeNull();
     fireEvent.keyDown(document.body, { key: "k", ctrlKey: true });
     expect(document.querySelector(".palette")).not.toBeNull();
   });
@@ -603,32 +596,6 @@ describe("MainApp sidebar and keys", () => {
     await renderPaired();
     act(() => speak("Tip: More ways to record: voice note, import"));
     expect(screen.getByTestId("spoken")).toHaveTextContent("Tip: More ways to record: voice note, import");
-  });
-
-  it("N neither stops nor saves Record now's recording in the room as a voice note (REC-02)", async () => {
-    await renderPaired({ recording: makeRecording({ mode: "mic_note", sourceApp: "other" }) });
-    fireEvent.keyDown(document.body, { key: "n" });
-    expect(callsOf("toggle_mic_note")).toHaveLength(0);
-    expect(screen.getByRole("alert")).toHaveTextContent("A recording is running. Stop it before starting a voice note.");
-  });
-
-  it("does not start a voice note over a call that is being recorded", async () => {
-    await renderPaired({ recording: makeRecording({ mode: "call" }) });
-    fireEvent.keyDown(document.body, { key: "n" });
-    expect(callsOf("toggle_mic_note")).toHaveLength(0);
-    expect(screen.getByRole("alert")).toHaveTextContent("A recording is running. Stop it before starting a voice note.");
-  });
-
-  it("in an Urdu window N's refusal is in Urdu (REC-02)", async () => {
-    await setLanguage("ur", { root: false });
-    try {
-      await renderPaired({ recording: makeRecording({ mode: "mic_note", sourceApp: "other" }) });
-      fireEvent.keyDown(document.body, { key: "n" });
-      expect(callsOf("toggle_mic_note")).toHaveLength(0);
-      expect(stripIsolates(screen.getByRole("alert").textContent ?? "")).toContain("ایک ریکارڈنگ چل رہی ہے۔ وائس نوٹ شروع کرنے سے پہلے اسے بند کریں۔");
-    } finally {
-      resetLanguageForTests();
-    }
   });
 });
 
@@ -815,7 +782,7 @@ describe("MainApp events, toasts and polling", () => {
 
   it("goes to the fix from an error toast that has one", async () => {
     await renderPaired({ recording: makeRecording({ mode: "call" }) });
-    fireEvent.keyDown(document.body, { key: "n" });
+    await emitEvent("app:error", { text: "A recording is running. Stop it before starting a voice note.", target: { kind: "page", page: "record" } });
     fireEvent.click(screen.getByRole("button", { name: "A recording is running. Stop it before starting a voice note." }));
     expect(await screen.findByRole("heading", { name: "Home", level: 1 })).toBeInTheDocument();
   });

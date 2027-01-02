@@ -38,7 +38,7 @@ column). Clicks only; a key that does the same is named in How.
 | # | Task | Before | After | How |
 |---|---|---|---|---|
 | 1 | Record a voice note now | 2 | **2** | **+** → **Record a voice note**, or Home → **Record a voice note** (before: Record → Record a voice note). **N** anywhere in the window and the global Record now shortcut start one with no click. |
-| 2 | Stop a recording | 1 | 1 | The pill's stop. The top bar now shows the recording and its time; **N** stops a voice note. |
+| 2 | Stop a recording | 1 | 1 | The pill's stop. The top bar now shows the recording and its time. |
 | 3 | Open the latest recording | 1 | 1 | Its row in the Library, or under **Recent recordings** on Home (new). |
 | 4 | Read it in Roman Urdu or English | 2 | 2 | Open → the view in **Show as**. The console's default view opens by itself (1). |
 | 5 | Copy the transcript | 2 | 2 | Open → **Copy text**. |

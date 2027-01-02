@@ -11,6 +11,7 @@ import type { PermissionsStatus } from "../../lib/ipc";
 import { callsOf, fail, flushAsync, resetTauriMock, respond, respondWith } from "../../test/tauri";
 import { makeEntitlements, makeItem, makeSettings, makeStatus } from "../../test/fixtures";
 import { resetEntitlementsForTests } from "../../lib/entitlements";
+import { loginWasAnswered } from "../home/firstDay";
 import { OnboardingV2 } from "./OnboardingV2";
 import { READ_RETRY_MS } from "../flags";
 import { resetLanguageForTests, setLanguage } from "../../i18n";
@@ -26,6 +27,7 @@ const steps = () => within(screen.getByRole("list", { name: "Setup steps" }));
 
 beforeEach(() => {
   resetTauriMock();
+  localStorage.clear();
   resetEntitlementsForTests(makeEntitlements());
   respond("update_settings", makeSettings({ onboardingDone: true }));
   respond("privacy_status", null);
@@ -120,7 +122,12 @@ describe("the first-run wizard in the new design", () => {
     next();
     // The microphone is blocked and the other side was not heard: not "You are set".
     expect(heading()).toBe("Almost done");
+    // The green button waits for the tick, and says so (MX-213).
+    const start = screen.getByRole("button", { name: "Start using EchoLedger" });
+    expect(start).toBeDisabled();
+    expect(start).toHaveAccessibleDescription("I understand and will get consent where required");
     fireEvent.click(screen.getByRole("checkbox", { name: "I understand and will get consent where required" }));
+    expect(start).toBeEnabled();
     // FIX-11: asked at the end, recommended (ticked); the menu bar's icon is a Mac's only.
     const atLogin = screen.getByRole("checkbox", { name: "Open EchoLedger at login (recommended, so calls are recorded automatically)" });
     expect(atLogin).toBeChecked();
@@ -247,6 +254,7 @@ describe("the first-run wizard in the new design", () => {
     await act(flushAsync);
     expect(callsOf("update_settings")).toEqual([{ patch: { onboardingDone: true } }]);
     expect(p.onFinished).toHaveBeenCalledTimes(1);
+    expect(loginWasAnswered(), "the first day's list asks").toBe(false);
     unmount();
     fail("update_settings", "The settings couldn't be saved.");
     const q = props();
@@ -271,6 +279,7 @@ describe("the first-run wizard in the new design", () => {
     fireEvent.click(screen.getByRole("button", { name: "Skip setup" }));
     await act(flushAsync);
     expect(callsOf("update_settings")).toEqual([{ patch: { onboardingDone: true, autostart: true, menuBarIcon: false } }]);
+    expect(loginWasAnswered()).toBe(true);
   });
 
   it("DT-HLP-008: the share check runs from the last step and says what it found", async () => {
