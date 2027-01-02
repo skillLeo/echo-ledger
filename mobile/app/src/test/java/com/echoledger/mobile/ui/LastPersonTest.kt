@@ -41,6 +41,7 @@ import com.echoledger.mobile.share.SharedNotesWorker
 import com.echoledger.mobile.testsupport.AppTest
 import com.echoledger.mobile.testsupport.FakeServer
 import com.echoledger.mobile.testsupport.ServerFixtures
+import com.echoledger.mobile.testsupport.awaitAppIdle
 import com.echoledger.mobile.testsupport.awaitJobOver
 import com.echoledger.mobile.testsupport.pumpUntil
 import com.echoledger.mobile.testsupport.signInLocally
@@ -450,23 +451,34 @@ class LastPersonTest : AppTest() {
         pumpUntil("the end of it") { !runBlocking { app.graph.settings.leaving() } }
     }
 
-    @Test
-    fun `a sign-out goes to its end when its screen is closed in the middle of it`() {
-        closedInTheMiddle { vm.unpair() }
+    private fun told() = WorkManager.getInstance(app).getWorkInfosForUniqueWork(SignOutWorker.NAME).get().count { !it.state.isFinished }
 
-        val told = WorkManager.getInstance(app).getWorkInfosForUniqueWork(SignOutWorker.NAME).get()
-        assertEquals("and its server hears of it", 1, told.count { !it.state.isFinished })
+    /** The job for it comes after the end of the second step, and from the main thread, which has to go on for it. */
+    private fun itsServerHearsOfIt() {
+        pumpUntil("the job that tells its server") { told() > 0 }
+        awaitAppIdle()
+        assertEquals("and its server hears of it", 1, told())
     }
 
     @Test
-    fun `so does one that the server has asked for`() =
+    fun `a sign-out goes to its end when its screen is closed in the middle of it`() {
+        closedInTheMiddle { vm.unpair() }
+        itsServerHearsOfIt()
+    }
+
+    @Test
+    fun `so does one that the server has asked for`() {
         closedInTheMiddle(vm.signedOutByServer(runBlocking { app.graph.settings.current() }.signIns))
+        awaitAppIdle()
+        assertEquals("the server knows it already", 0, told())
+    }
 
     @Test
     fun `so does the one of a sign-in by somebody else`() {
         val registered = FakeServer.json(201, ServerFixtures.registerResponse(token = "2|eld_second"))
         server.on("POST", "/api/auth/password|/api/devices/register", registered)
         closedInTheMiddle { vm.signIn(server.baseUrl, "other@example.test", "pw", null, "Phone") }
+        itsServerHearsOfIt()
     }
 
     @Test
