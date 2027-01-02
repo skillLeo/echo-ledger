@@ -21,10 +21,18 @@ fun inProgressRows(
     text: V2Text,
     transcribing: String,
     uploadingPercent: (Int) -> String,
-    sent: Map<String, Pair<Int, Int>> = emptyMap()
+    sent: Map<String, Pair<Int, Int>> = emptyMap(),
+    /** What a recording of somebody else says in the place of its words, and which ones are. */
+    someoneElsesLine: String = "",
+    someoneElses: (LocalRecording) -> Boolean = { false }
 ): List<InProgressRow> {
-    val uploads = uploadRows(pending.filter { it.state == "queued" || it.state == "uploading" }, text, sent).map { up ->
-        val line = if (up.state == "queued") text.waitingToUpload else up.percent?.let(uploadingPercent) ?: text.uploading
+    val moves = pending.filter { it.state == "queued" || it.state == "uploading" }
+    val uploads = uploadRows(moves, text, sent, someoneElses = someoneElses).map { up ->
+        val line = when {
+            up.someoneElses -> someoneElsesLine
+            up.state == "queued" -> text.waitingToUpload
+            else -> up.percent?.let(uploadingPercent) ?: text.uploading
+        }
         InProgressRow("upload-${up.id}", up.title, line, null)
     }
     val moving = library.filter { !it.deleted && LibraryModel.status(it) == RowStatus.Transcribing }.map { item ->

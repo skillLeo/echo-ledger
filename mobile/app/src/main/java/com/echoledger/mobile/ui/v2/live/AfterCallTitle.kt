@@ -27,12 +27,21 @@ private fun leftToRight(res: Resources, number: String): String =
  */
 fun localPerson(rec: LocalRecording): String = rec.title?.takeIf { it.isNotBlank() } ?: rec.callerName?.takeIf { it.isNotBlank() }.orEmpty()
 
-/** Why a recording waits for a choice, when there is more to say than that it waits. */
-fun whyWaiting(context: Context, rec: LocalRecording): Int? =
-    if (SavedAfterClose.has(context, rec.id)) R.string.v2_rec_saved_after_close else CallChoice.chooseAgainWords(rec)
+/**
+ * Why a recording waits for a choice, when there is more to say than that it waits. Of one that [someoneElses] made on this phone
+ * only what became of its Delete.
+ */
+fun whyWaiting(context: Context, rec: LocalRecording, someoneElses: Boolean = false): Int? = if (!someoneElses &&
+    SavedAfterClose.has(context, rec.id)
+) {
+    R.string.v2_rec_saved_after_close
+} else {
+    CallChoice.chooseAgainWords(rec)
+}
 
 /**
  * The line of a recording that waits for a choice: that EchoLedger was closed in the middle of it and saved it afterwards,
  * or that its Delete was lost, else that it waits for Keep or Discard.
  */
-fun waitingWords(context: Context, rec: LocalRecording): Int = whyWaiting(context, rec) ?: R.string.v2_home_waiting_decision
+fun waitingWords(context: Context, rec: LocalRecording, someoneElses: Boolean = false): Int =
+    whyWaiting(context, rec, someoneElses) ?: R.string.v2_home_waiting_decision

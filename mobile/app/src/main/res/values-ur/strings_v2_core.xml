@@ -221,4 +221,6 @@
     <string name="v2_vm_project_not_unpinned">پروجیکٹ کا پن نہیں ہٹ سکا۔</string>
     <string name="v2_tap_covered_window">اس بٹن کے اوپر کوئی چیز ہے۔ اسکرین فلٹر بند کریں اور دوبارہ ٹیپ کریں۔</string>
     <string name="v2_tap_covered">EchoLedger کے اوپر کوئی دوسری ایپ ہے، اس لیے ٹیپ کام نہیں کرتا۔ اسکرین فلٹر بند کریں۔</string>
+    <!-- A recording that waits on this phone and was made with another account: in the place of its words (MX-180). -->
+    <string name="v2_someone_elses">ہو سکتا ہے یہ ریکارڈنگ کسی اور اکاؤنٹ سے بنی ہو۔ آپ اسے رکھ سکتے ہیں یا حذف کر سکتے ہیں۔</string>
 </resources>

@@ -90,20 +90,37 @@ class AssistantHostTest {
         val waits = Prep("p1", status = "armed", armedUntil = Instant.ofEpochMilli(now + 600_000L).toString())
         val over = Prep("p2", status = "armed", armedUntil = Instant.ofEpochMilli(now - 60_000L).toString())
         val theirs = FakeGetReady().apply {
-            listOf(waits, over).forEach { preps[it.id] = it }
+            listOf(waits, over, over.copy(id = "p3")).forEach { preps[it.id] = it }
             upcoming += waits
             armedUntil = now + 600_000L
         }
+        var leavesIn = "preps"
+        var left = ""
+        fun answered(what: String) {
+            if (what != leavesIn) return
+            AssistHub.personLeft()
+            left = what
+        }
         val leaves = object : GetReady by theirs {
-            override suspend fun preps(status: String?) = theirs.preps(status).also { AssistHub.personLeft() }
-            override suspend fun arm(id: String) = theirs.arm(id).also { AssistHub.personLeft() }
+            override suspend fun preps(status: String?) = theirs.preps(status).also { answered("preps") }
+            override suspend fun arm(id: String) = theirs.arm(id).also { answered("arm") }
         }
         val host = AssistantHost(ApplicationProvider.getApplicationContext(), scope, {}, leaves)
-        for (ask in listOf({ host.refresh() }, { host.start(over) }, { host.delete(over) })) {
-            ask()
+        fun waitsForNobody(where: String) {
+            assertEquals("they left in the middle of it: ${theirs.calls}", where, left)
             assertEquals("${theirs.calls}", emptyList<AssistHub.Armed>(), AssistHub.armed.value)
+            left = ""
         }
-        assertTrue("${theirs.calls}", theirs.calls.containsAll(listOf("arm p2", "delete p2")))
+        host.refresh()
+        waitsForNobody("preps")
+        host.delete(over.copy(id = "p3"))
+        waitsForNobody("preps")
+        // Armed again on the server, and only then they leave: the page read after that, which would tidy up, cannot be read.
+        leavesIn = "arm"
+        theirs.refuse["preps null"] = com.echoledger.mobile.net.ApiException(500, "Server error")
+        host.start(over)
+        waitsForNobody("arm")
+        assertTrue("${theirs.calls}", theirs.calls.containsAll(listOf("delete p3", "arm p2")) && theirs.refuse.isEmpty())
     }
 
     @Test

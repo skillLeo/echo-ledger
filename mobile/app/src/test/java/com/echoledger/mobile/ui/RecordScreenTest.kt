@@ -455,24 +455,28 @@ class RecordScreenTest : ScreenTest() {
         assertFalse(app.graph.recordings.encryptedFile("bad").exists())
     }
 
+    /** It says here what it says in the Library, and not whose it is (MX-180). */
     @Test
     fun `a recording that waits for another account stays until it is discarded, after asking`() {
+        val sentence = "This recording may have been made with another account. You can keep it or delete it."
         runBlocking { app.graph.settings.update { it.copy(account = Owner.of(server.baseUrl, "omar@example.com")) } }
         app.storeRecording(id = "held", state = "queued")
         app.graph.recordings.update("held") { it.copy(owner = Owner.of(server.baseUrl, "ana@example.com")) }
         showRecord()
-        awaitText("1 recording waits for ana@example.com")
+        awaitText(sentence)
+        assertFalse("not whose it is", present("ana@example.com", substring = true))
 
-        compose.onNodeWithText("Discard").click()
-        awaitText("Discard this recording?")
-        compose.onNodeWithText("Keep").click()
-        awaitGone("Discard this recording?")
+        compose.onNodeWithText("Delete").click()
+        awaitText("It was never uploaded, so this phone has the only copy. It can't be brought back.")
+        assertFalse("nor in the question", present("ana@example.com", substring = true))
+        compose.onNodeWithText("Cancel").click()
+        awaitGone("It was never uploaded")
         assertNotNull(app.graph.recordings.get("held"))
 
-        compose.onNodeWithText("Discard").click()
-        awaitText("Discard this recording?")
-        compose.onAllNodesWithText("Discard").onLast().performClick()
-        awaitGone("1 recording waits for ana@example.com")
+        compose.onNodeWithText("Delete").click()
+        awaitText("It was never uploaded")
+        compose.onAllNodesWithText("Delete").onLast().performClick()
+        awaitGone(sentence)
         assertNull(app.graph.recordings.get("held"))
     }
 

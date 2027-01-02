@@ -68,7 +68,9 @@ data class HomeFacts(
     /** A first day's additions (PR-H06); null on any other day. */
     val firstDay: FirstDayInput? = null,
     /** Notifications that need the person (ActivityBadge.notifications): a failed transcript, the limit, an upgrade answer. */
-    val noticesNeedingYou: Int = 0
+    val noticesNeedingYou: Int = 0,
+    /** Of [pending], the ids somebody else made on this phone: each is sent again on its own row, never with the others. */
+    val someoneElses: Set<String> = emptySet()
 )
 
 object HomeModel {
@@ -104,7 +106,8 @@ object HomeModel {
         f.pending.filter {
             it.state == "pending_decision"
         }.sortedByDescending { it.startedAt }.forEach { add(NeedsAction.WaitingDecision(it)) }
-        f.pending.filter { it.state == "failed" }.map { it.id }.takeIf { it.isNotEmpty() }?.let { add(NeedsAction.FailedUploads(it)) }
+        f.pending.filter { it.state == "failed" && it.id !in f.someoneElses }.map { it.id }
+            .takeIf { it.isNotEmpty() }?.let { add(NeedsAction.FailedUploads(it)) }
         val shown = f.library.filter { !it.deleted }
         shown.count { LibraryModel.status(it) == RowStatus.Untranscribed }.takeIf { it > 0 }?.let { add(NeedsAction.Untranscribed(it)) }
         shown.count { LibraryModel.status(it) == RowStatus.Failed }.takeIf { it > 0 }?.let { add(NeedsAction.FailedTranscripts(it)) }

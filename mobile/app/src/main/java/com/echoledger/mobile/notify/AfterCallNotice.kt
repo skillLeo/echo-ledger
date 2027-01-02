@@ -14,6 +14,8 @@ import androidx.core.graphics.drawable.toBitmap
 import com.echoledger.mobile.EchoLedgerApp
 import com.echoledger.mobile.MainActivity
 import com.echoledger.mobile.R
+import com.echoledger.mobile.account.asSeenHere
+import com.echoledger.mobile.account.isReadableHere
 import com.echoledger.mobile.calls.CallChoice
 import com.echoledger.mobile.calls.CallChoice.Pick
 import com.echoledger.mobile.calls.DecisionTimeoutWorker
@@ -88,8 +90,10 @@ object AfterCallNotice {
         val graph = (context.applicationContext as EchoLedgerApp).graph
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val before = prefs.getStringSet(NOTICED, emptySet()).orEmpty()
+        // A call of somebody else stands alone: never in one notice with the calls of the person who is here.
+        val mine = rec.isReadableHere(context)
         val still = (before + rec.id).mapNotNull { id -> if (id == rec.id) rec else graph.recordings.get(id) }
-            .filter { it.state == WAITING && !it.restoredDelete }
+            .filter { it.state == WAITING && !it.restoredDelete && (it.id == rec.id || (mine && it.isReadableHere(context))) }
             .sortedBy { it.endedAt }
         prefs.edit().putStringSet(NOTICED, still.map { it.id }.toSet()).apply()
         return still
@@ -111,11 +115,14 @@ object AfterCallNotice {
             return null
         }
         val words = AppWords.resources(context)
-        val hint = !settings.callChoiceHintShown
-        val shots = if (settings.plan.allows(SCREEN_MOMENTS)) shotsOf(context, rec) else null
+        // What becomes of somebody else's call is no habit of the person who is here: nothing is offered or explained on it,
+        // and the pictures taken during it are not theirs to add.
+        val mine = rec.isReadableHere(context)
+        val hint = !settings.callChoiceHintShown && mine
+        val shots = if (mine && settings.plan.allows(SCREEN_MOMENTS)) shotsOf(context, rec) else null
         // Three actions at most: Add screenshots takes "Always …"'s place, which is offered after another call.
-        val always = CallChoice.alwaysOffer(settings)?.takeIf { !hint && shots == null }
-        runCatching { manager.notify(rec.id.hashCode(), question(context, words, rec, hint, always, quiet, shots)) }
+        val always = CallChoice.alwaysOffer(settings)?.takeIf { mine && !hint && shots == null }
+        runCatching { manager.notify(rec.id.hashCode(), question(context, words, rec.asSeenHere(context), hint, always, quiet, shots)) }
         return when {
             hint -> { s -> s.copy(callChoiceHintShown = true) }
             always != null -> { s -> s.copy(callChoiceAlwaysOffered = true) }
@@ -238,7 +245,7 @@ object AfterCallNotice {
         val title = said(words.getString(R.string.cc_done_transcribing))
         val notification = base(context, quiet = true)
             .setContentTitle(title)
-            .setContentText(said(words.getString(R.string.n_call_line, callCardTitle(words, rec), length(rec))))
+            .setContentText(said(words.getString(R.string.n_call_line, callCardTitle(words, rec.asSeenHere(context)), length(rec))))
             .setLargeIcon(sourceLogo(context, rec))
             .setCategory(NotificationCompat.CATEGORY_PROGRESS)
             .setPublicVersion(base(context, quiet = true).setContentTitle(title).build())

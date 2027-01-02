@@ -26,6 +26,8 @@ import com.echoledger.mobile.data.ShareLinkDto
 import com.echoledger.mobile.data.StorageDto
 import com.echoledger.mobile.data.TranscriptDto
 import com.echoledger.mobile.data.TranscriptViewsDto
+import com.echoledger.mobile.data.asSeenBy
+import com.echoledger.mobile.data.isReadableBy
 import com.echoledger.mobile.net.ApiClient
 import com.echoledger.mobile.net.ApiException
 import com.echoledger.mobile.net.NotPairedException
@@ -99,8 +101,21 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     @Volatile private var waitingReadAt: Long? = null
     val helper: StateFlow<HelperConnection.State> = graph.helper.state
 
-    private val _pending = MutableStateFlow<List<LocalRecording>>(emptyList())
-    val pending: StateFlow<List<LocalRecording>> = _pending.asStateFlow()
+    /** The recordings that wait on this phone as they were read last, in which sign-in that was, and whose. */
+    private class Waiting(val recordings: List<LocalRecording>, val signIns: Long, val whose: Owner?)
+
+    private val _pending = MutableStateFlow(Waiting(emptyList(), 0, null))
+
+    /**
+     * The recordings that wait on this phone, each as the person signed in here may see it ([asSeenBy]), in one step with the
+     * [settings] that say who that is. A sign-in marks those of the person before it on the storage and saves its key then: a list
+     * that was read before it has the same marks here, so that nothing of theirs shows until it is read again.
+     */
+    val pending: StateFlow<List<LocalRecording>> =
+        combine(_pending, settings.map { it.signIns to it.reader }.distinctUntilChanged()) { read, (signIns, reader) ->
+            val all = if (reader == null || read.signIns == signIns) read.recordings else Owner.marked(read.recordings, read.whose, reader)
+            all.map { it.asSeenBy(reader) }
+        }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
     /**
      * This phone's missed recordings (since v1.8): Activity's items with their fix button, only the signed-in account's
@@ -160,7 +175,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         // for every trigger: a newer trigger cancels an older load, so a slow stale read can never overwrite the list.
         viewModelScope.launch {
             combine(graph.recordings.changes, localReload) { _, _ -> Unit }.collectLatest {
-                _pending.value = withContext(Dispatchers.IO) { graph.recordings.all().filter { it.state != "uploaded" } }
+                _pending.value = withContext(Dispatchers.IO) {
+                    // Who is here first, then what waits: a sign-in marks the recordings before its key is there.
+                    val now = graph.settings.current()
+                    val whose = now.account ?: now.serverUrl?.let { Owner.of(it, null) }
+                    Waiting(graph.recordings.all().filter { it.state != "uploaded" }, now.signIns, whose)
+                }
             }
         }
         // Work that changed what the server counts (a call's end, an upload, a delete) reads Activity's number again (UX-08).
@@ -854,7 +874,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             getApplication(),
             sessions = items.mapTo(HashSet()) { it.id },
             localIds = local + items.mapNotNull { it.clientRef },
-            current = settings.value.account
+            reader = settings.value.reader
         )
     }
 
@@ -2686,7 +2706,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     /** Restarts every upload that is waiting out a retry back-off, so opening the app never leaves one stuck. */
     fun retryPending() = viewModelScope.launch(Dispatchers.IO) {
         graph.recordings.all().filter { it.state == "queued" }.forEach { UploadWorker.retryNow(getApplication(), it.id) }
-        com.echoledger.mobile.calls.AddScreenshotsWorker.again(getApplication(), graph.settings.current().account)
+        com.echoledger.mobile.calls.AddScreenshotsWorker.again(getApplication(), graph.settings.current().reader)
         reloadLocal()
     }
 
@@ -2696,21 +2716,35 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val _learn = MutableStateFlow<LearnLanguage?>(null)
     val learn: StateFlow<LearnLanguage?> = _learn.asStateFlow()
 
+    /**
+     * A change of what the waiting recording [id] says of itself: only its own person makes one. The recording as it is after
+     * it; null when it is somebody else's ([isReadableBy]) or gone, and then nothing changes.
+     */
+    private suspend fun changeWords(id: String, change: (LocalRecording) -> LocalRecording): LocalRecording? {
+        val reader = graph.settings.current().reader
+        var theirs = false
+        val now = graph.recordings.update(id) { rec ->
+            theirs = rec.isReadableBy(reader)
+            if (theirs) change(rec) else rec
+        }
+        return now?.takeIf { theirs }
+    }
+
     /** The title typed on a waiting call's card (blank = let the server name it; the server allows 200 characters). */
     fun setPendingTitle(id: String, title: String) = viewModelScope.launch(Dispatchers.IO) {
-        graph.recordings.update(id) { it.copy(title = title.trim().take(200).ifBlank { null }) } ?: return@launch
+        changeWords(id) { it.copy(title = title.trim().take(200).ifBlank { null }) } ?: return@launch
         reloadLocal()
     }
 
     /** The client chosen on a waiting call's card (null = no client). */
     fun setPendingClient(id: String, clientId: String?) = viewModelScope.launch(Dispatchers.IO) {
-        graph.recordings.update(id) { it.copy(clientId = clientId, pickedFile = null) } ?: return@launch
+        changeWords(id) { it.copy(clientId = clientId, pickedFile = null) } ?: return@launch
         reloadLocal()
     }
 
     /** The language chip of a waiting recording: Keep transcribes in it. */
     fun setPendingLanguage(id: String, language: String?) = viewModelScope.launch(Dispatchers.IO) {
-        val updated = graph.recordings.update(id) { it.copy(language = Languages.canonical(language)) } ?: return@launch
+        val updated = changeWords(id) { it.copy(language = Languages.canonical(language)) } ?: return@launch
         reloadLocal()
         val client = updated.clientId?.let { cid -> _clients.value.firstOrNull { it.id == cid } }
         val question = client?.let { Languages.learnPrompt(it.name, it.language, updated.language) }
@@ -2737,7 +2771,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
      * [transcribe] false keeps the audio only (Save all as audio only, 2.0.5); null leaves the server's default.
      */
     fun decide(id: String, keep: Boolean, title: String? = null, transcribe: Boolean? = null) = viewModelScope.launch(Dispatchers.IO) {
-        if (keep && title != null) graph.recordings.update(id) { it.copy(title = title.trim().take(200).ifBlank { null }) }
+        if (keep && title != null) changeWords(id) { it.copy(title = title.trim().take(200).ifBlank { null }) }
         Decisions.apply(getApplication(), id, keep, transcribe)
         reloadLocal()
         // A decided call the server counted (it had its session) leaves Activity's number.

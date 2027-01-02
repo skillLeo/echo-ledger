@@ -28,6 +28,12 @@ data class Owner(val server: String, val email: String? = null) {
     fun label(): String = email ?: server.removePrefix("https://").removePrefix("http://")
 
     companion object {
+        /**
+         * Whoever holds a phone on which nobody has ever been signed in ([com.echoledger.mobile.data.AppSettings.reader]): what has
+         * no account there is theirs, for nobody else can have made it ([mayRead]). No account of anybody, and never stored.
+         */
+        val NOBODY_YET = Owner("")
+
         fun of(server: String, email: String?): Owner =
             Owner(server.trim().trimEnd('/'), email?.trim()?.lowercase()?.takeIf { it.isNotEmpty() })
 
@@ -40,17 +46,12 @@ data class Owner(val server: String, val email: String? = null) {
         /** Whether a waiting recording (its [owner], null = the current account's) may upload while [current] is signed in. */
         fun mayUpload(owner: Owner?, current: Owner?): Boolean = owner == null || (current != null && owner.mayUploadAs(current))
 
-        /** The Record tab's line for recordings that wait for another account. */
-        fun waitingLine(count: Int, owner: Owner): String {
-            val what = if (count == 1) "1 recording waits" else "$count recordings wait"
-            return "$what for ${owner.label()}: sign in as that account to send them. They stay on this phone until then."
-        }
-
-        /** The question before discarding recordings that wait for another account. */
-        fun discardTitle(count: Int): String = if (count == 1) "Discard this recording?" else "Discard these $count recordings?"
-
-        fun discardLine(owner: Owner): String =
-            "They were made under ${owner.label()} and were never sent. Discarded, they are deleted from this phone for good."
+        /**
+         * Whether [reader], the person signed in on this phone (null: nobody is; before the first sign-in [NOBODY_YET]), may read the
+         * words of a recording that waits on it (its [owner], as in [mayUpload]): only of their own. Of one known by its server alone
+         * nobody can tell whose it is. The computer's rule (`may_read`); it shows nothing but the sign-in page before the first one.
+         */
+        fun mayRead(owner: Owner?, reader: Owner?): Boolean = reader != null && sure(owner) && mayUpload(owner, reader)
 
         /** The account a waiting recording waits for, when it is not the one signed in now; null when it may upload. */
         fun heldFor(owner: Owner?, current: Owner?): Owner? = owner?.takeUnless { mayUpload(it, current) }
@@ -73,6 +74,12 @@ data class Owner(val server: String, val email: String? = null) {
         fun stampUnsure(recordings: List<LocalRecording>, previous: Owner?, next: Owner): List<LocalRecording> {
             if (previous == null || sure(previous) || !previous.mayUploadAs(next)) return emptyList()
             return recordings.filter { it.owner == null && it.clientId != null }.map { it.copy(owner = previous) }
+        }
+
+        /** [recordings] with the owners that a sign-in as [next] after [previous] gives them ([stamp], [stampUnsure]). */
+        fun marked(recordings: List<LocalRecording>, previous: Owner?, next: Owner): List<LocalRecording> {
+            val theirs = (stamp(recordings, previous, next) + stampUnsure(recordings, previous, next)).associateBy { it.id }
+            return recordings.map { theirs[it.id] ?: it }
         }
 
         /**

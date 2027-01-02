@@ -20,6 +20,21 @@ class OwnerTest {
     )
 
     @Test
+    fun `the words of a waiting recording are for its own person alone`() {
+        fun read(owner: Owner?, reader: Owner?) = Owner.mayRead(owner, reader)
+        assertTrue("her own", read(ana, ana))
+        assertFalse("another person's", read(ana, omar))
+        assertTrue("no account of its own: the one that is here", read(null, omar))
+        assertTrue("also while that one's email is not known yet", read(null, serverOnly))
+        assertFalse("her own, but nobody knows yet who is here", read(ana, serverOnly))
+        for (reader in listOf(ana, omar, serverOnly)) assertFalse("nobody can tell whose it is", read(serverOnly, reader))
+        for (owner in listOf(ana, serverOnly, null)) assertFalse("nobody is signed in", read(owner, null))
+        assertTrue("nobody ever was: whoever holds the phone", read(null, Owner.NOBODY_YET))
+        for (owner in listOf(ana, serverOnly)) assertFalse("but never what an account made", read(owner, Owner.NOBODY_YET))
+        assertFalse("the same email on another server", read(ana, Owner.of("https://other.example.com", "ana@example.com")))
+    }
+
+    @Test
     fun `an account is its server and its email, written one way`() {
         assertEquals(Owner("https://ledger.example.com", "ana@example.com"), ana)
         assertEquals("ana@example.com", ana.label())
@@ -123,15 +138,14 @@ class OwnerTest {
         }
     }
 
+    /** What a sign-in writes to the recordings on the phone, for a list that was read before it. */
     @Test
-    fun `the Record tab says who they wait for`() {
-        assertEquals(
-            "2 recordings wait for ana@example.com: sign in as that account to send them. They stay on this phone until then.",
-            Owner.waitingLine(2, ana)
-        )
-        assertTrue(Owner.waitingLine(1, ana).startsWith("1 recording waits"))
-        assertEquals("Discard these 2 recordings?", Owner.discardTitle(2))
-        assertEquals("Discard this recording?", Owner.discardTitle(1))
-        assertTrue(Owner.discardLine(ana).contains("ana@example.com"))
+    fun `a list read before a sign-in gets the owners that the sign-in gives its recordings`() {
+        val read = listOf(rec("free"), rec("filed", project = "p"), rec("his", omar))
+        fun owners(previous: Owner?, next: Owner) = Owner.marked(read, previous, next).map { it.owner }
+        assertEquals("somebody else", listOf(ana, ana, omar), owners(ana, omar))
+        assertEquals("the same person", listOf(null, null, omar), owners(ana, ana))
+        assertEquals("the first person", listOf(null, null, omar), owners(null, ana))
+        assertEquals("nobody can say: only what is in a project", listOf(null, serverOnly, omar), owners(serverOnly, ana))
     }
 }

@@ -222,4 +222,6 @@
     <!-- A tap that came through another app's window was dropped: why (a toast has two lines). -->
     <string name="v2_tap_covered_window">Something is covering this button. Turn off the screen filter and tap again.</string>
     <string name="v2_tap_covered">Another app covers EchoLedger, so taps don\'t work. Turn off screen filters.</string>
+    <!-- A recording that waits on this phone and was made with another account: in the place of its words (MX-180). -->
+    <string name="v2_someone_elses">This recording may have been made with another account. You can keep it or delete it.</string>
 </resources>

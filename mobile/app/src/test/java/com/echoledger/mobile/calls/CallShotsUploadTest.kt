@@ -13,9 +13,13 @@ import com.echoledger.mobile.testsupport.AppTest
 import com.echoledger.mobile.testsupport.FakeServer
 import com.echoledger.mobile.testsupport.pairLocally
 import com.echoledger.mobile.testsupport.storeRecording
+import com.echoledger.mobile.util.AppClock
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.security.MessageDigest
+import java.time.Duration
+import java.time.Instant
+import java.time.ZoneOffset
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.runBlocking
 import mockwebserver3.RecordedRequest
@@ -53,6 +57,7 @@ class CallShotsUploadTest : AppTest() {
     @After
     fun reset() {
         CallPictures.ours = CallShots { emptyList() }
+        AppClock.reset()
     }
 
     private fun field(request: RecordedRequest, name: String): String = Regex("name=\"$name\"\\r\\n(?:[^\\r\\n]+\\r\\n)*\\r\\n([^\\r\\n]*)")
@@ -200,6 +205,7 @@ class CallShotsUploadTest : AppTest() {
     /** Written by an older version, which named nobody: whoever is here, and from the next sign-in on the person before. */
     @Test
     fun aPickOfAnOlderVersionBelongsToWhoWasHereWhenSomebodyElseSignsIn() {
+        val start = AppClock.millis() - 3_600_000
         val line = "$start,60000\n${start + 1_000},1000,file:///b,c.png"
         app.getSharedPreferences("call_shots", 0).edit().putString("wanted:old", line).commit()
         val picked = CallShotsStore.Wanted(start, 60_000, listOf(CallShot(Uri.parse("file:///b,c.png"), start + 1_000, 1_000)))
@@ -215,6 +221,24 @@ class CallShotsUploadTest : AppTest() {
         assertEquals(picked.copy(owner = ana, sessionId = session), CallShotsStore.wanted(app, "old"))
     }
 
+    /** Nobody came back for them: 90 days after the tap they are forgotten, and with them whose they were. */
+    @Test
+    fun picksAreForgottenAfter90Days() {
+        val tapped = Instant.parse("2026-11-01T10:00:00Z")
+        fun after(days: Long, ms: Long = 0) = AppClock.fix(tapped.plus(Duration.ofDays(days)).plusMillis(ms), ZoneOffset.UTC)
+        val shot = listOf(CallShot(Uri.parse("file:///b.png"), start, 0))
+        after(0)
+        // Of a call of long ago: the tap counts.
+        CallShotsStore.want(app, "call-8", start, 60_000, shot, owner = Owner.of(server.baseUrl, "ana@example.com"))
+        after(90)
+        CallShotsStore.waits(app, "call-8", session)
+        assertEquals(setOf("call-8"), CallShotsStore.picks(app).keys)
+
+        after(90, ms = 1)
+        assertEquals(emptySet<String>(), CallShotsStore.picks(app).keys)
+        assertEquals("nothing of it is left", emptyMap<String, Any>(), app.getSharedPreferences("call_shots", 0).all)
+    }
+
     /** After a sync: what was kept for recordings gone from the Library (the bin's included) and the phone goes. */
     @Test
     fun aSyncForgetsWhatWasKeptForRecordingsGoneForGood() {
@@ -227,7 +251,7 @@ class CallShotsUploadTest : AppTest() {
         val (here, other) = listOf("here@example.com", "other@example.com").map { Owner.of(server.baseUrl, it) }
         CallShotsStore.want(app, "call-own", start, 60_000, shot, owner = here)
         CallShotsStore.want(app, "call-theirs", start, 60_000, shot, owner = other)
-        CallShotsStore.prune(app, sessions = setOf(session), localIds = setOf("call-6"), current = here)
+        CallShotsStore.prune(app, sessions = setOf(session), localIds = setOf("call-6"), reader = here)
         assertEquals(setOf("file:///a.png"), CallShotsStore.added(app, session))
         assertEquals(emptySet<String>(), CallShotsStore.added(app, "01JGONEFORGOOD000000000000"))
         assertTrue(!CallShotsStore.dismissed(app, "01JGONEFORGOOD000000000000"))

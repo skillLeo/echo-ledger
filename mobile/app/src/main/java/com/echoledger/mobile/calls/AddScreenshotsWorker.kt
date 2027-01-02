@@ -25,11 +25,11 @@ class AddScreenshotsWorker(context: Context, params: WorkerParameters) : Corouti
         val localId = inputData.getString(KEY_LOCAL) ?: return Result.success()
         val sessionId = inputData.getString(KEY_SESSION) ?: return Result.success()
         // Who is here, then whose the pictures are, then the key of that very sign-in: a sign-in marks what was picked before it,
-        // and saves its key only then. The rule of an upload.
+        // and saves its key only then. Theirs surely, as the words of a recording are ([Owner.mayRead]).
         val graph = (applicationContext as EchoLedgerApp).graph
         val settings = graph.settings.current()
         val wanted = CallShotsStore.wanted(applicationContext, localId) ?: return Result.success()
-        val theirs = Owner.heldFor(wanted.owner, settings.account) == null
+        val theirs = Owner.mayRead(wanted.owner, settings.reader)
         val api = if (theirs) RecordingOwner(settings).key({ graph.api() }, { graph.settings.current() }) else null
         if (api == null) {
             // No picture is read, none goes, none is lost, and no try is used up: they go when their person is back ([again]).
@@ -62,14 +62,15 @@ class AddScreenshotsWorker(context: Context, params: WorkerParameters) : Corouti
             WorkManager.getInstance(context).enqueueUniqueWork(workName(localId), policy, request)
         }
 
-        /** Somebody has signed in, or the app was opened: pictures that waited for [current], who is here now, go. */
-        fun again(context: Context, current: Owner?) = CallShotsStore.picks(context).forEach { (localId, pick) ->
-            val sessionId = pick.sessionId?.takeIf { Owner.heldFor(pick.owner, current) == null }
+        /** Somebody has signed in, or the app has started or was opened: pictures that waited for [reader], who is here now, go. */
+        fun again(context: Context, reader: Owner?) = CallShotsStore.picks(context).forEach { (localId, pick) ->
+            val sessionId = pick.sessionId?.takeIf { Owner.mayRead(pick.owner, reader) }
             sessionId?.let { enqueue(context, localId, it, ExistingWorkPolicy.KEEP) }
         }
 
         /** The recording [localId] reached the server as [sessionId]: its pictures go now if Add was tapped. */
         fun uploaded(context: Context, localId: String, sessionId: String) {
+            CallShotsStore.wentUp(context, localId)
             if (CallShotsStore.wanted(context, localId) != null) enqueue(context, localId, sessionId)
         }
 

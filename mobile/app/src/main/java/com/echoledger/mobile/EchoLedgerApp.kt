@@ -71,6 +71,8 @@ class EchoLedgerApp : Application() {
         )
         Notifications.createChannels(this)
         graph.helper.autoConnect()
+        // What is drawn of a call under way names its caller only to the person it began under.
+        com.echoledger.mobile.recording.RunningCall.follow(this)
         // This phone's Live Assist card comes and goes with its session.
         com.echoledger.mobile.overlay.AssistCardWindow.follow(this, graph.scope)
         // Auto-record comes back on by itself after an update or a restart, without the app being opened.
@@ -91,6 +93,8 @@ class EchoLedgerApp : Application() {
                 }
                 // A sign-out that was cut off when the app closed in the middle of it.
                 runCatching { com.echoledger.mobile.account.LastPerson.finish(this@EchoLedgerApp) }
+                // Pictures picked for a call that wait for whoever is here, and those that nobody came back for.
+                runCatching { com.echoledger.mobile.calls.AddScreenshotsWorker.again(this@EchoLedgerApp, graph.settings.current().reader) }
                 // A sign-in that is over here and that its server could not be told of yet.
                 runCatching { com.echoledger.mobile.net.SignOutWorker.ifNeeded(this@EchoLedgerApp) }
             }
