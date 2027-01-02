@@ -1654,6 +1654,12 @@ class ApiClient(
         return call(request("clients/${segment(id)}").patch(body).build(), ClientResponse.serializer())!!.data
     }
 
+    /** `PATCH /api/clients/{id}` with `link_yes` (2.0.0-dt): its share links also show what came into it by itself. */
+    suspend fun setProjectLinkYes(id: String, yes: Boolean): ClientDto {
+        val body = buildJsonObject { put("link_yes", yes) }.toString().toRequestBody(jsonType)
+        return call(request("clients/${segment(id)}").patch(body).build(), ClientResponse.serializer())!!.data
+    }
+
     /** `PATCH /api/clients/{id}` with `ai_notes`: call notes and memory after each call for this client. */
     suspend fun setClientAiNotes(id: String, on: Boolean) {
         val body = buildJsonObject { put("ai_notes", on) }.toString().toRequestBody(jsonType)

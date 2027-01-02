@@ -456,7 +456,14 @@ data class CreateSessionRequest(
      */
     @OptIn(ExperimentalSerializationApi::class)
     @EncodeDefault(EncodeDefault.Mode.NEVER)
-    val transcribe: Boolean? = null
+    val transcribe: Boolean? = null,
+    /**
+     * A person picked this project for this recording (2.0.0-dt), so the project's share links show it. Left out when false:
+     * then it came in by itself, and they show it only after the project's yes ([com.echoledger.mobile.ui.LinkYes]).
+     */
+    @OptIn(ExperimentalSerializationApi::class)
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
+    @SerialName("client_picked") val clientPicked: Boolean = false
 )
 
 @Serializable
@@ -514,7 +521,14 @@ data class FinishSessionRequest(
      */
     @OptIn(ExperimentalSerializationApi::class)
     @EncodeDefault(EncodeDefault.Mode.NEVER)
-    val transcribe: Boolean? = null
+    val transcribe: Boolean? = null,
+    /**
+     * A person picked this project for this recording (2.0.0-dt), so the project's share links show it. Left out when false:
+     * then it came in by itself, and they show it only after the project's yes ([com.echoledger.mobile.ui.LinkYes]).
+     */
+    @OptIn(ExperimentalSerializationApi::class)
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
+    @SerialName("client_picked") val clientPicked: Boolean = false
 )
 
 /** Caller names (since v1.2): who a recording was with and where the phone saw the name. */
@@ -1178,7 +1192,16 @@ data class ProjectMemberDto(
 
 /** `GET /api/clients/{id}/members` (since 2.0.0-bp): everyone besides you, and the open links that open it. */
 @Serializable
-data class ProjectMembersResponse(val people: List<ProjectMemberDto> = emptyList(), val links: List<ShareLinkDto> = emptyList())
+data class ProjectMembersResponse(
+    val people: List<ProjectMemberDto> = emptyList(),
+    val links: List<ShareLinkDto> = emptyList(),
+    /** Since 2.0.0-dt: its links also show what came in by itself; null from an older server. */
+    @SerialName("link_yes") val linkYes: Boolean? = null,
+    /** How many recordings right in it wait for that yes; 0 once it is said. */
+    @SerialName("link_waits") val linkWaits: Int = 0,
+    /** One waits, or a caller, a rule or a request link may bring one. */
+    @SerialName("link_asks") val linkAsks: Boolean = false
+)
 
 @Serializable
 data class ShareResponse(val data: ShareLinkDto)
@@ -1340,7 +1363,9 @@ data class ClientDto(
     /** Since 2.0.0-cd: its documents, images and pasted instructions. */
     @SerialName("file_count") val fileCount: Int = 0,
     /** Since 2.0.0-cd: the newest recording, file or submission in it (ISO-8601), or null; Last activity sorts by it. */
-    @SerialName("last_activity_at") val lastActivityAt: String? = null
+    @SerialName("last_activity_at") val lastActivityAt: String? = null,
+    /** Since 2.0.0-dt: its share links also show what came into it by itself; null from an older server. */
+    @SerialName("link_yes") val linkYes: Boolean? = null
 )
 
 /**

@@ -82,7 +82,7 @@ object FileImport {
     fun isVideo(picked: Picked): Boolean =
         picked.mime.startsWith("video/") || picked.name.lowercase().let { it.endsWith(".mp4") || it.endsWith(".webm") }
 
-    /** Imports [files] and queues their uploads. Runs on the caller's (background) thread. */
+    /** Imports [files] into the project a person picked for them, and queues their uploads. Runs on the caller's (background) thread. */
     fun import(context: Context, graph: AppGraph, files: List<Picked>, clientId: String?, language: String?): Summary {
         val imported = mutableListOf<String>()
         var duplicates = 0
@@ -124,6 +124,7 @@ object FileImport {
             id = id,
             sourceApp = SourceApp.VOICE_NOTE.wire,
             clientId = clientId,
+            pickedClient = clientId,
             startedAt = now.minusMillis(durationMs).toString(),
             endedAt = now.toString(),
             durationMs = durationMs,

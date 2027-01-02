@@ -121,8 +121,16 @@ data class LocalRecording(
      * Whose file our user picked for the call while it ran (madad). Right before each try to send it the phone looks who else
      * can see that file ([com.echoledger.mobile.net.PickedFile]). Null: nobody's, or it was filed by hand since.
      */
-    val pickedFile: String? = null
+    val pickedFile: String? = null,
+    /**
+     * The project a person picked for this recording, on its card or as they imported it; null for the one of Custom words, which
+     * nobody picked for it. Kept as the project, not as a yes: filed somewhere else since, it is not picked any more ([isPicked]).
+     */
+    val pickedClient: String? = null
 )
+
+/** Whether a person picked the project this recording is in (`client_picked`, docs/API.md). */
+val LocalRecording.isPicked: Boolean get() = clientId != null && clientId == pickedClient
 
 /** Whether [reader] ([AppSettings.reader]) may read what this recording says of itself ([com.echoledger.mobile.core.Owner.mayRead]). */
 fun LocalRecording.isReadableBy(reader: com.echoledger.mobile.core.Owner?): Boolean =
@@ -139,6 +147,7 @@ fun LocalRecording.asSeenBy(reader: com.echoledger.mobile.core.Owner?): LocalRec
     copy(
         title = null,
         clientId = null,
+        pickedClient = null,
         pickedFile = null,
         callerName = null,
         callerSource = null,

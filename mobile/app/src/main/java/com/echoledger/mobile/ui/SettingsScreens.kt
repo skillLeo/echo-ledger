@@ -886,9 +886,12 @@ private fun LiveCaptionsCard(vm: MainViewModel, settings: AppSettings) {
 @Composable
 private fun ClientKeytermsCard(vm: MainViewModel, settings: AppSettings) {
     val clients by vm.clients.collectAsState()
+    val question = rememberLinkQuestion(vm)
+    ClassicLinkQuestion(question)
     SectionCard {
         Text("Project keyterms", fontWeight = FontWeight.SemiBold)
         Text("Names and jargon of the selected project improve accuracy.", color = Brand.Muted, fontSize = 12.sp)
+        Text(newRecordingsLine(clients), color = Brand.Muted, fontSize = 12.sp)
         // P-052: radios TalkBack hears as such, with which one is chosen, each a full 48 dp row ("●"/"○" were text).
         Column(Modifier.selectableGroup()) {
             (listOf(null) + clients).forEach { client ->
@@ -897,7 +900,10 @@ private fun ClientKeytermsCard(vm: MainViewModel, settings: AppSettings) {
                     Modifier.fillMaxWidth().heightIn(min = 48.dp).selectable(
                         selected = chosen,
                         role = Role.RadioButton,
-                        onClick = { vm.updateSettings { it.copy(clientId = client?.id) } }
+                        onClick = {
+                            vm.updateSettings { it.copy(clientId = client?.id) }
+                            question.projectChosen(client?.id)
+                        }
                     ),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
