@@ -130,6 +130,14 @@ describe('the field', function (): void {
         expect(regionStored())->toBe('eu');
     });
 
+    it('keeps Europe on every other way to save too: nobody was asked there', function (): void {
+        WebProof::remember();
+        $page = regionPage(more: ['retention_days' => 45])->instance();
+
+        (new ReflectionMethod($page, 'persist'))->invoke($page, app(SettingsRepository::class));
+        expect(regionStored())->toBe('eu')->and(app(SettingsRepository::class)->retentionDays())->toBe(45);
+    });
+
     it('refuses a place that is none', function (): void {
         WebProof::remember();
         regionPage('moon')->call('save')->assertHasFormErrors(['assemblyai_region']);
@@ -165,7 +173,9 @@ describe('the red line', function (): void {
 
         expect(array_values($without))->toBe([]);
         $this->get('/admin')->assertSee('Our privacy page is wrong right now.')->assertSee('It says that AssemblyAI hears our sound in Europe. The data region is set to the United States.')
-            ->assertSee('Open the data region')->assertSee(e(Settings::getUrl(['tab' => 'recording'], panel: 'admin')), false)->assertSee('role="alert"', false);
+            ->assertSee('Open the data region')->assertSee(e(Settings::getUrl(['tab' => 'recording'], panel: 'admin')), false)->assertSee('role="alert"', false)
+            // The one design for every such problem.
+            ->assertSeeInOrder(['data-region-problem', 'data-problem-line'], false);
     });
 
     it('is not there while sound goes to Europe, and goes away with the setting', function (): void {
