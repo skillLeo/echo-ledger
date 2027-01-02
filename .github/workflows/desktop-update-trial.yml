@@ -26,9 +26,9 @@ on:
         description: Only builds of this branch or tag (empty is any)
         default: ''
       from:
-        description: The public version that is installed first
+        description: The version that is installed first (1.6.0 - a development build of 25 December, Apple silicon only)
         type: choice
-        options: ['2.4.0', '2.3.4']
+        options: ['2.4.0', '2.3.4', '1.6.0']
         default: '2.4.0'
   push:
     branches: ['fix/LA-03']
@@ -79,7 +79,9 @@ jobs:
           case "$FROM" in
             2.4.0) setup=3799830dead14bcc3b8a1b595021cdeb18deb35c170b2b6cb60c360600cfdd06 apple_sum=0f3cf3806dc371f2a60408f82187db4a237fd583115cddb039ead5cd48d342e7 intel_sum=d411dc42230693a74e12c40bb34587ef797aecda21f29892ddd53060d21875cb ;;
             2.3.4) setup=bbd12780482d81d7a57af77d944faea12716e9417d344dcba7ab1c5f800e3fff apple_sum=22e90810285cfd367812e5ac789cd5dc02559bb4b0a0d2e2558fc0f8ce7de683 intel_sum=fef029eea7d0e2700d409adc1b953a08b62873f889f7a0400b982c81df1da138 ;;
-            *) echo "::error::from is 2.4.0 or 2.3.4"; exit 1 ;;
+            # Never released: its file is the artifact of its own run, and the next job compares the app's code signature hash.
+            1.6.0) setup=0 apple_sum=0 intel_sum=0; [ "$PARTS" = apple ] || { echo "::error::1.6.0 is there for Apple silicon only"; exit 1; } ;;
+            *) echo "::error::from is 2.4.0, 2.3.4 or 1.6.0"; exit 1 ;;
           esac
           for sum in "$setup" "$apple_sum" "$intel_sum"; do
             case "$sum" in *[!0-9a-f]*|'') echo "::error::the SHA-256 of a public file of $FROM is missing"; exit 1 ;; esac
@@ -124,6 +126,8 @@ jobs:
             {runner: "macos-15-intel", label: "macOS 15 (Intel)", artifact: "EchoLedger-mac-intel", run: $intel,
              old: "EchoLedger-Mac-Intel.dmg", sum: $intel_sum}
           ] | map(select(.run != ""))')
+          # A computer that still has 1.6.0 may have a newer macOS: that one is tried on macOS 26 as well.
+          if [ "$FROM" = 1.6.0 ]; then macs=$(jq -c '. + [.[0] | .runner = "macos-26" | .label = "macOS 26 (Apple silicon)"]' <<< "$macs"); fi
           echo "macs=$macs" >> "$GITHUB_OUTPUT"
           echo "From $FROM. Commit $COMMIT${REF:+ of $REF}, runs: Windows ${windows:-not tried}, Mac Apple silicon ${apple:-not tried}, Mac Intel ${intel:-not tried}." | tee -a "$GITHUB_STEP_SUMMARY"
 
@@ -223,9 +227,22 @@ jobs:
         env:
           FILE: ${{ matrix.old }}
           SUM: ${{ matrix.sum }}
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
         run: |
-          curl -fsSL -o old.dmg "$OLD_FILES/$FILE"
-          echo "$SUM  old.dmg" | shasum -a 256 -c -
+          if [ "$FROM" = 1.6.0 ]; then
+            gh run download 51812606929 -n EchoLedger-mac-apple-silicon -D old160
+            mv "$(find old160 -name '*.dmg' | head -n 1)" old.dmg
+            mkdir mount160 && hdiutil attach -nobrowse -readonly -mountpoint mount160 old.dmg > /dev/null
+            codesign -dvvv mount160/EchoLedger.app 2>&1 | grep '^CDHash=' | tee -a "$GITHUB_STEP_SUMMARY"
+            codesign -dvvv mount160/EchoLedger.app 2>&1 | grep -qx 'CDHash=12cab73f7339c916277721cc2d629fd4e359c47c' || { echo "::error::Not the build that is meant"; exit 1; }
+            hdiutil detach mount160 > /dev/null
+            # The new file is the one people get.
+            echo "0f3cf3806dc371f2a60408f82187db4a237fd583115cddb039ead5cd48d342e7  $(find new -name '*.dmg' | head -n 1)" | shasum -a 256 -c -
+          else
+            curl -fsSL -o old.dmg "$OLD_FILES/$FILE"
+            echo "$SUM  old.dmg" | shasum -a 256 -c -
+          fi
 
       - name: A virtual sound card (BlackHole)
         run: |
