@@ -151,41 +151,56 @@ final class VoiceNames
     }
 
     /**
-     * What the project of [$session] remembers once somebody kept the names of this recording for it. Each label has the name that
-     * was given at it last; the one before stays too, under itself, because two people can both have been "Speaker 1" in two
-     * recordings. Only a name that stood at the same voice of this recording goes, when it is corrected or taken away. Whoever is
-     * named at a track of a file ([hasOwnTracks]) is somebody the project knows, and never the person's own name.
+     * What the project of [$session] remembers once somebody kept the names of this recording for it: everybody who stands in it.
+     * A name that is new here takes its label, and whoever had that in another recording stays beside it, because two people can
+     * both have been "Speaker 1". One that was there before is only added, it can be old. One that was corrected or taken away
+     * here goes again, unless another recording has it. At a track of a file ([hasOwnTracks]) everybody is just somebody the
+     * project knows, and never the person's own name.
      *
      * @param  array<string, string>  $stood  the names that stood in this recording
-     * @param  array<string, string>  $given  those that stand in it now
-     * @param  list<string>  $blank  the labels whose field is empty now
+     * @param  array<string, string>  $stands  those that stand in it now
      * @return array<string, string>
      */
-    public static function remembered(CaptureSession $session, array $stood, array $given, array $blank): array
+    public static function remembered(CaptureSession $session, array $stood, array $stands): array
     {
         $known = self::known($session);
-        $isNoPlace = static fn (string $label): bool => self::isTrack($label) && ! self::hasOwnTracks($session);
-        $keep = static fn (array $known, string $name): array => self::names([$name]) === [] || count($known) >= self::PEOPLE ? $known : $known + [$name => $name];
-        foreach ($blank as $label) {
-            if (self::isTrack($label) && isset($stood[$label]) && ! $isNoPlace($label)) {
-                unset($known[$label]);
-            }
-            $known = array_filter($known, static fn (string $name, int|string $at): bool => $name !== ($stood[$label] ?? null) || self::isTrack((string) $at), ARRAY_FILTER_USE_BOTH);
-        }
-        foreach ($given as $label => $name) {
-            if ($isNoPlace((string) $label)) {
-                $known = $keep($known, $name);
-
+        $isPlace = static fn (int|string $label): bool => self::hasOwnTracks($session) || ! self::isTrack((string) $label);
+        $isMine = static fn (int|string $label): bool => $label === self::me() && $isPlace($label);
+        foreach (array_diff_assoc($stood, $stands) as $label => $gone) {
+            if (! $isMine($label) && self::isInAnother($gone, $session)) {
                 continue;
             }
-            $last = $known[$label] ?? $name;
-            $known[$label] = $name;
-            if ($last !== $name && $last !== ($stood[$label] ?? null)) {
-                $known = $keep($known, $last);
+            // Wherever it is kept, but at a track only when it stood at that one here.
+            $known = array_filter($known, static fn (string $name, int|string $at): bool => $name !== $gone || self::isTrack((string) $at), ARRAY_FILTER_USE_BOTH);
+            if ($isPlace($label) && ($known[$label] ?? null) === $gone) {
+                unset($known[$label]);
+            }
+        }
+        foreach ($stands as $label => $name) {
+            $last = $known[$label] ?? null;
+            $beside = $name;
+            if ($isPlace($label) && ($last === null || ($stood[$label] ?? null) !== $name)) {
+                $known[$label] = $name;
+                $beside = $last;
+            }
+            if ($beside !== null && ! $isMine($label) && ! in_array($beside, $known, true) && self::names([$beside]) !== [] && count($known) < self::PEOPLE) {
+                $known[$beside] = $beside;
             }
         }
 
         return $known;
+    }
+
+    /** Whether another recording of the project has [$name], in the text it shows or in another version: then it is known from there. */
+    private static function isInAnother(string $name, CaptureSession $session): bool
+    {
+        $others = $session->newQueryWithoutScopes()->where('client_id', $session->client_id)->whereKeyNot($session->getKey());
+        $names = [
+            ...$others->clone()->whereNotNull('speaker_names')->toBase()->pluck('speaker_names'),
+            ...DB::table('transcripts')->whereIn('capture_session_id', $others->clone()->select('id'))->whereNotNull('meta->'.self::KEPT)->pluck('meta->'.self::KEPT.' as names'),
+        ];
+
+        return array_any($names, static fn (mixed $of): bool => in_array($name, (array) json_decode((string) $of, true), true));
     }
 
     /**

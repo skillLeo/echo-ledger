@@ -453,6 +453,7 @@ final class TranscriptEditor
                 throw new ApiError(409, 'transcript_replaced', 'This recording has a newer version of its text now. Nothing was changed.', ['transcript' => new TranscriptResource($newer)]);
             }
             $current = $before = $now->speaker_names ?? [];
+            $blank = [];
             foreach ($names as $label => $name) {
                 $label = SessionMarkers::cleanText((string) $label);
                 if ($label === null) {
@@ -461,7 +462,11 @@ final class TranscriptEditor
                 $clean = SessionMarkers::cleanText($name);
                 if ($clean !== null && $clean !== $label) {
                     $current[$label] = mb_substr($clean, 0, self::MAX_SPEAKER_CHARS);
-                } elseif (! VoiceNames::staysWithout($label, $now, $isAnswer)) {
+
+                    continue;
+                }
+                $blank[$label] = true;
+                if (! VoiceNames::staysWithout($label, $now, $isAnswer)) {
                     unset($current[$label]);
                 } elseif ($isAnswer || ($current[$label] ?? null) !== null) {
                     $current[$label] = '';
@@ -470,9 +475,9 @@ final class TranscriptEditor
             $now->update(['speaker_names' => $current === [] ? null : $current]);
             $client = $rememberForClient ? $now->client()->lockForUpdate()->first() : null;
             if ($client !== null) {
-                $stood = array_filter(array_replace(VoiceNames::byItself($now->setRelation('client', $client)), $before), filled(...));
-                $blank = array_map(strval(...), array_keys(array_filter($names, static fn (?string $name): bool => SessionMarkers::cleanText($name) === null)));
-                $remembered = VoiceNames::remembered($now, $stood, array_filter($current, filled(...)), $blank);
+                $own = VoiceNames::byItself($now->setRelation('client', $client));
+                $stood = array_filter(array_replace($own, $before), filled(...));
+                $remembered = VoiceNames::remembered($now, $stood, array_diff_key(array_filter(array_replace($own, $current), filled(...)), $blank));
                 $client->update(['speaker_names' => $remembered === [] ? null : $remembered]);
             }
         });

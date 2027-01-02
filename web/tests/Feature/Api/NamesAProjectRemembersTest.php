@@ -305,13 +305,20 @@ describe('the people of a project', function () {
             ->and($this->project->fresh()->speaker_names)->toMatchArray(['Speaker 1' => 'Ahmed', 'Client' => 'Omar']);
     });
 
-    it('have the name as it was corrected, and not the mistake too', function () {
+    it('have the name as it was corrected, and not the mistake too', function (bool $isImproved) {
+        // Somebody of that name in another project is nobody here.
+        ($this->recording)($this->room, ['client_id' => Client::factory()->create(['user_id' => $this->device->user_id])->id, 'speaker_names' => ['Speaker 1' => 'Ahmd']]);
         $first = ($this->recording)($this->room);
         ($this->name)($first, ['Speaker 1' => 'Ahmd'], true);
+        if ($isImproved) {
+            // The mistake stands in the version of before too, and was chosen again.
+            app(Retranscriber::class)->choose(($this->version)($first, $this->room));
+            ($this->name)($first, ['Speaker 1' => 'Ahmd'], true);
+        }
         ($this->name)($first, ['Speaker 1' => 'Ahmed'], true);
 
         expect(($this->asks)(($this->recording)($this->room))[1])->toBe(['Ahmed']);
-    });
+    })->with(['at once' => false, 'in another version of the text' => true]);
 
     it('are not forgotten because a field was left empty, only when somebody takes the name away', function () {
         ($this->name)(($this->recording)($this->room), ['Speaker 1' => 'Ahmed', 'Speaker 2' => 'Sara'], true);
@@ -321,6 +328,65 @@ describe('the people of a project', function () {
         expect(($this->asks)(($this->recording)($this->room))[1])->toEqualCanonicalizing(['Ahmed', 'Sara', 'Omar']);
 
         ($this->name)($next, ['Speaker 1' => ''], true);
+        expect(($this->asks)(($this->recording)($this->room))[1])->toEqualCanonicalizing(['Ahmed', 'Sara']);
+    });
+
+    it('are not forgotten because one of them was chosen by mistake and corrected: another recording has them', function (array $correction, array $left, bool $isImproved) {
+        $first = ($this->recording)($this->room);
+        ($this->name)($first, ['Speaker 1' => 'Ahmed'], true);
+        if ($isImproved) {
+            // His name waits in the version of before, and the one that is shown has none.
+            app(Retranscriber::class)->choose(($this->version)($first, [['Speaker 2', 'The price is 4,000.'], ['Speaker 1', 'That is too much.']]));
+            expect(array_filter($first->fresh()->speaker_names))->toBe([]);
+        }
+        $next = ($this->recording)($this->room);
+        ($this->name)($next, ['Speaker 1' => 'Ahmed']);
+
+        ($this->name)($next, $correction, true);
+        expect(($this->asks)(($this->recording)($this->room))[1])->toEqualCanonicalizing($left);
+    })->with([
+        'another name' => [['Speaker 1' => 'Sara'], ['Ahmed', 'Sara'], false],
+        'another name, and his recording has another version by now' => [['Speaker 1' => 'Sara'], ['Ahmed', 'Sara'], true],
+        'no name' => [['Speaker 1' => ''], ['Ahmed'], false],
+    ]);
+
+    it('are not forgotten because the name of somebody else was taken away at the same place', function () {
+        ($this->name)(($this->recording)($this->call), ['Client' => 'Jane'], true);
+        $omar = ($this->recording)($this->call);
+        app(CallerMatcher::class)->apply($omar, ['name' => 'Omar', 'source' => 'contacts']);
+
+        ($this->name)($omar->fresh(), ['Client' => ''], true);
+        expect($this->project->fresh()->speaker_names)->toBe(['Client' => 'Jane'])->and($omar->fresh()->speaker_names)->toBeNull();
+    });
+
+    it('stay when two voices of one recording change their names, or one of two that are the same person', function () {
+        $room = ($this->recording)($this->room);
+        ($this->name)($room, ['Speaker 1' => 'Sara', 'Speaker 2' => 'Ahmed'], true);
+        ($this->name)($room, ['Speaker 1' => 'Ahmed', 'Speaker 2' => 'Sara'], true);
+        expect(($this->asks)(($this->recording)($this->room))[1])->toEqualCanonicalizing(['Ahmed', 'Sara']);
+
+        ($this->name)($room, ['Speaker 2' => 'Ahmed'], true); // both are his lines
+        ($this->name)($room, ['Speaker 2' => 'Omar'], true);
+        expect(($this->asks)(($this->recording)($this->room))[1])->toEqualCanonicalizing(['Ahmed', 'Omar']);
+    });
+
+    it('do not get an old name of the person, or an old one of the other side, back from an old recording', function (array $sent) {
+        ($this->knows)(['Me' => 'Samuel', 'Client' => 'Jane']);
+        $old = ($this->recording)([...$this->call, ['Speaker 1', 'Hello.']], ['speaker_names' => ['Me' => 'Sam', 'Client' => 'Omar']]);
+
+        ($this->name)($old, $sent, true);
+
+        // Everybody who stands there is known, and nobody takes a place from a name that was not touched.
+        expect($this->project->fresh()->speaker_names)->toEqual(['Me' => 'Samuel', 'Client' => 'Jane', 'Speaker 1' => 'Lina', 'Omar' => 'Omar'])
+            ->and(($this->names)(($this->recording)($this->call)))->toBe(['Me' => 'Samuel']);
+    })->with(['an app sends what was typed' => [['Speaker 1' => 'Lina']], 'a page sends every field' => [['Me' => 'Sam', 'Client' => 'Omar', 'Speaker 1' => 'Lina']]]);
+
+    it('are all that stand in the recording, as the box says, also a name that was given before without it', function () {
+        $room = ($this->recording)($this->room);
+        ($this->name)($room, ['Speaker 1' => 'Ahmed']);
+        expect($this->project->fresh()->speaker_names)->toBeNull();
+
+        ($this->name)($room, ['Speaker 2' => 'Sara'], true);
         expect(($this->asks)(($this->recording)($this->room))[1])->toEqualCanonicalizing(['Ahmed', 'Sara']);
     });
 
@@ -356,15 +422,24 @@ describe('the people of a project', function () {
         expect($this->project->fresh()->speaker_names)->toHaveCount(60)->toMatchArray(['Speaker 1' => 'Ahmed', 'Somebody 1' => 'Somebody 1']);
     });
 
-    it('are without the person who recorded it once they take their own name away', function () {
+    it('are without the person who recorded it once they take their own name away', function (string $typed) {
         ($this->knows)(['Me' => 'Sam', 'Client' => 'Jane']);
         $call = ($this->recording)($this->call);
 
-        expect(($this->name)($call, ['Me' => ''], true))->toBe([])->and($this->project->fresh()->speaker_names)->toBe(['Client' => 'Jane']);
+        expect(($this->name)($call, ['Me' => $typed], true))->toBe([])->and($this->project->fresh()->speaker_names)->toBe(['Client' => 'Jane']);
         ($this->name)($call, ['Me' => 'Samuel'], true);
         ($this->name)($call, ['Me' => 'Sam'], true);
         expect($this->project->fresh()->speaker_names)->toEqual(['Client' => 'Jane', 'Me' => 'Sam']);
-    });
+    })->with(['an empty field' => '', 'the label itself' => 'Me']);
+
+    it('do not lose the person\'s own name, or the one of the other side, when it was chosen for a voice by mistake', function (string $name) {
+        ($this->knows)(['Me' => 'Sam', 'Client' => 'Jane']);
+        $room = ($this->recording)($this->room);
+        ($this->name)($room, ['Speaker 1' => $name], true);
+        ($this->name)($room, ['Speaker 1' => 'Ahmed'], true);
+
+        expect($this->project->fresh()->speaker_names)->toEqual(['Me' => 'Sam', 'Client' => 'Jane', 'Speaker 1' => 'Ahmed'])->and(($this->names)(($this->recording)($this->call)))->toBe(['Me' => 'Sam']);
+    })->with(['Sam', 'Jane']);
 });
 
 describe('another version of a text in such a project', function () {

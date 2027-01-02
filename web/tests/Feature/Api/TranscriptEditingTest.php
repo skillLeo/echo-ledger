@@ -473,8 +473,9 @@ describe('speaker names', function () {
         'desktop 2.2.0, one typed, kept for the project' => ['{"names":{"Me":null,"Client":"Bilal"},"remember_for_client":true}', ['Client' => 'Bilal'], ['Me' => 'Sara', 'Client' => 'Bilal', 'Jane' => 'Jane']],
         'the phone, one name' => ['{"names":{"Client":"Bilal"}}', ['Client' => 'Bilal'], ['Me' => 'Sara', 'Client' => 'Jane']],
         'desktop from build 31, only what changed' => ['{"names":{"Me":"Ali"},"remember_for_client":false}', ['Client' => 'Omar', 'Me' => 'Ali'], ['Me' => 'Sara', 'Client' => 'Jane']],
-        'desktop from build 31, one cleared' => ['{"names":{"Client":""},"remember_for_client":true}', [], ['Me' => 'Sara']],
-        'one left, one cleared, one new' => ['{"names":{"Me":null,"Client":"  ","Speaker 3":"Zara"},"remember_for_client":true}', ['Speaker 3' => 'Zara'], ['Me' => 'Sara', 'Speaker 3' => 'Zara']],
+        // It is Omar who is taken away here: the project goes on knowing Jane (NamesAProjectRemembersTest).
+        'desktop from build 31, one cleared' => ['{"names":{"Client":""},"remember_for_client":true}', [], ['Me' => 'Sara', 'Client' => 'Jane']],
+        'one left, one cleared, one new' => ['{"names":{"Me":null,"Client":"  ","Speaker 3":"Zara"},"remember_for_client":true}', ['Speaker 3' => 'Zara'], ['Me' => 'Sara', 'Client' => 'Jane', 'Speaker 3' => 'Zara']],
     ]);
 
     it('counts in the log how many names stayed, and never which', function () {
