@@ -922,8 +922,10 @@ export function LibraryView({ notify, focus = null, onFocusHandled, openRequest 
 
   const onTimeUpdate = () => {
     const audio = audioRef.current;
-    if (!audio || !transcript) return;
+    if (!audio) return;
     const t = audio.currentTime * 1000;
+    // No text (kept as audio only, or not read yet): the clock is all there is to move.
+    if (!transcript) return setNowMs(t);
     if (skipSilence && !audio.paused) {
       const target = skipTarget(transcript.segments, t);
       if (target !== null) {
@@ -1417,7 +1419,7 @@ export function LibraryView({ notify, focus = null, onFocusHandled, openRequest 
   const total = items.filter((i) => !i.deleted).length;
   // The place shown after "Library" (the shell names it; on its own the Library names it itself).
   const place = crumb ?? (smartView ? LIBRARY_VIEWS.find(([v]) => v === smartView)?.[1] ?? null : smartFolder ? folderLabel(smartFolder) : null);
-  const durationMs = current ? playerLength(current.duration_ms, transcript?.segments, mediaSeconds) : 0;
+  const durationMs = current ? playerLength(current.duration_ms, transcript?.segments, mediaSeconds, nowMs) : 0;
   // Kept as audio only (the × on the card after a call): nobody asked for its text, so its owner can, here.
   const audioOnly = !!current && itemState(current) === "audio_only";
   const transcribeButton = (look: string) => audioOnly && !readOnly && (

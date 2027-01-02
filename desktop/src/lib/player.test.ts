@@ -146,6 +146,18 @@ describe("playerLength (E1)", () => {
     expect(playerLength(undefined, undefined, Number.NaN)).toBe(0);
     expect(playerLength(null, null, Infinity)).toBe(0);
   });
+
+  it("MX-219: the length the server has stands from the start; the web view only guesses a file's while it loads (2:50, then 2:01, for a call of 1:23)", async () => {
+    const { playerLength } = await import("./player");
+    for (const guess of [null, 170, 121, 83.2]) expect(playerLength(83_000, [], guess), String(guess)).toBe(83_000);
+    for (const guess of [170, 121]) expect(playerLength(83_000, [{ end_ms: 82_000 }], guess), `with its text, ${guess}`).toBe(83_000);
+    // Without one from the server the file's own is all there is, and its last word counts.
+    for (const [guess, ms] of [[170, 170_000], [83, 83_000]]) expect(playerLength(null, [], guess)).toBe(ms);
+    expect(playerLength(0, [{ end_ms: 12_000 }], 42)).toBe(42_000);
+    // A file a little longer than what was measured: the clock never passes the length beside it.
+    expect(playerLength(83_000, [], 84.5, 84_100)).toBe(84_100);
+    expect(playerLength(83_000, [{ end_ms: 84_000 }], null, 10_000)).toBe(84_000);
+  });
 });
 
 describe("the player's keys as people read them (D-047)", () => {

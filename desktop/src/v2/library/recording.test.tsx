@@ -368,6 +368,21 @@ describe("the recording page", () => {
     expect(screen.getByText(/0:10 \/ 1:35/)).toBeInTheDocument();
   });
 
+  it("MX-219: with a length from the server that one stands, whatever the web view guesses while the file loads", async () => {
+    const short = { ...BILAL, duration_ms: 83_000 } as LibraryItem;
+    respond("library_list", [short]);
+    respond("library_refresh", [short]);
+    await open(makeTranscript({ id: "tr-bilal", segments: [{ channel: 1, speaker: "Me", start_ms: 0, end_ms: 2000, text: "Hi." }] }));
+    const audio = document.querySelector("audio") as HTMLAudioElement;
+    Object.defineProperty(audio, "duration", { configurable: true, get: () => 170 });
+    fireEvent.loadedMetadata(audio);
+    expect(screen.getByText(/0:00 \/ 1:23/)).toBeInTheDocument();
+    // A file a little longer than what was measured plays on, and the clock never passes the length beside it.
+    audio.currentTime = 85;
+    fireEvent.timeUpdate(audio);
+    expect(screen.getByText(/1:25 \/ 1:25/)).toBeInTheDocument();
+  });
+
   it("Esc goes back to the Library and gives focus to the recording's row; inside a menu Esc only closes the menu", async () => {
     await open();
     fireEvent.click(screen.getByRole("button", { name: "Recording actions" }));

@@ -242,11 +242,13 @@ export function newTerms(before: string, after: string, neverNumbers = numbersKe
 }
 
 /**
- * The length the player shows (Phase 1C, E1): the longest of the recording's length, the transcript's last line and what
- * the audio file itself says. It never depends on the view shown (Roman Urdu, English, Urdu or Original), so every view
- * shows the real length, also for a voice note the server has no length for yet.
+ * The length the player shows (Phase 1C, E1): the recording's own, as the server has it; what the audio file itself says only
+ * while the server has none (a voice note, an import). A web view guesses a file's length from its first bytes and corrects
+ * it as the rest comes: a call of 1:23 was 2:50, then 2:01. It is never shorter than the transcript's last line, nor than
+ * the moment being played (`nowMs`). It never depends on the view shown (Roman Urdu, English, Urdu or Original), so every
+ * view shows the real length.
  */
-export function playerLength(itemMs: number | null | undefined, segments: readonly { end_ms: number }[] | null | undefined, mediaSeconds: number | null | undefined): number {
+export function playerLength(itemMs: number | null | undefined, segments: readonly { end_ms: number }[] | null | undefined, mediaSeconds: number | null | undefined, nowMs = 0): number {
   const media = typeof mediaSeconds === "number" && Number.isFinite(mediaSeconds) && mediaSeconds > 0 ? Math.round(mediaSeconds * 1000) : 0;
-  return Math.max(itemMs ?? 0, media, ...(segments ?? []).map((s) => (Number.isFinite(s.end_ms) ? s.end_ms : 0)));
+  return Math.max(itemMs || media, nowMs, ...(segments ?? []).map((s) => (Number.isFinite(s.end_ms) ? s.end_ms : 0)));
 }

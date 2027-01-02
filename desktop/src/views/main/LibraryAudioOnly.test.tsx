@@ -1,9 +1,9 @@
 // MX-219: a call that was closed with the × ("Close to keep audio only") in the older Library. Its sound is kept and
 // nobody asked for its text, so none is being made: the row, the table and the page say "Audio only", and the page has the
 // newer Library's Transcribe, with its words, its minutes and its one call. From the press on it is what it always was:
-// Transcribing…, then the text.
+// Transcribing…, then the text. And its player: the clock runs without a text, and the length is right from the start.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { LibraryView } from "./LibraryView";
 import type { LibraryItem, TranscriptDetail } from "../../lib/ipc";
 import { callsOf, emitEvent, fail, flushAsync, resetTauriMock, respond, respondWith } from "../../test/tauri";
@@ -371,5 +371,63 @@ describe("a recording kept as audio only (MX-219)", () => {
     } finally {
       resetLanguageForTests();
     }
+  });
+});
+
+describe("the player of a recording without a text (MX-219)", () => {
+  const sound = () => screen.getByTestId("player") as HTMLAudioElement;
+  const time = () => detail().querySelector(".player-time")?.textContent;
+  const at = (seconds: number) => {
+    Object.defineProperty(sound(), "currentTime", { configurable: true, writable: true, value: seconds });
+    fireEvent.timeUpdate(sound());
+  };
+  const guess = (seconds: number, event: "loadedMetadata" | "durationChange") => {
+    Object.defineProperty(sound(), "duration", { configurable: true, value: seconds });
+    fireEvent[event](sound());
+  };
+
+  it("the clock runs, and jumps with 10 s back and forward", async () => {
+    await show();
+    await open();
+    expect(time()).toBe("0:00 / 1:23");
+    fireEvent.play(sound());
+    at(12.4);
+    expect(time()).toBe("0:12 / 1:23");
+    fireEvent.click(page().getByRole("button", { name: "Forward 10 seconds" }));
+    expect(time()).toBe("0:22 / 1:23");
+    fireEvent.click(page().getByRole("button", { name: "Back 10 seconds" }));
+    expect(time()).toBe("0:12 / 1:23");
+    // Skip silence has no lines to go by: the sound plays on where it is.
+    Object.defineProperty(sound(), "paused", { configurable: true, get: () => false });
+    fireEvent.click(page().getByLabelText("Skip silence"));
+    at(30);
+    expect(time()).toBe("0:30 / 1:23");
+  });
+
+  it("the length is the recording's from the start, whatever the web view guesses while the file loads", async () => {
+    await show();
+    await open();
+    guess(170, "loadedMetadata");
+    expect(time()).toBe("0:00 / 1:23");
+    guess(121, "durationChange");
+    expect(time()).toBe("0:00 / 1:23");
+    guess(83.2, "durationChange");
+    expect(time()).toBe("0:00 / 1:23");
+  });
+
+  it("without a length from the server it is the file's, as it gets to know it", async () => {
+    await show([call({ duration_ms: null })]);
+    await open();
+    expect(time()).toBe("0:00 / 0:00");
+    guess(121, "loadedMetadata");
+    guess(83.2, "durationChange");
+    expect(time()).toBe("0:00 / 1:23");
+  });
+
+  it("a file a little longer than what was measured: the clock never passes the length", async () => {
+    await show();
+    await open();
+    at(84.6);
+    await waitFor(() => expect(time()).toBe("1:24 / 1:24"));
   });
 });
