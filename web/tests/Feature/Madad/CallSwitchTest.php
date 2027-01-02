@@ -40,7 +40,7 @@ beforeEach(function (): void {
     app(CredentialVault::class)->put('assemblyai', 'api_key', 'aai_secret');
     Http::fake([
         'api.soniox.com/v1/auth/temporary-api-key' => Http::response(['api_key' => 'STREAM-KEY'], 201),
-        'streaming.assemblyai.com/v3/token*' => Http::response(['token' => 'aai_tmp'], 200),
+        'streaming.eu.assemblyai.com/v3/token*' => Http::response(['token' => 'aai_tmp'], 200),
     ]);
     callTicketsSetUp();
     $this->device = switchPerson();

@@ -11,6 +11,7 @@ use App\Models\Recording;
 use App\Models\User;
 use App\Services\ChunkedUploadService;
 use App\Services\CredentialVault;
+use App\Services\SettingsRepository;
 use Illuminate\Http\Client\Factory as HttpFactory;
 use Illuminate\Http\Client\Request as HttpRequest;
 use Illuminate\Support\Facades\File;
@@ -211,6 +212,8 @@ trait InteractsWithDeviceApi
         if ($webhookSecret !== null) {
             $vault->put('assemblyai', 'webhook_secret', $webhookSecret);
         }
+        // These tests pretend the address in the United States, to the letter. Europe, which is the default: AssemblyAiEuropeTest.
+        app(SettingsRepository::class)->set('assemblyai.region', 'us');
     }
 
     /**

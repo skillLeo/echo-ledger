@@ -40,3 +40,47 @@ describe('the call server', () => {
     assert.deepEqual(linesWith(tracked.filter((path) => !wordLists.test(path)), (line) => LEFT.test(line)), []);
   });
 });
+
+describe('AssemblyAI', () => {
+  // The privacy page says that AssemblyAI hears our sound on servers in Europe. Which address is asked is chosen in one place,
+  // by the setting "Data region" in Admin; each way from there is driven in web/tests/Feature/Stt/AssemblyAiEuropeTest.php.
+  // So an address stands only in the two tables that are chosen from. An app has none: it opens the one the server gives it.
+  const TABLES = {
+    'web/app/Stt/Drivers/AssemblyAiDriver.php': ['api.assemblyai.com', 'api.eu.assemblyai.com', 'streaming.assemblyai.com', 'streaming.eu.assemblyai.com'],
+    'services/madad-engines/src/engines/assemblyai_sync.rs': ['sync.assemblyai.com', 'sync.eu.assemblyai.com', 'sync.us.assemblyai.com'],
+  };
+  const isTest = (path) =>
+    /(^|\/)(tests?|e2e|fixtures|testFixtures|androidTest)\/|\.test\.(mjs|tsx?)$|\.spec\.ts$|(^|\/)test_[^/]+\.py$|Test\.(php|kt)$/i.test(path);
+  const isText = (path) => path.startsWith('docs/') || path.endsWith('.md');
+
+  /** What runs of a file: without the tests that a Rust file holds at its end. */
+  const code = (path) => {
+    const text = readFileSync(join(root, path), 'utf8');
+    return path.endsWith('.rs') ? text.split(/^#\[cfg\(test\)\]\n(?:#\[.*\n)*mod \w+ \{/m)[0] : text;
+  };
+  /** The addresses in a file, but for the company's pages for people (www) and its bare name (to recognise an answer of it). */
+  const hosts = (text) =>
+    [...new Set([...text.matchAll(/([a-z0-9{}$_.*-]*)\.assemblyai\.com/gi)].map((found) => found[0].toLowerCase()))]
+      .filter((host) => !['www.assemblyai.com', '.assemblyai.com'].includes(host))
+      .sort();
+  const runs = tracked.filter((path) => !isTest(path) && !isText(path));
+
+  test('an address stands only where the setting chooses it, or is the European one of a tool', () => {
+    const found = Object.fromEntries(runs.map((path) => [path, hosts(code(path))]).filter(([, list]) => list.length > 0));
+    for (const [path, list] of Object.entries(TABLES)) {
+      assert.deepEqual(found[path], list, path);
+      delete found[path];
+    }
+    // Tools for tests with made-up recordings: they do not ask the setting, so they always ask Europe.
+    for (const [path, list] of Object.entries(found)) {
+      if (path.startsWith('tools/') && list.every((host) => /^(api|streaming|sync)\.eu\.assemblyai\.com$/.test(host))) delete found[path];
+    }
+    assert.deepEqual(found, {}, 'a new address of AssemblyAI: take the one that AssemblyAiDriver chooses by the setting');
+  });
+
+  test('no app has an address of its own, whole or in parts', () => {
+    const inApps = runs.filter((path) => /^(desktop|mobile|services\/madad-(ear|phone|record|core|sound))\//.test(path));
+    assert.ok(inApps.length > 500, `only ${inApps.length} files of the apps were read`);
+    assert.deepEqual(inApps.filter((path) => /assemblyai['"]?\s*[+,.]\s*['"]?\.?com\b/i.test(code(path))), []);
+  });
+});

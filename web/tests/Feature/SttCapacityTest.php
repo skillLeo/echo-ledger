@@ -53,7 +53,7 @@ beforeEach(function () {
     $this->sonioxNoKey = false;
     $this->sonioxKeys = 0;
     Http::fake([
-        'streaming.assemblyai.com/v3/token*' => Http::response(['token' => 'aai_tmp'], 200),
+        'streaming.eu.assemblyai.com/v3/token*' => Http::response(['token' => 'aai_tmp'], 200),
         'api.soniox.com/v1/auth/temporary-api-key' => function (ClientRequest $request) {
             if (test()->sonioxDown) {
                 return Http::response(['error_message' => 'unavailable'], 503);
@@ -127,7 +127,7 @@ it('connects 20 live caption starts within 60 seconds: AssemblyAI takes its 5 a 
         ->and(array_count_values($providers))->toBe(['assemblyai' => 2, 'soniox' => 18]);
     $this->travel(-3)->seconds();
     expect(capacityCount())->toBe(4)
-        ->and(capacitySent('streaming.assemblyai.com'))->toBe(2)
+        ->and(capacitySent('streaming.eu.assemblyai.com'))->toBe(2)
         ->and(capacitySent('api.soniox.com'))->toBe(36, 'a temporary key for each side of each Soniox start');
 });
 
@@ -229,7 +229,7 @@ it('moves a start AssemblyAI refused as busy to Soniox at once, and counts that 
     capacityAsk($third, capacityCaptions($third, ['protocols' => ['soniox_rt']]))->assertOk()->assertJsonPath('provider', 'soniox');
     $older = Device::factory()->create();
     capacityAsk($older, capacityCaptions($older))->assertStatus(429)->assertJsonPath('code', 'streaming_busy');
-    expect(capacitySent('streaming.assemblyai.com'))->toBe(2);
+    expect(capacitySent('streaming.eu.assemblyai.com'))->toBe(2);
 
     // The next minute AssemblyAI takes starts again.
     $this->travel(60)->seconds();

@@ -1510,15 +1510,15 @@
         },
         "questions to the companies": [
             [
-                "GET https://streaming.assemblyai.com/v3/token?expires_in_seconds=15&max_session_duration_seconds=10800",
+                "GET https://streaming.eu.assemblyai.com/v3/token?expires_in_seconds=15&max_session_duration_seconds=10800",
                 ""
             ],
             [
-                "POST https://api.assemblyai.com/v2/upload",
+                "POST https://api.eu.assemblyai.com/v2/upload",
                 "sound"
             ],
             [
-                "POST https://api.assemblyai.com/v2/transcript",
+                "POST https://api.eu.assemblyai.com/v2/transcript",
                 {
                     "audio_url": "https://cdn.assemblyai.com/upload/abc",
                     "speech_models": [
@@ -1535,13 +1535,13 @@
                         "10Pearls",
                         "Q3"
                     ],
-                    "webhook_url": "https://app.example.com/api/webhooks/stt/assemblyai?rid=ULID",
+                    "webhook_url": "https://app.example.com/api/webhooks/stt/assemblyai?rid=ULID&region=eu",
                     "webhook_auth_header_name": "X-EchoLedger-Webhook-Token",
                     "webhook_auth_header_value": "RANDOM"
                 }
             ],
             [
-                "GET https://api.assemblyai.com/v2/transcript/job_1",
+                "GET https://api.eu.assemblyai.com/v2/transcript/job_1",
                 ""
             ],
             [
@@ -1970,7 +1970,7 @@
                 }
             ],
             [
-                "DELETE https://api.assemblyai.com/v2/transcript/job_1",
+                "DELETE https://api.eu.assemblyai.com/v2/transcript/job_1",
                 ""
             ],
             [
@@ -5168,15 +5168,15 @@
         },
         "questions to the companies": [
             [
-                "GET https://streaming.assemblyai.com/v3/token?expires_in_seconds=15&max_session_duration_seconds=10800",
+                "GET https://streaming.eu.assemblyai.com/v3/token?expires_in_seconds=15&max_session_duration_seconds=10800",
                 ""
             ],
             [
-                "POST https://api.assemblyai.com/v2/upload",
+                "POST https://api.eu.assemblyai.com/v2/upload",
                 "sound"
             ],
             [
-                "POST https://api.assemblyai.com/v2/transcript",
+                "POST https://api.eu.assemblyai.com/v2/transcript",
                 {
                     "audio_url": "https://cdn.assemblyai.com/upload/abc",
                     "speech_models": [
@@ -5193,13 +5193,13 @@
                         "10Pearls",
                         "Q3"
                     ],
-                    "webhook_url": "https://app.example.com/api/webhooks/stt/assemblyai?rid=ULID",
+                    "webhook_url": "https://app.example.com/api/webhooks/stt/assemblyai?rid=ULID&region=eu",
                     "webhook_auth_header_name": "X-EchoLedger-Webhook-Token",
                     "webhook_auth_header_value": "RANDOM"
                 }
             ],
             [
-                "GET https://api.assemblyai.com/v2/transcript/job_1",
+                "GET https://api.eu.assemblyai.com/v2/transcript/job_1",
                 ""
             ],
             [
@@ -5628,7 +5628,7 @@
                 }
             ],
             [
-                "DELETE https://api.assemblyai.com/v2/transcript/job_1",
+                "DELETE https://api.eu.assemblyai.com/v2/transcript/job_1",
                 ""
             ],
             [
@@ -14705,6 +14705,7 @@
         "echoledger:erase-accounts": "0 * * * *",
         "echoledger:health --report --web": "*/5 * * * *",
         "echoledger:heartbeat": "* * * * *",
+        "echoledger:mail-check": "* * * * *",
         "echoledger:preflight --report": "45 * * * *",
         "echoledger:prune-cache": "45 4 * * *",
         "echoledger:prune-exports": "0 * * * *",

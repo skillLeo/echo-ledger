@@ -119,7 +119,6 @@ final class EngineKeyCheck
     {
         return 'https://'.match ($company) {
             'groq' => 'api.groq.com',
-            'assemblyai' => 'api.assemblyai.com',
             'gemini' => 'generativelanguage.googleapis.com',
             'azure_mai' => "{$place}.api.cognitive.microsoft.com",
             'openai' => 'api.openai.com',

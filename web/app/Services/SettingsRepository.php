@@ -42,7 +42,8 @@ final class SettingsRepository
         'default_language' => null,                 // null = Auto (English, Urdu or Arabic)
         'languages.auto_more' => [],                // More languages Auto may also pick (fr, de, …)
         'languages.auto_fallback' => 'ur',          // what Auto is forced into when it hears a language it may not pick
-        'assemblyai.region' => 'us',                // us | eu
+        // eu | us. Europe also when nothing is stored or the settings cannot be read: the privacy page says so.
+        'assemblyai.region' => 'eu',
         'assemblyai.streaming_model' => 'universal-3-6-pro',
         'assemblyai.streaming_mode' => 'min_latency',   // min_latency | balanced | max_accuracy (caption speed)
         'assemblyai.fastest_min_silence_ms' => 80,       // Fastest's min_turn_silence, 50-600 ms

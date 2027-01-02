@@ -35,7 +35,7 @@ beforeEach(function () {
     assistRelaySetUp();
     paidStreamingStarts();
     app(CredentialVault::class)->put('assemblyai', 'api_key', 'aai_test_key');
-    Http::fake(['https://streaming.assemblyai.com/*' => Http::response(['token' => 'tmp_tok'], 200), '*' => Http::response(['api_key' => 'soniox_tmp', 'expires_at' => now()->addMinutes(15)->toAtomString()], 200)]);
+    Http::fake(['https://streaming.eu.assemblyai.com/*' => Http::response(['token' => 'tmp_tok'], 200), '*' => Http::response(['api_key' => 'soniox_tmp', 'expires_at' => now()->addMinutes(15)->toAtomString()], 200)]);
 });
 
 /** A prep of [$device]'s person with [$result] as its preparation and [$texts] as its files. */
@@ -71,7 +71,7 @@ function keytermEngines(): void
 {
     Http::swap(new HttpFactory);
     Http::fake([
-        'https://streaming.assemblyai.com/*' => Http::response(['token' => 'tmp_tok'], 200),
+        'https://streaming.eu.assemblyai.com/*' => Http::response(['token' => 'tmp_tok'], 200),
         'https://api.soniox.com/*' => Http::response(['api_key' => 'soniox_tmp', 'expires_at' => now()->addMinutes(15)->toAtomString()], 201),
     ]);
     app(CredentialVault::class)->put('soniox', 'api_key', 'soniox_test_key');

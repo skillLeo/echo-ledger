@@ -2,10 +2,12 @@
 
 declare(strict_types=1);
 
+use App\Enums\SourceApp;
 use App\Enums\SttProviderKey;
 use App\Enums\TranscriptKind;
 use App\Enums\TranscriptStatus;
 use App\Jobs\TranscribeFinalJob;
+use App\Models\AssistSession;
 use App\Models\CaptureSession;
 use App\Models\Device;
 use App\Models\ProviderDeletion;
@@ -14,16 +16,21 @@ use App\Models\WebhookEvent;
 use App\Services\CredentialVault;
 use App\Services\Madad\EngineKeyCheck;
 use App\Services\Madad\EngineKeys;
+use App\Services\Madad\Engines;
 use App\Services\ProviderCopyEraser;
 use App\Services\SettingsRepository;
 use App\Services\Usage\EngineRoom;
 use App\Services\Usage\SttGrants;
+use App\Services\Workspaces\PlanLimits;
+use App\Stt\AssemblyAiClips;
 use App\Stt\Audio\AudioPrep;
 use App\Stt\Drivers\AssemblyAiDriver;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\Request as ClientRequest;
 use Illuminate\Http\Client\RequestException;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Exceptions;
+use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Testing\TestResponse;
@@ -35,7 +42,7 @@ uses(InteractsWithDeviceApi::class);
 
 /*
  * All sound at AssemblyAI goes to its European servers while `assemblyai.region` is "eu": live captions, dictation,
- * finished recordings and voice notes. A recording stays with the server that took it (its job is stored as `eu_…` when
+ * finished recordings, voice notes, the second hearing of both, and the tests of a key. A recording stays with the server that took it (its job is stored as `eu_…` when
  * that was Europe): its result, its callback and its deletion go there, whatever the setting says by then. When Europe
  * does not answer the next engine takes over; nothing goes back to the United States by itself.
  */
@@ -337,4 +344,166 @@ it('leaves everything as it was while the setting is "us"', function () {
     $this->travel(2)->minutes();
     $this->answers['GET /v3/token'] = fn () => Http::response(['error' => 'overloaded'], 503);
     euLive($this->device, 'dictation', ['protocols' => ['soniox_rt']])->assertStatus(502)->assertJsonPath('code', 'provider_error');
+});
+
+/*
+| Every way, and the guard for a new one. tools/where-our-sound-goes.test.mjs looks for a fixed address in every folder, and
+| services/madad-engines proves the address behind the "eu" that the call server is given.
+*/
+
+/** The address that an app was given to send live sound to. */
+function euOpens(TestResponse $answer): array
+{
+    return array_column($answer->assertOk()->json('grants'), 'ws_url');
+}
+
+/**
+ * Each way to AssemblyAI through its own door: what it does, which gives back the places it handed on (an address for an app,
+ * the place for the call server), and the requests that leave here.
+ *
+ * @return array<string, array{0: Closure(): list<string>, 1: list<string>}>
+ */
+function euWays(): array
+{
+    $token = ['GET '.EU_LIVE.'/v3/token'];
+    $start = ['POST '.EU_API.'/v2/upload', 'POST '.EU_API.'/v2/transcript'];
+    $run = function (array $session = []): array {
+        $transcript = euPending(test());
+        $transcript->captureSession->update($session);
+        dispatch_sync(new TranscribeFinalJob($transcript->id));
+
+        return [];
+    };
+
+    return [
+        'live captions' => [fn (): array => euOpens(euLive(test()->device, 'live_captions')), $token],
+        'dictation' => [fn (): array => euOpens(euLive(test()->device, 'dictation')), $token],
+        'speech in a practice' => [function (): array {
+            $device = test()->device;
+            app(PlanLimits::class)->plan($device->workspace_id)->update(['practice_minutes' => 600, 'practice_usd' => 10]);
+            $practice = AssistSession::query()->create(['workspace_id' => $device->workspace_id, 'user_id' => $device->user_id, 'device_id' => $device->id, 'mode' => 'fast',
+                'practice' => true, 'platform' => 'desktop', 'status' => 'active', 'started_at' => now()->subMinute(), 'last_token_at' => now()]);
+
+            return euOpens(euLive($device, 'practice', ['session_id' => $practice->id]));
+        }, $token],
+        'a finished recording' => [fn (): array => $run(), $start],
+        'a voice note' => [fn (): array => $run(['source_app' => SourceApp::VoiceNote]), $start],
+        'its text, when Europe calls back' => [function () use ($run): array {
+            $run();
+            euCallback(euWebhookUrl(), Transcript::query()->sole()->id)->assertOk();
+
+            return [];
+        }, [...$start, 'GET '.EU_API.'/v2/transcript/job_1', 'DELETE '.EU_API.'/v2/transcript/job_1']],
+        'its text, without a call back' => [function () use ($run): array {
+            $run();
+            test()->travel(1)->hours();
+            test()->artisan('stt:reconcile')->assertSuccessful();
+
+            return [];
+        }, [...$start, 'GET '.EU_API.'/v2/transcript/job_1', 'DELETE '.EU_API.'/v2/transcript/job_1']],
+        'the second hearing of a line of a recording' => [function (): array {
+            config(['echoledger.double_check.assemblyai' => true]);
+            $clips = app(AssemblyAiClips::class);
+            expect($clips->isOn())->toBeTrue();
+            $clip = (string) tempnam(sys_get_temp_dir(), 'eu-clip');
+            file_put_contents($clip, 'RIFF');
+            $clips->answer($clips->send(euPending(test()), $clip));
+            unlink($clip);
+            test()->travel(10)->minutes();
+            app(ProviderCopyEraser::class)->retryDue();
+
+            return [];
+        }, [...$start, 'GET '.EU_API.'/v2/transcript/job_1', 'DELETE '.EU_API.'/v2/transcript/job_1']],
+        'the second hearing of a line in a call' => [function (): array {
+            // Its row is closed for customers today; here it is open.
+            config(['madad.MA-14a.to_do' => [], 'madad.MA-04d.engines_not_allowed' => []]);
+            app(EngineKeys::class)->saveKey('assemblyai', 'call_key', null);
+            $engines = app(Engines::class);
+            $engines->setTrainingOff('assemblyai', today()->toDateString(), 0);
+            $engines->set('assemblyai-sync', true, 4000, 0);
+
+            return [$engines->give()['engines']['assemblyai-sync']['region'] ?? 'no place'];
+        }, []],
+        'the test of our key' => [function (): array {
+            app(EngineKeyCheck::class)->checkOwn('assemblyai');
+
+            return [];
+        }, ['GET '.EU_API.'/v2/transcript']],
+        'the test of the key for calls' => [function (): array {
+            app(EngineKeys::class)->saveKey('assemblyai', 'call_key', null);
+            app(EngineKeyCheck::class)->check('assemblyai');
+
+            return [];
+        }, ['GET '.EU_API.'/v2/transcript']],
+    ];
+}
+
+/** Europe is chosen and can be read, and the two ways in which nobody can say what was chosen. */
+dataset('the setting', [
+    'Europe' => [fn () => null],
+    'nothing is stored' => [fn () => DB::table('settings')->where('key', 'assemblyai.region')->delete()],
+    'a value nobody knows' => [fn () => app(SettingsRepository::class)->set('assemblyai.region', 'EU ')],
+]);
+
+it('uses only European addresses', function (string $way, Closure $stored) {
+    $stored();
+    app()->forgetScopedInstances();
+    [$do, $requests] = euWays()[$way];
+
+    $given = $do();
+
+    expect(euSent())->toBe($requests)->and([...$requests, ...$given])->not->toBe([])
+        ->and(array_filter($given, fn (string $place): bool => $place !== 'eu' && ! str_starts_with($place, 'wss://'.EU_LIVE.'/v3/ws?')))->toBe([]);
+})->with(array_keys(euWays()))->with('the setting');
+
+it('sends nothing to the United States while the settings cannot be read', function (string $way) {
+    // The settings then count as on a new server (SettingsRepository::all()), for the whole job.
+    $transcript = euPending($this);
+    app()->forgetScopedInstances();
+    DB::connection()->beforeExecuting(function (string $query): void {
+        if (str_contains(plainSql($query), 'from settings')) {
+            throw new RuntimeException('The database is busy.');
+        }
+    });
+
+    $way === 'dictation' ? euOpens(euLive($this->device, 'dictation')) : dispatch_sync(new TranscribeFinalJob($transcript->id));
+
+    expect(euSent())->not->toBe([])->and(euOutside())->toBe([]);
+})->with(['dictation', 'a finished recording']);
+
+it('knows every place in the website that sends something to an engine: a new one gets its own way above first', function () {
+    $ways = [
+        'Console/Commands/ReconcileTranscripts.php' => ['its text, without a call back'],
+        'Http/Controllers/Api/SttTokenController.php' => ['live captions', 'dictation', 'speech in a practice'],
+        'Jobs/ProcessSttWebhookJob.php' => ['its text, when Europe calls back'],
+        'Jobs/TranscribeFinalJob.php' => ['a finished recording', 'a voice note'],
+        'Services/Madad/EngineKeyCheck.php' => ['the test of our key', 'the test of the key for calls'],
+        'Services/Madad/Engines.php' => ['the second hearing of a line in a call'],
+        'Services/ProviderCopyEraser.php' => ['its text, when Europe calls back', 'the second hearing of a line of a recording'],
+        'Stt/AssemblyAiClips.php' => ['the second hearing of a line of a recording'],
+    ];
+    $found = [];
+    foreach (File::allFiles(app_path()) as $file) {
+        $path = $file->getRelativePathname();
+        // The engines themselves, and what asks Soniox by its name.
+        $lines = array_filter(file($file->getPathname()), fn (string $line): bool => ! str_contains($line, 'driver(SttProviderKey::Soniox)')
+            && preg_match('/->(streamingGrant|submitFinal|fetchResult|deleteRemote)\(|AssemblyAiDriver::api\(|assemblyai[\'"] && AssemblyAiDriver::region\(/i', $line) === 1);
+        if ($lines !== [] && ! str_starts_with($path, 'Stt/Drivers/')) {
+            $found[] = $path;
+        }
+    }
+    sort($found);
+
+    expect($found)->toBe(array_keys($ways))
+        ->and(array_values(array_diff(array_keys(euWays()), array_merge(...array_values($ways)))))->toBe([]);
+});
+
+it('chooses each address by the region, never by a fixed one', function () {
+    $driver = (string) file_get_contents(app_path('Stt/Drivers/AssemblyAiDriver.php'));
+    preg_match_all('/(?:self::(?:API|STREAM_HOSTS)\[|self::api\(|\$this->(?:to|http)\()([^\])]*)[\])]/', $driver, $chosen);
+    $callers = implode('', array_map(fn ($file): string => (string) file_get_contents($file->getPathname()), File::allFiles(app_path())));
+    preg_match_all('/AssemblyAiDriver::api\((.*?)\)[,;: ]/', $callers, $asked);
+
+    expect(count($chosen[1]))->toBeGreaterThan(10)->and(array_values(array_unique($chosen[1])))->toBe(['$region'])
+        ->and(array_values(array_unique($asked[1])))->toBe(['AssemblyAiDriver::region($this->settings)']);
 });
