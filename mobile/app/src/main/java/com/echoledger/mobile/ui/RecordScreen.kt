@@ -82,7 +82,6 @@ import com.echoledger.mobile.privilege.AppCallCapture
 import com.echoledger.mobile.privilege.Capabilities
 import com.echoledger.mobile.recording.LiveRecording
 import com.echoledger.mobile.recording.RecordingService
-import com.echoledger.mobile.ui.design.AlertDialog
 import com.echoledger.mobile.ui.design.BannerKind
 import com.echoledger.mobile.ui.design.ButtonKind
 import com.echoledger.mobile.ui.design.CompactBarIcon
@@ -95,7 +94,6 @@ import com.echoledger.mobile.ui.design.ModalBottomSheet
 import com.echoledger.mobile.ui.design.SectionHeader
 import com.echoledger.mobile.ui.design.SettingsRow
 import com.echoledger.mobile.ui.design.SourceAppTile
-import com.echoledger.mobile.ui.design.TextButton
 import com.echoledger.mobile.ui.design.tabular
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -377,24 +375,16 @@ fun RecordScreen(
                     about.filter { it.isNotEmpty() }.joinToString(" · ") + "\n" + SOMEONE_ELSES,
                     Modifier.padding(horizontal = Space.screen, vertical = Space.s2),
                     kind = BannerKind.Info,
-                    action = "Discard",
+                    action = "Delete",
                     onAction = { discardingHeld = rec.id }
                 )
             }
         }
         discardingHeld?.let { id ->
-            AlertDialog(
-                onDismissRequest = { discardingHeld = null },
-                title = { Text("Discard this recording?") },
-                text = { Text(SOMEONE_ELSES) },
-                confirmButton = {
-                    TextButton(onClick = {
-                        discardingHeld = null
-                        vm.decide(id, keep = false)
-                    }) { Text("Discard", color = Brand.Danger) }
-                },
-                dismissButton = { TextButton(onClick = { discardingHeld = null }) { Text("Keep") } }
-            )
+            ConfirmDialog(DELETE_NOT_UPLOADED, "Delete", onConfirm = {
+                discardingHeld = null
+                vm.decide(id, keep = false)
+            }, onDismiss = { discardingHeld = null })
         }
         val heldIds = held.map { it.id }.toSet()
         val queued = pending.filter { it.state in setOf("queued", "uploading") && it.id !in heldIds }

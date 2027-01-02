@@ -466,16 +466,16 @@ class RecordScreenTest : ScreenTest() {
         awaitText(sentence)
         assertFalse("not whose it is", present("ana@example.com", substring = true))
 
-        compose.onNodeWithText("Discard").click()
-        awaitText("Discard this recording?")
+        compose.onNodeWithText("Delete").click()
+        awaitText("It was never uploaded, so this phone has the only copy. It can't be brought back.")
         assertFalse("nor in the question", present("ana@example.com", substring = true))
-        compose.onNodeWithText("Keep").click()
-        awaitGone("Discard this recording?")
+        compose.onNodeWithText("Cancel").click()
+        awaitGone("It was never uploaded")
         assertNotNull(app.graph.recordings.get("held"))
 
-        compose.onNodeWithText("Discard").click()
-        awaitText("Discard this recording?")
-        compose.onAllNodesWithText("Discard").onLast().performClick()
+        compose.onNodeWithText("Delete").click()
+        awaitText("It was never uploaded")
+        compose.onAllNodesWithText("Delete").onLast().performClick()
         awaitGone(sentence)
         assertNull(app.graph.recordings.get("held"))
     }
