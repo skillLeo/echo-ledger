@@ -40,7 +40,8 @@ class EveryAppEndsTest {
         )
         val classes = files.flatMap { starts.findAll(it.readText()).toList() }
         assertTrue("the classes are found: ${classes.size}", classes.size > 100)
-        val open = classes.filterNot { (_, head, name, body) ->
+        val open = classes.filterNot {
+            val (head, name, body) = it.destructured
             name == "AppTest" || "application = Application::class" in head || "= EndsTheApp()" in body
         }
         assertEquals("these need EndsTheApp, or the plain Application", emptyList<String>(), open.map { it.groupValues[2] })
