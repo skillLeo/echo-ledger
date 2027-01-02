@@ -199,3 +199,24 @@ test('a file that was sent in full and that the server threw away afterwards is 
     assert.equal(core.thrownAway(word(), 0), false);
     assert.equal(core.thrownAway(null, sentAt), false);
 });
+
+test('a page that looks again goes on when an answer is missed, and ends when nothing waits or it is left', () => {
+    let now = 0, due = [], asked = 0, waits = true;
+    const set = (run, ms) => { const timer = { run, at: now + ms }; due.push(timer); return timer; };
+    const clear = (timer) => { due = due.filter((t) => t !== timer); };
+    const pass = (ms) => { for (const end = now + ms; now < end;) { now += 1_000; for (const t of due.filter((t) => t.at <= now)) { clear(t); t.run(); } } };
+    const look = core.lookAgain(() => { asked++; }, () => waits, 5_000, set, clear);
+    look.start();
+    // No answer comes at all: it asks all the same, every five seconds.
+    pass(20_000);
+    assert.equal(asked, 4);
+    // An answer begins the five seconds anew, and never makes two of them.
+    pass(3_000); look.start(); pass(4_000);
+    assert.equal(asked, 4);
+    pass(1_000);
+    assert.equal(asked, 5);
+    waits = false; pass(20_000);
+    assert.deepEqual([asked, due.length], [5, 0]);
+    waits = true; look.start(); look.stop(); pass(20_000);
+    assert.equal(asked, 5);
+});

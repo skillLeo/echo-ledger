@@ -125,7 +125,10 @@ test('takes "Uploaded" back when the server throws a big file away afterwards, a
     const file = (title: string, hertz: number) => ({ name: `${title}.wav`, mimeType: 'audio/wav', buffer: toneWav(3, 16_000, hertz) });
     const thrown = file(lost, pitch);
     // As for a file over 20 MB: all of it is there, and it is put together later.
-    await page.route('**/admin-upload/recordings/*/complete', (route) => route.fulfill({ status: 202, contentType: 'application/json', body: JSON.stringify({ status: 'assembling' }) }));
+    await page.route('**/admin-upload/recordings/*/complete', async (route) => {
+        await new Promise((done) => setTimeout(done, 4_000));
+        await route.fulfill({ status: 202, contentType: 'application/json', body: JSON.stringify({ status: 'assembling' }) });
+    });
     await page.goto('/app/sessions');
     await page.locator('[data-uploader] input[type=file]').first().setInputFiles([thrown, file(good, pitch + 3_500)]);
     await page.locator('[data-way-start]').click();
@@ -144,9 +147,12 @@ test('takes "Uploaded" back when the server throws a big file away afterwards, a
     await page.evaluate((title) => {
         const feed = document.querySelector<HTMLElement>('[data-importing-feed]')!;
         const data = JSON.parse(feed.dataset.importingFeed!);
-        for (const item of data.items) Object.assign(item, item.name === title ? { stopped: true, there: false, percent: 0, quiet: 0 } : { there: true, quiet: 1 });
+        const group = (window as any).Alpine.$data(document.querySelector('[data-uploader]'));
+        // Three seconds before the page heard its 202: what counts is when it asked.
+        const heard = (id: string) => group.files.find((f: { session: string }) => f.session === id).doneAt;
+        for (const item of data.items) Object.assign(item, item.name === title ? { stopped: true, there: false, percent: 0, quiet: Math.ceil((Date.now() - heard(item.id)) / 1000) + 2 } : { there: true, quiet: 1 });
         feed.dataset.importingFeed = JSON.stringify(data);
-        (window as any).Alpine.$data(document.querySelector('[data-uploader]')).read();
+        group.read();
     }, lost);
     await expect(row(lost)).toHaveCount(1);
     await expect(row(lost)).toHaveAttribute('data-way', 'stopped');
