@@ -27,7 +27,7 @@ export function Toggle({ checked, onChange, label, hideLabel, hint, disabled }: 
   return (
     <span className="el-check-row">
       <span className="el-check-row__text">
-        <label id={`${id}-label`} htmlFor={id}>{label}</label>
+        <label id={`${id}-label`} htmlFor={id} data-ptr={disabled ? undefined : "click"}>{label}</label>
         {hint && <span className="el-caption" id={`${id}-hint`}>{hint}</span>}
       </span>
       {sw}
@@ -42,7 +42,7 @@ export function Checkbox({ label, hint, id, ...rest }: BoxProps) {
   const auto = useId();
   const inputId = id ?? auto;
   return (
-    <label className="el-check-row" htmlFor={inputId}>
+    <label className="el-check-row" htmlFor={inputId} data-ptr={rest.disabled ? "idle" : undefined}>
       <span className="el-check-box">
         <input type="checkbox" className="el-check" id={inputId} aria-labelledby={`${inputId}-label`} aria-describedby={hint ? `${inputId}-hint` : undefined} {...rest} />
         <Icon icon={CheckIcon} />
@@ -60,7 +60,7 @@ export function Radio({ label, hint, id, ...rest }: BoxProps) {
   const auto = useId();
   const inputId = id ?? auto;
   return (
-    <label className="el-check-row" htmlFor={inputId}>
+    <label className="el-check-row" htmlFor={inputId} data-ptr={rest.disabled ? "idle" : undefined}>
       <input type="radio" className="el-check el-check--radio" id={inputId} aria-labelledby={`${inputId}-label`} aria-describedby={hint ? `${inputId}-hint` : undefined} {...rest} />
       <span className="el-check-row__text">
         <span id={`${inputId}-label`}>{label}</span>

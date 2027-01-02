@@ -488,7 +488,7 @@ function RecoveryCodes({ kit, codes, email, title, onDone }: { kit: AccountKit; 
         <kit.Button kind="primary" onClick={onDone}>{t("I've saved them")}</kit.Button>
       </>}>
       <ol className="account-codes" aria-label={t("Recovery codes")}>
-        {codes.map((c) => <li key={c} dir="ltr"><code>{c}</code></li>)}
+        {codes.map((c) => <li key={c} dir="ltr"><code data-ptr="text">{c}</code></li>)}
       </ol>
       {said && <p className="account-said" role="status">{said}</p>}
     </kit.Dialog>
@@ -531,7 +531,7 @@ function TwoStepDialog({ kit, account, onClose, onDone }: { kit: AccountKit; acc
         </>}>
         <form id={formId} className="account-form" onSubmit={(e) => void confirmCode(e)} noValidate>
           {start.qr && <QrCode rows={start.qr} label={t("QR code for your authenticator app")} />}
-          <p className="account-key">{t("Can't scan it? Type this key in the app:")} <code dir="ltr" data-testid="two-step-key">{spacedSecret(start.secret)}</code></p>
+          <p className="account-key">{t("Can't scan it? Type this key in the app:")} <code dir="ltr" data-ptr="text" data-testid="two-step-key">{spacedSecret(start.secret)}</code></p>
           <kit.Field label={t("Code from the app")} inputMode="numeric" autoComplete="one-time-code" value={code} onChange={setCode} maxLength={8} error={fields.code} autoFocus
             hint={t("Type the 6-digit code the app shows for EchoLedger.")} />
           {problem && <kit.Problem>{problem}</kit.Problem>}

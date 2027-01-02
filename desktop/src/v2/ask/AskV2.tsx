@@ -185,7 +185,7 @@ export function AskV2({ projects, initialProjectId = null, initialQuestion = "",
       {state.kind === "answer" && (
         <section className="el-group" aria-label={t("Answer")}>
           <Card className="el-form">
-            <p className="el-ask__answer" dir="auto" aria-live="polite">{state.answer.answer}</p>
+            <p className="el-ask__answer" data-ptr="text" dir="auto" aria-live="polite">{state.answer.answer}</p>
             <span>
               <Button size="sm" variant="quiet" icon={Icons.CopyIcon}
                 onClick={() => void navigator.clipboard.writeText(state.answer.answer).then(() => setCopied(true), () => setCopied(false))}>

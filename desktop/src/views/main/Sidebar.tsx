@@ -7,6 +7,7 @@ import type { ClientFolder, SmartFolder } from "../../lib/ipc";
 import type { LibraryPlace, LibraryView } from "../../lib/folders";
 import type { MainTab } from "../../lib/mainView";
 import { clampSidebar, loadOpenGroups, saveOpenGroups, SIDEBAR_DEFAULT, SIDEBAR_MAX, SIDEBAR_MIN, type PageEntry, type SidebarGroup } from "../../lib/shell";
+import { holdSign, lineSign } from "../../lib/pull";
 import { badgeLabel, badgeSpoken } from "../../lib/badge";
 import { BellIcon, ChevronRightIcon, FolderIcon, HelpIcon, HomeIcon, ImportIcon, LibraryIcon, LinkIcon, RequestFilesIcon, SearchIcon, ShareIcon, SettingsIcon, SidebarIcon, UsersIcon } from "../../components/Icons";
 import { BrandMark } from "../../components/BrandMark";
@@ -131,17 +132,21 @@ export function Sidebar({ tab, collapsed, onCollapse, width, onWidth, needsYou, 
     let last = startWidth;
     const move = (m: PointerEvent) => {
       last = clampSidebar(startWidth + m.clientX - startX);
+      held.show(lineSign(last, SIDEBAR_MIN, SIDEBAR_MAX, 1));
       onWidth(last, false);
     };
-    const up = () => {
-      window.removeEventListener("pointermove", move);
-      window.removeEventListener("pointerup", up);
-      document.body.classList.remove("resizing-sidebar");
-      onWidth(last, true);
-    };
+    // However the pull ends (let go, cancelled, the window left): the width it has then is kept and nothing of it stays.
+    const held = holdSign(lineSign(width, SIDEBAR_MIN, SIDEBAR_MAX, 1), {
+      press: e.nativeEvent,
+      take: e.currentTarget,
+      onEnd: () => {
+        window.removeEventListener("pointermove", move);
+        document.body.classList.remove("resizing-sidebar");
+        onWidth(last, true);
+      },
+    });
     document.body.classList.add("resizing-sidebar");
     window.addEventListener("pointermove", move);
-    window.addEventListener("pointerup", up);
   };
   const resizeKey = (e: React.KeyboardEvent) => {
     const step = e.shiftKey ? 40 : 16;
@@ -250,7 +255,7 @@ export function Sidebar({ tab, collapsed, onCollapse, width, onWidth, needsYou, 
         </button>
       </div>
       {!collapsed && (
-        <div className="sidebar-resize" role="separator" aria-orientation="vertical" aria-label="Resize the sidebar" tabIndex={0}
+        <div className="sidebar-resize" role="separator" data-ptr={lineSign(width, SIDEBAR_MIN, SIDEBAR_MAX, 1)} aria-orientation="vertical" aria-label="Resize the sidebar" tabIndex={0}
           aria-valuemin={SIDEBAR_MIN} aria-valuemax={SIDEBAR_MAX} aria-valuenow={width} title="Drag to resize. Double-click for the usual width."
           onPointerDown={startResize} onDoubleClick={() => onWidth(SIDEBAR_DEFAULT, true)} onKeyDown={resizeKey} />
       )}

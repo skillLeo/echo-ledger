@@ -280,7 +280,7 @@ export function AboutPage({ status, run, onImported, onDevices, onTechnical }: {
       </Section>
       <Section footer={<p>The file has your preferences only, never the sign-in, keys or PIN.</p>}>
         <ActionRow id="about.export_settings" onClick={() => void run(api.exportSettings, "Settings saved in Downloads")} />
-        <label htmlFor={fileId} className="set-row set-link" {...rowAttrs("about.import_settings")}><span className="set-title">Import settings</span></label>
+        <label htmlFor={fileId} className="set-row set-link" data-ptr="click" {...rowAttrs("about.import_settings")}><span className="set-title">Import settings</span></label>
         <input id={fileId} type="file" accept="application/json,.json" className="sr-only" aria-label="Import settings" onChange={(e) => void importFile(e.target.files?.[0])} />
       </Section>
       <Section>

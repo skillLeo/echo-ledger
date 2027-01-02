@@ -46,7 +46,7 @@
 .el-hub-choice {
   display: flex; flex-direction: column; align-items: flex-start; gap: var(--el-space-8);
   padding: var(--el-space-16); min-block-size: calc(var(--el-space-64) * 2);
-  text-align: start; cursor: pointer; font: inherit; color: var(--el-role-text-primary);
+  text-align: start; font: inherit; color: var(--el-role-text-primary);
   background: var(--el-role-bg-surface);
   /* RD-0: a card's hairline and corners. The chosen one's border is two units, its padding one less: nothing moves. */
   border: var(--el-border-hairline) solid var(--el-role-border-default);
@@ -193,7 +193,7 @@
 .el-understood__q-head {
   display: flex; align-items: center; gap: var(--el-space-8); inline-size: 100%;
   padding: var(--el-space-8) 0; text-align: start; font: inherit; color: var(--el-role-text-primary);
-  background: transparent; border: 0; cursor: pointer;
+  background: transparent; border: 0;
 }
 .el-understood__q-head:focus-visible { outline: var(--el-border-strong) solid var(--el-role-accent-focus); outline-offset: var(--el-focus-offset); }
 .el-understood__q-body { display: flex; flex-direction: column; gap: var(--el-space-8); padding-block-end: var(--el-space-12); padding-inline-start: var(--el-space-24); }

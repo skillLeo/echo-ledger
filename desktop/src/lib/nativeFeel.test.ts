@@ -1,7 +1,7 @@
 // FIX-10 (PLAN_V2_1_POLISH): no browser leftovers. In a release build: no browser context menu outside text fields, no
 // reload, print-page, find bar, save, source, downloads, history or devtools keys; F5 and ⌘R (Ctrl+R) sync now instead,
-// ⌘P (Ctrl+P) prints the open transcript where a page offers it, ⌘F stays the app's search. And the checklist: the arrow
-// cursor, UI text that can't be selected, nothing dragged out, no whole-window bounce, focus rings for the keyboard only,
+// ⌘P (Ctrl+P) prints the open transcript where a page offers it, ⌘F stays the app's search. And the checklist: the sign
+// of the mouse, UI text that can't be selected, nothing dragged out, no whole-window bounce, focus rings for the keyboard only,
 // no white flash, and WebView2's browser keys, autofill and password saving off on Windows.
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { fireEvent } from "@testing-library/react";
@@ -340,9 +340,11 @@ describe("the right-click (FIX-10)", () => {
 
 describe("the checklist (FIX-10)", () => {
   const css = read("..", "styles.css") + read("..", "v2", "styles", "v2.css");
-  it("the arrow cursor on buttons, rows, tabs, menus and labels; the hand only for real links", () => {
-    expect(css).toMatch(/:where\(button, \[role="button"\], \[role="tab"\], \[role="option"\], \[role="menuitem"\], \[role="menuitemcheckbox"\], \[role="menuitemradio"\], \[role="switch"\], \[role="checkbox"\], \[role="radio"\], label, summary, select\) \{ cursor: default !important; \}/);
-    expect(css).toContain("a[href] { cursor: pointer; }");
+  it("the hand on buttons, rows, tabs, menus, switches, drop-downs and links (the owner, 2 January 2027), and no rule that takes it back", () => {
+    const pointers = read("..", "pointers.css").replace(/\/\*[\s\S]*?\*\//g, "");
+    const hand = /:where\(([^{]*)\) \{ cursor: pointer !important; \}/.exec(pointers)![1];
+    for (const kind of ["a[href]", "button", "summary", "select", "button", "link", "menuitem", "menuitemcheckbox", "menuitemradio", "option", "tab", "switch", "checkbox", "radio", "treeitem", "slider"].map((k, i) => (i < 4 ? k : `[role="${k}"]`))) expect(hand, kind).toContain(kind);
+    expect(css).not.toMatch(/(?<![-\w.])cursor: default !important/);
   });
 
   it("UI text can't be selected; content can", () => {

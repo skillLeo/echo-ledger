@@ -8,7 +8,7 @@ import { createServer } from "vite";
 import { chromium } from "playwright";
 import { mkdir } from "node:fs/promises";
 import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { FLAGS as V2_FLAGS, LAUNCH_FLAGS } from "../src/v2/gallery/cases.mjs";
 
 const desktop = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -33,7 +33,7 @@ async function shippingControls(page) {
 }
 
 /** Screen name, fixture screen, and what to do before the picture. */
-const SCREENS = [
+export const SCREENS = [
   ["library", "library", async (page) => page.waitForSelector(".segments .segment")],
   ["library-urdu", "library", async (page) => {
     await page.waitForSelector(".segments .segment");
@@ -661,7 +661,7 @@ const SCREENS = [
       card.style.cssText = "border:0;width:480px;height:270px;display:block";
       frame.appendChild(card);
       document.body.appendChild(frame);
-    }, `${base}scripts/screens/index.html?screen=controls-check-card&theme=${theme}`);
+    }, `${new URL("/", page.url())}scripts/screens/index.html?screen=controls-check-card&theme=${theme}`);
     await page.frameLocator(".screens-card-window iframe").locator("[data-testid=check-card]").waitFor();
   }],
   ["settings-captions", "settings", async (page) => { await settingsReady(page); await nav(page, "Captions"); await page.waitForSelector(".caption-sample"); }],
@@ -816,7 +816,7 @@ const SCREENS = [
  * Screens of the older harness (screenshots/harness.ts, v1.5 screen moments and held recordings): name, its query, what
  * to do before the picture, and the viewport when it is not the main window's.
  */
-const HARNESS = [
+export const HARNESS = [
   ["library-screens", "w=main&screens=1", async (page) => {
     await openWeeklySync(page);
     await page.waitForSelector(".screen-thumb");
@@ -969,53 +969,56 @@ async function shoot(page, file, keepPointer = false, clip = null) {
   console.log(file);
 }
 
-const only = process.argv[2]?.split(",");
-const server = await createServer({ root: desktop, logLevel: "error", server: { port: 5199, strictPort: false } });
-await server.listen();
-const base = server.resolvedUrls.local[0];
-const browser = await launch();
-await mkdir(out, { recursive: true });
-const failed = [];
-try {
-  for (const [name, screen, prepare, viewport] of SCREENS) {
-    if (only && !only.some((o) => name.startsWith(o))) continue;
-    for (const theme of ["light", "dark"]) {
-      // `scale`: the text that much larger (the page zoomed: the same window holds 1/scale of the points).
-      const scale = viewport?.scale ?? 1;
-      const size = viewport ? { width: Math.round(viewport.width / scale), height: Math.round(viewport.height / scale) } : { width: 1440, height: 900 };
-      const page = await browser.newPage({ viewport: size, deviceScaleFactor: scale, colorScheme: theme, reducedMotion: "reduce" });
-      page.on("pageerror", (e) => console.error(`${name}-${theme}: ${e.message}`));
-      const [screenName, ...extra] = screen.split("&");
-      await page.goto(`${base}scripts/screens/index.html?screen=${screenName}&theme=${theme}${extra.length ? `&${extra.join("&")}` : ""}`);
-      try {
-        // A screen whose picture is a hover says so (`{ keepPointer: true }`): the pointer stays where it left it.
-        const kept = await prepare(page);
-        await shoot(page, join(out, `desktop-${name}-${theme}.png`), kept?.keepPointer === true, kept?.clip ?? null);
-      } catch (e) {
-        // One screen that cannot be reached says so and the rest are still taken; the run fails at the end.
-        failed.push(`${name}-${theme}`);
-        console.error(`${name}-${theme}: ${e.message.split("\n")[0]}`);
+// Started itself it takes the pictures; the pointer check (pointers.mjs) takes only its list of screens.
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  const only = process.argv[2]?.split(",");
+  const server = await createServer({ root: desktop, logLevel: "error", server: { port: 5199, strictPort: false } });
+  await server.listen();
+  const base = server.resolvedUrls.local[0];
+  const browser = await launch();
+  await mkdir(out, { recursive: true });
+  const failed = [];
+  try {
+    for (const [name, screen, prepare, viewport] of SCREENS) {
+      if (only && !only.some((o) => name.startsWith(o))) continue;
+      for (const theme of ["light", "dark"]) {
+        // `scale`: the text that much larger (the page zoomed: the same window holds 1/scale of the points).
+        const scale = viewport?.scale ?? 1;
+        const size = viewport ? { width: Math.round(viewport.width / scale), height: Math.round(viewport.height / scale) } : { width: 1440, height: 900 };
+        const page = await browser.newPage({ viewport: size, deviceScaleFactor: scale, colorScheme: theme, reducedMotion: "reduce" });
+        page.on("pageerror", (e) => console.error(`${name}-${theme}: ${e.message}`));
+        const [screenName, ...extra] = screen.split("&");
+        await page.goto(`${base}scripts/screens/index.html?screen=${screenName}&theme=${theme}${extra.length ? `&${extra.join("&")}` : ""}`);
+        try {
+          // A screen whose picture is a hover says so (`{ keepPointer: true }`): the pointer stays where it left it.
+          const kept = await prepare(page);
+          await shoot(page, join(out, `desktop-${name}-${theme}.png`), kept?.keepPointer === true, kept?.clip ?? null);
+        } catch (e) {
+          // One screen that cannot be reached says so and the rest are still taken; the run fails at the end.
+          failed.push(`${name}-${theme}`);
+          console.error(`${name}-${theme}: ${e.message.split("\n")[0]}`);
+        }
+        await page.close();
       }
-      await page.close();
     }
-  }
-  for (const [name, query, prepare, viewport] of HARNESS) {
-    if (only && !only.some((o) => name.startsWith(o))) continue;
-    for (const theme of ["light", "dark"]) {
-      const page = await browser.newPage({ viewport: viewport ?? { width: 1440, height: 900 }, colorScheme: theme, reducedMotion: "reduce" });
-      page.on("pageerror", (e) => console.error(`${name}-${theme}: ${e.message}`));
-      await page.goto(`${base}screenshots/harness.html?${query}&theme=${theme}`);
-      await page.waitForSelector("html[data-shot-ready]");
-      await prepare(page);
-      await shoot(page, join(out, `desktop-${name}-${theme}.png`));
-      await page.close();
+    for (const [name, query, prepare, viewport] of HARNESS) {
+      if (only && !only.some((o) => name.startsWith(o))) continue;
+      for (const theme of ["light", "dark"]) {
+        const page = await browser.newPage({ viewport: viewport ?? { width: 1440, height: 900 }, colorScheme: theme, reducedMotion: "reduce" });
+        page.on("pageerror", (e) => console.error(`${name}-${theme}: ${e.message}`));
+        await page.goto(`${base}screenshots/harness.html?${query}&theme=${theme}`);
+        await page.waitForSelector("html[data-shot-ready]");
+        await prepare(page);
+        await shoot(page, join(out, `desktop-${name}-${theme}.png`));
+        await page.close();
+      }
     }
+  } finally {
+    await browser.close();
+    await server.close();
   }
-} finally {
-  await browser.close();
-  await server.close();
-}
-if (failed.length) {
-  console.error(`Not taken: ${failed.join(", ")}`);
-  process.exitCode = 1;
+  if (failed.length) {
+    console.error(`Not taken: ${failed.join(", ")}`);
+    process.exitCode = 1;
+  }
 }

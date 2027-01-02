@@ -166,7 +166,7 @@
 .mdw-was-sign { font-weight: 600; white-space: nowrap; }
 .mdw-was-sign svg { inline-size: var(--el-icon-sm); block-size: var(--el-icon-sm); margin-inline-end: 6px; vertical-align: -0.2em; fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
 .mdw-was-words { flex: 1 1 12em; min-inline-size: 0; }
-.mdw-was-seen { flex: none; min-block-size: var(--el-space-24); padding: 0 var(--el-space-12); border: 1px solid var(--el-role-border-strong); border-radius: var(--el-radius-full); background: none; color: inherit; font: inherit; font-weight: 500; line-height: inherit; cursor: pointer; }
+.mdw-was-seen { flex: none; min-block-size: var(--el-space-24); padding: 0 var(--el-space-12); border: 1px solid var(--el-role-border-strong); border-radius: var(--el-radius-full); background: none; color: inherit; font: inherit; font-weight: 500; line-height: inherit; }
 .mdw-was-seen:hover { background: linear-gradient(var(--el-role-state-hover), var(--el-role-state-hover)); }
 .mdw-was-seen:focus-visible { outline: var(--el-focus-width) solid var(--el-role-accent-focus); outline-offset: var(--el-focus-offset); }
 

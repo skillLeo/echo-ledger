@@ -94,7 +94,7 @@ const TranscriptLine = memo(function TranscriptLine({ segment: s, index: i, acti
           <button type="button" className="el-segment__time el-segment__play el-num" aria-label={s.speaker ? `${playLabel(s)} · ${s.speaker}` : playLabel(s)} onClick={() => onPlayLine(i)}>{clock(s.start)}</button>
         ) : <span className="el-segment__time el-num">{clock(s.start)}</span>}
       </span>
-      <p className="el-segment__text" dir="auto" title={title}
+      <p className="el-segment__text" data-ptr="text" dir="auto" title={title}
         onClick={onPlayLine ? () => { if (!window.getSelection()?.toString()) onPlayLine(i); } : undefined}>
         {text ?? s.text}{note}
         {/* The tooltip's words for screen readers, which don't read a title. */}
@@ -185,7 +185,7 @@ export function Waveform({ bars, marks = [], durationMs, nowMs, onSeek, onMenu }
   };
   const at = (name: string, value: string) => ({ [name]: value }) as CSSProperties;
   return (
-    <div className="el-wave" dir="ltr" aria-hidden="true" data-testid="waveform" onClick={seekAt}
+    <div className="el-wave" data-ptr="click" dir="ltr" aria-hidden="true" data-testid="waveform" onClick={seekAt}
       onContextMenu={onMenu ? (e) => { e.preventDefault(); onMenu(msAt(e) ?? 0, { x: e.clientX, y: e.clientY }); } : undefined}>
       {bars.map((b, i) => (
         <span key={i} className={`el-wave__bar el-wave__bar--${b.channel}${((i + 0.5) / bars.length) * 100 <= played ? " el-wave__bar--played" : ""}`}

@@ -84,6 +84,7 @@ import { StateBanner } from "../../components/StateBanner";
 import { BannerSlot, useBannerTurn } from "../../components/BannerSlot";
 import { LearnMore } from "../../components/LearnMore";
 import { ERROR_MS, MESSAGE_MS, NO_TARGET, noticeOf, type NoticePayload, type NoticeTarget, type Notify } from "../../lib/notice";
+import { whileBusy } from "../../lib/busy";
 import { confirmAction, isConfirmOpen } from "../../lib/confirm";
 import { useUiFlags } from "../../v2/flags";
 import { shellChip } from "../../v2/shell/status";
@@ -1393,7 +1394,8 @@ function MainWindow({ n, first, toast, say, onAccount }: {
     const uploads = await api.uploadList().then((list) => (Array.isArray(list) ? list : null), () => null);
     const appLock = await api.lockStatus().then((lock) => !!lock?.enabled, () => false);
     if (!(await confirmAction({ title: t("Sign out of this computer?"), body: signOutBody(notUploaded(status, uploads), appLock) ?? undefined, confirm: t("Sign out"), tone: "danger" }))) return;
-    const next = await run(api.unpair);
+    // The whole window waits for the server here and nothing else says so: after a second the mouse does.
+    const next = await whileBusy(() => run(api.unpair));
     if (next) setStatus(next);
   };
   const record = () => void run(status.recording ? api.stopRecording : api.recordNow);

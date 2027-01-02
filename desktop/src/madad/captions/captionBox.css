@@ -60,7 +60,7 @@
 .mdb-missing > svg { inline-size: var(--el-icon-sm); block-size: var(--el-icon-sm); flex: none; fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
 
 /* Back to the newest words, only after the reader scrolled up. */
-.mdb-newest { position: absolute; z-index: 2; inset-block-end: var(--el-space-12); inset-inline: 0; display: flex; align-items: center; gap: var(--el-space-8); inline-size: max-content; min-block-size: var(--el-space-40); margin-inline: auto; padding-inline: var(--el-space-16); border: 1px solid var(--el-role-border-strong); border-radius: var(--el-radius-full); background: var(--el-role-bg-overlay); color: var(--el-role-text-primary); font-size: var(--el-text-body-size); font-weight: 500; cursor: pointer; }
+.mdb-newest { position: absolute; z-index: 2; inset-block-end: var(--el-space-12); inset-inline: 0; display: flex; align-items: center; gap: var(--el-space-8); inline-size: max-content; min-block-size: var(--el-space-40); margin-inline: auto; padding-inline: var(--el-space-16); border: 1px solid var(--el-role-border-strong); border-radius: var(--el-radius-full); background: var(--el-role-bg-overlay); color: var(--el-role-text-primary); font-size: var(--el-text-body-size); font-weight: 500; }
 .mdb-newest:hover { background: linear-gradient(var(--el-role-state-hover), var(--el-role-state-hover)), var(--el-role-bg-overlay); }
 .mdb-newest:focus-visible { outline: var(--el-focus-width) solid var(--el-role-accent-default); outline-offset: var(--el-focus-offset); }
 
@@ -95,7 +95,6 @@
 @container mdb (inline-size < 560px) {
   .mdb-box--last { padding-inline: var(--el-space-48); }
 }
-.mdw-line[data-opens] { cursor: pointer; }
 .mdw-line[data-opens]:hover .mdw-cut { color: var(--el-role-accent-text); }
 /* 150px: above them there is always room for who it is and two small rows. */
 .mdb-last { min-block-size: 100cqh; padding-block: max(calc(var(--mdb-high, 100cqh) * 0.46), 150px) calc(var(--el-call-caption-note-room) + var(--el-space-8)); }

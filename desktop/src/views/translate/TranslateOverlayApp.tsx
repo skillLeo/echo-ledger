@@ -43,6 +43,7 @@ export default function TranslateOverlayApp() {
     <div
       className={`translate-overlay ${subtitles ? "subtitles" : "box"} ${feed.locked ? "" : "editing"}`}
       data-tauri-drag-region={feed.locked ? undefined : true}
+      data-ptr={feed.locked ? undefined : "grab"}
       aria-live="polite"
       dir="auto"
     >

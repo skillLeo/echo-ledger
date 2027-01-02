@@ -1,5 +1,7 @@
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
+// The sign of the mouse comes with the classic stylesheet that is taken out below.
+import "../../pointers.css";
 import { Gallery } from "./Gallery";
 import { galleryParams } from "./guard";
 

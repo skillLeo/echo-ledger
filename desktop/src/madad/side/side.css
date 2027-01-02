@@ -31,7 +31,7 @@
 .mdf-panel--over .mdx-play { background: transparent; }
 .mdx-play-button { display: grid; flex: none; place-items: center; inline-size: calc(var(--el-space-40) + var(--el-space-4)); block-size: calc(var(--el-space-40) + var(--el-space-4)); border-radius: var(--el-radius-full); background: var(--el-role-accent-default); color: var(--el-role-text-on-accent); }
 .mdx-play-button:not([aria-disabled="true"]):hover { background: var(--el-role-accent-hover); }
-.mdx-play-button[aria-disabled="true"] { background: var(--el-role-bg-subtle); color: var(--el-role-text-secondary); cursor: default; }
+.mdx-play-button[aria-disabled="true"] { background: var(--el-role-bg-subtle); color: var(--el-role-text-secondary); }
 .mdx .mdx-play-button > .mdf-icon { inline-size: var(--el-space-32); block-size: var(--el-space-32); fill: currentColor; stroke: none; }
 .mdx-wave { flex: 1; min-inline-size: 0; block-size: var(--el-space-32); fill: none; stroke: var(--el-role-border-strong); stroke-width: 3; stroke-linecap: round; }
 .mdx-wave > line { vector-effect: non-scaling-stroke; }
@@ -114,7 +114,7 @@
 .mdx input { appearance: none; text-overflow: ellipsis; inline-size: 100%; min-block-size: calc(var(--el-space-40) + var(--el-space-4)); margin: 0; padding-inline: var(--el-space-12); border: var(--el-border-hairline) solid var(--el-role-border-strong); border-radius: var(--el-radius-lg); background: var(--el-role-bg-canvas); color: inherit; font: inherit; }
 .mdx input::placeholder { color: var(--el-role-text-secondary); opacity: 1; }
 .mdx input:focus-visible { outline: var(--el-focus-width) solid var(--el-role-accent-focus); outline-offset: 0; }
-.mdx input:disabled { border-color: var(--el-role-border-default); background: transparent; cursor: default; }
+.mdx input:disabled { border-color: var(--el-role-border-default); background: transparent; }
 @media (prefers-reduced-motion: no-preference) {
   .mdx-looking > .mdf-icon { animation: mdx-look var(--el-motion-pulse) linear infinite; }
   @keyframes mdx-look { to { rotate: 1turn; } }

@@ -155,7 +155,6 @@
   color: var(--el-role-accent-default);
   font: inherit;
   font-weight: 600;
-  cursor: pointer;
 }
 .el-fcap__jump {
   position: absolute;
@@ -169,5 +168,4 @@
   color: var(--el-role-hud-text);
   font-size: var(--el-text-caption-size);
   font-weight: 600;
-  cursor: pointer;
 }

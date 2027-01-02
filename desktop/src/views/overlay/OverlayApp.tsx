@@ -425,7 +425,7 @@ export default function OverlayApp() {
     <div className={`overlay-root ${visible && !concealed ? "" : "overlay-hidden"}${idle ? " overlay-idle" : ""}${compact ? " compact" : ""}${sized ? " sized" : ""}`} data-faded={idle || undefined} style={captionStyleVars(style)}>
       <div className={`overlay-card${share.view?.v2 ? ` el-share-frame el-share-frame--${frameOf(share.view)}` : ""}`} data-testid="caption-card">
         {/* The header drags the window from anywhere but its buttons. */}
-        <div className="overlay-head" data-testid="caption-header" data-hit={hit} onPointerDown={(e) => { if (dragsFromHeader(e.target, e.button)) drag(); }}>
+        <div className="overlay-head" data-ptr="grab" data-testid="caption-header" data-hit={hit} onPointerDown={(e) => { if (dragsFromHeader(e.target, e.button)) drag(); }}>
           <span className={`status-dot ${state.live ? "live" : ""}`} />
           <span lang={urdu(t("Captions"))}>{state.live ? t("Live") : t("Captions")}</span>
           {/* Next to "Live": the captions' own screen-share switch (with ca_privacy_v2, its line at their foot), or the

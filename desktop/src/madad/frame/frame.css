@@ -16,7 +16,7 @@
 /* The window's own words: Arabic and Urdu in one face (menuText.ts). */
 .mdf[data-face="ar"], .mdf-small[data-face="ar"] { font-family: var(--mdw-face-ar); }
 :where(.mdf, .mdf-small) :where(*) { box-sizing: border-box; }
-:where(.mdf, .mdf-small) :where(button) { appearance: none; margin: 0; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: start; cursor: pointer; }
+:where(.mdf, .mdf-small) :where(button) { appearance: none; margin: 0; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: start; }
 .mdf button:focus-visible, .mdf-small button:focus-visible, .mdf-popup:focus-visible { outline: var(--el-focus-width) solid var(--el-role-accent-focus); outline-offset: var(--el-focus-offset); }
 /* Inside a bar that touches the window's edge a ring outside the button would be cut. */
 .mdf-top button:focus-visible, .mdf-tabs button:focus-visible { outline-offset: 0; }
@@ -111,7 +111,7 @@
 /* Whole, in two lines where one has no room: "Nothing is written." is what a pause is about. */
 .mdf-strip-note { min-inline-size: 0; color: var(--el-role-text-secondary); font-size: var(--el-desktop-text-secondary-size); line-height: 1.35; text-wrap: balance; }
 .mdf[data-moment="paused"] .mdf-strip-note { color: var(--el-role-warning-default); }
-.mdf-news { max-inline-size: 100%; min-block-size: var(--el-space-24); padding-inline: var(--el-space-8); overflow: hidden; border: 0; border-radius: var(--el-radius-md); background: var(--mdf-tint); color: var(--el-role-accent-text); font: inherit; text-align: start; text-overflow: ellipsis; cursor: pointer; }
+.mdf-news { max-inline-size: 100%; min-block-size: var(--el-space-24); padding-inline: var(--el-space-8); overflow: hidden; border: 0; border-radius: var(--el-radius-md); background: var(--mdf-tint); color: var(--el-role-accent-text); font: inherit; text-align: start; text-overflow: ellipsis; }
 .mdf-strip-cards { display: flex; gap: var(--el-space-12); block-size: var(--el-call-window-strip); padding: 0 var(--el-space-16) var(--el-space-16); overflow: hidden; }
 .mdf:lang(ur) .mdf-strip-cards { block-size: var(--el-call-window-strip-urdu); }
 .mdf[data-moment="before"] .mdf-strip-cards { block-size: var(--el-call-window-strip-before); }
@@ -152,8 +152,6 @@
 .mdf-bar-button[aria-pressed="false"], .mdf-bar-button[aria-disabled="true"] { color: var(--el-role-text-secondary); }
 /* A voice is on from the start: no tint, or two buttons would shine through the whole call. */
 .mdf-bar-button--voice[aria-pressed="true"] { background: transparent; color: inherit; }
-.mdf-bar-button[aria-disabled="true"] { cursor: default; }
-.mdf-bar-button[aria-busy="true"] { cursor: progress; }
 .mdf-bar-button--main { background: var(--el-role-accent-default); color: var(--el-role-text-on-accent); font-weight: 600; }
 .mdf-bar-button--record { background: var(--el-role-danger-soft); color: var(--el-role-danger-default); font-weight: 600; }
 .mdf-bar-button--outlined { border: var(--el-border-hairline) solid var(--el-role-border-strong); }
@@ -204,7 +202,7 @@ button.mdf-file:not([aria-disabled="true"]):hover, .mdf-adjust:hover, .mdf-icon-
 /* The last buttons of the top bar: their tips end at the window's edge. */
 .mdf-window-buttons .mdf-tip { inset-inline: auto 0; translate: none; }
 .mdf-file-place > .mdf-tip { inset-inline: 0 auto; translate: none; }
-.mdf-file[aria-disabled="true"] { color: var(--el-role-text-secondary); cursor: default; }
+.mdf-file[aria-disabled="true"] { color: var(--el-role-text-secondary); }
 /* Esc hides a tip until the pointer or the focus moves on. */
 .mdf[data-tips="off"] .mdf-tip { visibility: hidden; }
 .mdf-icon-button[aria-expanded="true"] + .mdf-tip { visibility: hidden; }

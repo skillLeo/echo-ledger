@@ -60,7 +60,7 @@ export function ScreenThumb({ screen, onOpen, lang }: { screen: ScreenMoment; on
   const { src, failed } = usePicture(screen.thumb_url);
   const label = labelIn(screen, lang);
   return (
-    <button type="button" className="screen-thumb" onClick={onOpen} title={screen.description ?? label}
+    <button type="button" className="screen-thumb" data-ptr="zoom" onClick={onOpen} title={screen.description ?? label}
       aria-label={screen.description ? t("Screen :index · :time: :about", { index: screen.index, time: timestamp(screen.at_ms), about: screen.description }) : label}>
       <span className="screen-thumb-img" aria-hidden="true">
         {src ? <img src={src} alt="" /> : failed ? <MonitorIcon size={20} /> : <span className="skeleton" />}

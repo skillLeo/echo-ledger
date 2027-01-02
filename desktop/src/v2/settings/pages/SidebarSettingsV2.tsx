@@ -79,7 +79,7 @@ export function SidebarSettingsV2() {
             return (
               <div key={id} role="listitem" data-entry={id} aria-label={editName(name, off, i, drawn.length)}
                 className={`el-sidebar-list__row${off ? " el-sidebar-list__row--off" : ""}${drag?.id === id ? " el-sidebar-list__row--lifted" : ""}`} style={styleOf(id, i)} {...bind(id)}>
-                <span className="el-sidebar-list__grip" aria-hidden="true" title={t("Drag to move")}><Icon icon={Icons.GripIcon} /></span>
+                <span className="el-sidebar-list__grip" data-ptr="grab" aria-hidden="true" title={t("Drag to move")}><Icon icon={Icons.GripIcon} /></span>
                 <span className="el-sidebar-list__name">{name}</span>
                 <Button size="sm" variant="quiet" icon={Icons.ArrowUpIcon} data-move="up" aria-label={t("Move :name up", { name })} title={t("Move up")} disabled={i === 0} onClick={() => move(id, -1)} />
                 <Button size="sm" variant="quiet" icon={Icons.ArrowDownIcon} data-move="down" aria-label={t("Move :name down", { name })} title={t("Move down")} disabled={i === drawn.length - 1}

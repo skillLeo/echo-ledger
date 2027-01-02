@@ -429,7 +429,7 @@ describe("a chip's word and its select are one control (D-121)", () => {
     expect(prop(".chip-select > .chip-key", "pointer-events")).toBe("none");
     expect(prop(".chip-select > .chip-key", "position")).toBe("absolute");
     expect(prop(".head-chip .chip-select > select", "padding-inline-start")).toContain("var(--chip-key-w");
-    expect(prop(".chip-select", "cursor")).toBe("pointer");
+    // The word takes no press of its own, so the sign of the mouse over it is the select's: the hand (pointers.css).
   });
 });
 

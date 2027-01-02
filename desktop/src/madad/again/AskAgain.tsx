@@ -266,7 +266,12 @@ function Ask({ again, line, painted }: AskAgainProps & { again: Again }) {
     if (can) here.dataset.again = spokenIsBig ? "big" : "small";
     if (offered.length) here.dataset.rights = "";
     if (adds) here.dataset.names = "";
+    // The sign of the mouse says which words can be pressed (pointers.css). Where a press opens the whole line, the line says it.
+    const pressed = [can && (spokenIsBig ? ".mdw-big" : ".mdw-small, .mdw-w[data-look]"), offered.length > 0 && ".mdw-w[data-look=not_checked]", adds && ".mdw-big, .mdw-small"];
+    const words = here.dataset.opens === undefined ? [...here.querySelectorAll<HTMLElement>(pressed.filter(Boolean).join())] : [];
+    for (const one of words) one.dataset.ptr = "click";
     return () => {
+      for (const one of words) delete one.dataset.ptr;
       here.removeEventListener("click", onClick);
       delete here.dataset.again;
       delete here.dataset.rights;

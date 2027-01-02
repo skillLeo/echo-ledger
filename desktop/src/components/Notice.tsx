@@ -5,6 +5,7 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { Countdown, dragOpacity, SwipeTracker, WHEEL_END_MS, type SwipeEnd } from "../lib/notice";
 import { reducedMotion } from "../lib/motion";
+import { holdSign, type Held } from "../lib/pull";
 import { CloseIcon } from "./Icons";
 import { lineDir, t } from "../i18n";
 
@@ -126,6 +127,8 @@ function NoticeClassic({ kind, tone = "neutral", icon, children, onOpen, openLab
   const shell = useRef<HTMLDivElement | null>(null);
   const tracker = useRef<SwipeTracker | null>(null);
   const pointer = useRef<number | null>(null);
+  const held = useRef<Held | null>(null);
+  useEffect(() => () => held.current?.end(), []);
   const suppressClick = useRef(Number.NEGATIVE_INFINITY);
   const wheelEnd = useRef(0);
   const [offset, setOffset] = useState(0);
@@ -174,11 +177,7 @@ function NoticeClassic({ kind, tone = "neutral", icon, children, onOpen, openLab
       if (dx !== offset) setOffset(dx);
       setSettling(false);
       timer.pause("drag");
-      try {
-        shell.current?.setPointerCapture?.(e.pointerId);
-      } catch {
-        // A pointer that is gone already cannot be captured.
-      }
+      held.current ??= holdSign("grabbing", { press: e.nativeEvent, take: shell.current, onEnd: () => { held.current = null; } });
     }
   };
   const onPointerUp = (e: React.PointerEvent) => {
@@ -241,7 +240,7 @@ function NoticeClassic({ kind, tone = "neutral", icon, children, onOpen, openLab
   const words = kind === "toast" && typeof children === "string" ? t(children) : children;
   return (
     <div ref={shell} className={`notice-shell ${kind} tone-${tone} ${onOpen ? "has-target" : ""} ${offset !== 0 ? "dragging" : ""} ${settling || leaving ? "settling" : ""} ${className}`.trim()}
-      role={role} data-testid={testId} style={style}
+      role={role} data-testid={testId} style={style} data-ptr={onOpen ? "click" : undefined}
       onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp} onPointerCancel={onPointerCancel} onWheel={onWheel}
       onMouseEnter={() => timer.pause("hover")} onMouseLeave={() => timer.resume("hover")}
       onFocus={() => timer.pause("focus")}

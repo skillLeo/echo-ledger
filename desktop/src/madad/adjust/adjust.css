@@ -16,7 +16,7 @@
 .mda-pick--tiles .mdf-icon { inline-size: var(--el-icon-lg); block-size: var(--el-icon-lg); stroke-width: 1.5; }
 
 .mda-side { display: flex; align-items: center; justify-content: center; gap: var(--el-space-8); min-block-size: var(--mdf-press); padding-inline: var(--el-space-12); border: var(--mdf-line); border-radius: var(--el-radius-lg); font-weight: 500; }
-.mda-side[aria-disabled="true"], .mda-pick[aria-disabled="true"] > button { color: var(--el-role-text-secondary); cursor: default; }
+.mda-side[aria-disabled="true"], .mda-pick[aria-disabled="true"] > button { color: var(--el-role-text-secondary); }
 
 .mda-size { display: flex; flex-direction: column; gap: var(--el-space-4); }
 .mda-size-words { display: flex; justify-content: space-between; gap: var(--el-space-12); }
@@ -28,7 +28,7 @@
 .mda-slider > progress { block-size: var(--el-space-4); border: 0; border-radius: var(--el-radius-full); overflow: hidden; background: var(--el-role-border-strong); }
 .mda-slider > progress::-webkit-progress-bar { background: var(--el-role-border-strong); }
 .mda-slider > progress::-webkit-progress-value { background: var(--el-role-accent-default); }
-.mda-slider > input { position: relative; block-size: var(--el-space-24); background: none; cursor: pointer; }
+.mda-slider > input { position: relative; block-size: var(--el-space-24); background: none; }
 .mda-slider > input::-webkit-slider-runnable-track { block-size: var(--el-space-20); background: none; }
 .mda-slider > input::-webkit-slider-thumb { appearance: none; inline-size: var(--el-space-20); block-size: var(--el-space-20); border: var(--el-border-strong) solid var(--el-role-bg-call-raised); border-radius: var(--el-radius-full); background: var(--el-role-accent-default); }
 
@@ -52,7 +52,7 @@
 .mda-slider > input:focus-visible, .mda-line:focus-visible { outline: var(--el-focus-width) solid var(--el-role-accent-focus); outline-offset: var(--el-focus-offset); border-radius: var(--el-radius-sm); }
 
 /* The line's place is the border itself, with no width; the part to take hold of is wider and lies half on each side. */
-.mda-line { position: absolute; inset-block: 0; inset-inline-start: 0; z-index: 1; display: grid; place-items: center; inline-size: var(--el-space-16); translate: -50% 0; cursor: col-resize; touch-action: none; }
+.mda-line { position: absolute; inset-block: 0; inset-inline-start: 0; z-index: 1; display: grid; place-items: center; inline-size: var(--el-space-16); translate: -50% 0; touch-action: none; }
 [dir="rtl"] .mda-line { translate: 50% 0; }
 .mda-line::before { content: ""; position: absolute; inset-block: 0; inset-inline-start: calc(50% - var(--el-border-hairline) / 2); inline-size: var(--el-border-hairline); background: var(--el-role-border-default); }
 .mda-grip { position: relative; display: block; inline-size: var(--el-space-12); block-size: var(--el-space-40); border: var(--el-border-hairline) solid var(--el-role-border-strong); border-radius: var(--el-radius-md); background: var(--el-role-bg-overlay); }

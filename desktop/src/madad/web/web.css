@@ -32,7 +32,7 @@
 .mdww-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: var(--el-space-8) var(--el-space-16); }
 .mdww-foot-words { margin: 0; color: var(--el-role-text-secondary); font-size: var(--el-desktop-text-body-size); text-align: center; }
 .mdww-foot-words[data-lost] { color: var(--el-role-warning-default); font-weight: 600; }
-.mdww-away { display: grid; place-items: center; min-block-size: var(--el-space-40); padding-inline: var(--el-space-20); border: var(--el-border-hairline) solid var(--el-role-border-strong); border-radius: var(--el-radius-lg); background: none; color: var(--el-role-text-primary); font: inherit; font-weight: 600; text-align: center; text-decoration: none; cursor: pointer; }
+.mdww-away { display: grid; place-items: center; min-block-size: var(--el-space-40); padding-inline: var(--el-space-20); border: var(--el-border-hairline) solid var(--el-role-border-strong); border-radius: var(--el-radius-lg); background: none; color: var(--el-role-text-primary); font: inherit; font-weight: 600; text-align: center; text-decoration: none; }
 .mdww-away:hover { background: color-mix(in srgb, var(--el-role-accent-default) 12%, transparent); }
 .mdww-away:focus-visible { outline: var(--el-focus-width) solid var(--el-role-accent-focus); outline-offset: var(--el-space-2); }
 .mdww-away[data-wide] { inline-size: 100%; margin-block-start: auto; }

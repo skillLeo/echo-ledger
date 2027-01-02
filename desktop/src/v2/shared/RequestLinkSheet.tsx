@@ -103,7 +103,7 @@ export function RequestLinkSheet({ projects, projectId = null, messages = false,
         {made && (
           <div className="el-group" role="status">
             <span className="el-secondary">{t("Copy it now. It is shown only once.")}</span>
-            <code className="el-code" dir="ltr">{made}</code>
+            <code className="el-code" data-ptr="text" dir="ltr">{made}</code>
             <Button icon={Icons.CopyIcon} onClick={() => void copy()}>{t("Copy link")}</Button>
           </div>
         )}

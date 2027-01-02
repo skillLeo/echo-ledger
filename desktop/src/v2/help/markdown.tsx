@@ -109,7 +109,7 @@ export function inline(text: string): ReactNode[] {
   while ((m = pattern.exec(text))) {
     if (m.index > last) out.push(text.slice(last, m.index));
     if (m[1] !== undefined) out.push(<strong key={m.index}>{inline(m[1])}</strong>);
-    else if (m[2] !== undefined) out.push(<code key={m.index} className="el-code">{m[2]}</code>);
+    else if (m[2] !== undefined) out.push(<code key={m.index} className="el-code" data-ptr="text">{m[2]}</code>);
     else out.push(m[3]);
     last = m.index + m[0].length;
   }
@@ -133,7 +133,7 @@ export function Markdown({ text, top = 2, lang }: { text: string; top?: number; 
           }
           case "paragraph": return <p key={i}>{inline(b.text)}</p>;
           case "quote": return <blockquote key={i}>{inline(b.text)}</blockquote>;
-          case "code": return <pre key={i} className="el-code" dir="ltr">{b.text}</pre>;
+          case "code": return <pre key={i} className="el-code" data-ptr="text" dir="ltr">{b.text}</pre>;
           case "list": {
             const L = b.ordered ? "ol" : "ul";
             return <L key={i}>{b.items.map((t, j) => <li key={j}>{inline(t)}</li>)}</L>;

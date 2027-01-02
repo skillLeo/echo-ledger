@@ -2,6 +2,7 @@
 // move it with the arrow keys; a double click, or Enter, gives half and half. While it is dragged the sides follow, once for each
 // painted picture; it is kept when it is let go, so one drag is one write.
 import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
+import { holdSign } from "../../lib/pull";
 import { SPLIT, splitWithin } from "./choices";
 
 interface DragLineProps {
@@ -18,6 +19,8 @@ const isRtl = (line: HTMLElement) => getComputedStyle(line).direction === "rtl";
 
 export function DragLine({ label, split, onMove, onLetGo }: DragLineProps) {
   const [dragging, setDragging] = useState(false);
+  // The same, known at once: the release and the lost pointer come one after the other, and only the first one counts.
+  const going = useRef(false);
   const last = useRef(split);
   const moved = useRef(false);
   const frame = useRef(0);
@@ -33,9 +36,10 @@ export function DragLine({ label, split, onMove, onLetGo }: DragLineProps) {
   };
   const down = (e: PointerEvent<HTMLDivElement>) => {
     if (e.button !== 0) return;
-    e.currentTarget.setPointerCapture?.(e.pointerId);
+    holdSign("col", { press: e.nativeEvent, take: e.currentTarget });
     last.current = split;
     moved.current = false;
+    going.current = true;
     setDragging(true);
   };
   const move = (e: PointerEvent<HTMLDivElement>) => {
@@ -46,7 +50,8 @@ export function DragLine({ label, split, onMove, onLetGo }: DragLineProps) {
     frame.current = requestAnimationFrame(() => to(shareAt(line, x)));
   };
   const up = (e: PointerEvent<HTMLDivElement>) => {
-    if (!dragging) return;
+    if (!going.current) return;
+    going.current = false;
     cancelAnimationFrame(frame.current);
     setDragging(false);
     // A press that did not move the line changes nothing.
@@ -66,8 +71,8 @@ export function DragLine({ label, split, onMove, onLetGo }: DragLineProps) {
     keep(e.currentTarget, next[e.key]);
   };
   return (
-    <div className="mda-line" role="separator" aria-orientation="vertical" aria-label={label} aria-valuemin={SPLIT.min * 100} aria-valuemax={SPLIT.max * 100} aria-valuenow={Math.round(split * 100)}
-      tabIndex={0} data-dragging={dragging || undefined} onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up} onDoubleClick={(e) => keep(e.currentTarget, 0.5)} onKeyDown={key}>
+    <div className="mda-line" role="separator" data-ptr="col" aria-orientation="vertical" aria-label={label} aria-valuemin={SPLIT.min * 100} aria-valuemax={SPLIT.max * 100} aria-valuenow={Math.round(split * 100)}
+      tabIndex={0} data-dragging={dragging || undefined} onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up} onLostPointerCapture={up} onDoubleClick={(e) => keep(e.currentTarget, 0.5)} onKeyDown={key}>
       <span className="mda-grip" aria-hidden="true" />
     </div>
   );
