@@ -211,6 +211,7 @@ describe("SignInView: one flow, the email first (v1.6)", () => {
     fireEvent.click(button("Terms"));
     fireEvent.click(button("Privacy"));
     expect(callsOf("server_page_open")).toEqual([{ page: "terms", serverUrl: BUILT_IN }, { page: "privacy", serverUrl: BUILT_IN }]);
+    expect(screen.getByText("Your account starts on the Free plan. You can ask for more any time in Settings → Account & plan.")).toBeInTheDocument();
     // One sentence with its own spaces: the two pages are links in it.
     expect(document.querySelector(".sign-in-accept-words")!.textContent).toBe("I accept the Terms and Privacy");
     fireEvent.click(screen.getByRole("checkbox", { name: "I accept the Terms and Privacy" }));

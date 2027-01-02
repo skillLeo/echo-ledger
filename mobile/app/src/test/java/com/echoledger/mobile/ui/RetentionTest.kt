@@ -34,6 +34,10 @@ class RetentionTest : ScreenTest() {
         assertEquals("erased in 5 hours", eraseIn("2026-10-28T15:30:00+00:00", now))
         assertEquals("erased in 1 hour", eraseIn("2026-10-28T11:10:00+00:00", now))
         assertEquals("erased soon", eraseIn("2026-10-28T10:20:00+00:00", now))
+        // Nobody counts 165 hours: from two days on the day it goes, as a calendar counts it.
+        fun after(hours: Long, from: Instant = now) = eraseIn(from.plusSeconds(hours * 3600).toString(), from)
+        assertEquals(listOf("erased in 7 days", "erased in 47 hours", "erased in 2 days"), listOf(after(165), after(47), after(48)))
+        assertEquals("erased in 2 days" to "erased in 3 days", after(60) to after(60, Instant.parse("2026-10-28T20:00:00Z")))
         assertEquals("erased soon", eraseIn(null, now))
     }
 

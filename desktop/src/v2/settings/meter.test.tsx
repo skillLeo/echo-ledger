@@ -95,7 +95,7 @@ describe("the profile card's meter", () => {
     await act(() => setLanguage("ur"));
     resetEntitlementsForTests(trialEntitlements(1));
     c = await card();
-    expect(stripIsolates(within(c).getByTestId("trial-line").textContent!)).toBe("آپ کے مفت پرو ٹرائل کا 1 دن باقی ہے");
+    expect(stripIsolates(within(c).getByTestId("trial-line").textContent!)).toBe("آپ کی مفت پرو آزمائش کا 1 دن باقی ہے");
   });
 
   it("a paid plan: no word free, and no Live Assist line when it isn't in the plan or the server sends none", async () => {

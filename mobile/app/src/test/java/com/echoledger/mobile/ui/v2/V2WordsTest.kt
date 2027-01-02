@@ -166,6 +166,23 @@ class V2WordsTest {
         assertEquals("خاص لفظ شامل کریں", strings("values-ur").getValue("v2_tr_vocab"))
     }
 
+    /** MX-213: one Urdu word for one thing, the one that stands on the button, and quotation marks the right way round. */
+    @Test
+    fun aSettingTheFreeTrialAndAnAmountToCheckEachHaveOneUrduWord() {
+        // Words that may not stand in an Urdu text, each with its button's. The computer (catalogueKeys.test.ts) and the website
+        // (UrduJsonKeysTest) hold the same list: a new one goes into all three.
+        val notThese = mapOf("سیٹنگ" to "ترتیبات", "ٹرائل" to "آزمائش", "عدد چیک" to "رقم چیک")
+        fun turned(text: String) = Regex("“[^“”]*”").replace(text, "").any { it in "“”" }
+        val texts = resDir.resolve("values-ur").listFiles { f -> f.name.endsWith(".xml") }!!.sorted().flatMap { f ->
+            Regex("""<(string|item)\b([^>]*)>(.*?)</\1>""", RegexOption.DOT_MATCHES_ALL).findAll(f.readText())
+                .map { "${f.name}: ${it.groupValues[2].trim()}" to it.groupValues[3] }
+        }
+        assertTrue("found only ${texts.size}", texts.size > 2_000)
+        for (word in notThese.values) assertTrue(word, texts.any { word in it.second })
+        assertEquals(listOf(true, false, false), listOf("”نہیں“", "“نہیں”، “ہاں”", "نہیں").map(::turned))
+        assertEquals(emptyList<String>(), texts.filter { (_, text) -> notThese.keys.any { it in text } || turned(text) }.map { it.first })
+    }
+
     @Test
     fun undoIsWaapasKareinEverywhereAndWaapasLeinStaysRevoke() {
         // The approved terms (desktop and web too): Undo is واپس کریں; واپس لیں is Revoke, for a share link only.

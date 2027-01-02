@@ -150,7 +150,7 @@ describe("the call window's frame", () => {
   it("says every warning in words in the narrow window too; only when all is well one word, or the lock, is enough", () => {
     const sign = () => document.querySelector<HTMLElement>(".mdf-sign[data-tone]")!;
     const kinds: ShareLineKind[] = ["not_checked", "may_show", "black_box", "remote_desktop", "could_not_hide", "visible"];
-    const yes = <span className="mdf-sign-place"><button type="button">Their yes</button></span>;
+    const yes = <span className="mdf-sign-place"><button type="button">They said yes</button></span>;
     for (const lang of ["en", "ar", "ur"] as const) for (const width of [418, 360]) {
       sizeTo(width, 860);
       for (const privacy of kinds) {

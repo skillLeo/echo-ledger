@@ -1,5 +1,5 @@
 @php
-    $labels = ['original' => __('Original from the engine'), 'edit' => __('Edited'), 'replace' => __('Find and replace or vocabulary'), 'restore' => __('Original restored')];
+    $labels = ['original' => __('First version, as it was heard'), 'edit' => __('Edited'), 'replace' => __('Find and replace or vocabulary'), 'restore' => __('Original restored')];
     $tz = app(\App\Services\SettingsRepository::class)->displayTimezone();
 @endphp
 <div class="el-history">

@@ -144,5 +144,5 @@ it('reads the new lines in Urdu', function () {
         ->and(__('Open Library'))->toBe('لائبریری کھولیں')
         ->and(__('Your recordings appear here once you record a call or import a file.'))->toBe('کال ریکارڈ کرنے یا فائل امپورٹ کرنے کے بعد آپ کی ریکارڈنگز یہاں نظر آئیں گی۔')
         // Urdu wraps the number in invisible direction marks (B8).
-        ->and(preg_replace('/[\x{2066}-\x{2069}]/u', '', trans_choice(':count day left in your free Pro trial|:count days left in your free Pro trial', 3, ['count' => 3])))->toBe('آپ کے مفت پرو ٹرائل کے 3 دن باقی ہیں');
+        ->and(preg_replace('/[\x{2066}-\x{2069}]/u', '', trans_choice(':count day left in your free Pro trial|:count days left in your free Pro trial', 3, ['count' => 3])))->toBe('آپ کی مفت پرو آزمائش کے 3 دن باقی ہیں');
 });

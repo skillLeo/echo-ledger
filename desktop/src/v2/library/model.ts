@@ -2,7 +2,7 @@
 // views, the WhatsApp-style row and the day groups. Pure functions, so the rules are tested without a window.
 import type { BinItem, LibraryItem, ViewsSummary } from "../../lib/ipc";
 import { convertingText, rowViewsLine, transcribingLine, type Step } from "../../lib/progress";
-import { TRASH_KEEP_HOURS_FALLBACK, hoursWords } from "../../lib/trash";
+import { TRASH_KEEP_HOURS_FALLBACK, hoursWords, timeLeft } from "../../lib/trash";
 import { inSmartView, isWaiting } from "../../lib/organise";
 import { dayGroup, itemState, recordingName, searchItems, sortItems } from "../../lib/library";
 import { formatTime, rowDate } from "../../lib/format";
@@ -324,10 +324,11 @@ export function binSentence(hours: number): string {
   return t("Deleted recordings stay here for :time, then their audio and transcripts are erased.", { time: trashTime(hours) });
 }
 
-/** When a recording in Trash is erased: "erased in 5 hours", "erased in 1 hour", "erased soon" (classic's eraseIn). */
+/** When a recording in Trash is erased: "erased in 7 days", "erased in 5 hours", "erased in 1 hour", "erased soon" (classic's eraseIn). */
 export function eraseInWords(eraseAt: string, now: number = Date.now()): string {
-  const hours = Math.floor((Date.parse(eraseAt) - now) / 3_600_000);
-  return hours >= 1 ? tc("erased in :count hour|erased in :count hours", hours) : t("erased soon");
+  const left = timeLeft(eraseAt, now);
+  if (!left) return t("erased soon");
+  return "days" in left ? tc("erased in :count day|erased in :count days", left.days) : tc("erased in :count hour|erased in :count hours", left.hours);
 }
 
 /** How long Trash keeps a recording, in the window's language: lib/trash.ts hoursWords ("1 day", "7 days", "36 hours"). */

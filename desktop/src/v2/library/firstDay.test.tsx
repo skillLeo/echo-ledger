@@ -4,12 +4,12 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { callsOf, fail, flushAsync, resetTauriMock, respond, respondWith } from "../../test/tauri";
-import { makeEntitlements, makeItem, makeStatus } from "../../test/fixtures";
+import { makeEntitlements, makeItem, makeSettings, makeStatus } from "../../test/fixtures";
 import { LibraryTop } from "./LibraryTop";
 import { LibraryV2 } from "./LibraryV2";
 import { resetSyncClock } from "./syncClock";
 import { checklist } from "../home/HomeV2";
-import { FIRST_DAY_PREFIX, activateFirstDay, firstDay, firstDayAccount, markFirstDay, resetFirstDayForTests } from "../home/firstDay";
+import { FIRST_DAY_PREFIX, activateFirstDay, askAboutLogin, decideFirstDay, firstDay, firstDayAccount, markFirstDay, resetFirstDayForTests } from "../home/firstDay";
 import { resetEntitlementsForTests } from "../../lib/entitlements";
 import { PrepScreen } from "../assist/PrepScreen";
 import { resetLanguageForTests, setLanguage } from "../../i18n";
@@ -63,6 +63,73 @@ describe("the checklist follows what EchoLedger is for", () => {
     expect(auto({ autoRecord: false, permissionsOk: false })).toMatchObject({ done: false, action: "Turn on" });
     // Not known yet whether the Ready check passes: the switch and the permissions count.
     expect(auto({ ready: null })).toMatchObject({ done: true });
+  });
+});
+
+describe("who skipped the setup is asked once whether EchoLedger opens with the computer (MX-213)", () => {
+  const OPENS = "Open EchoLedger at login (recommended, so calls are recorded automatically)";
+  const step = () => screen.queryByText(OPENS)?.closest("li") ?? null;
+  const show = async (keeps = true, platform: "macos" | "windows" = "macos") => {
+    respond("get_settings", makeSettings({ autostart: false }));
+    respondWith("update_settings", () => makeSettings({ autostart: keeps }));
+    const view = render(<LibraryTop synced status={makeStatus({ platform })} items={[]} onSetup={vi.fn()} onReadyCheck={vi.fn()} account={ACCOUNT} />);
+    await act(flushAsync);
+    return view;
+  };
+  const press = async (name: string) => {
+    fireEvent.click(within(step()!).getByRole("button", { name }));
+    await act(flushAsync);
+  };
+
+  it("nobody else is: not who answered on the setup's last page, nor anybody whose setup was done before this version", async () => {
+    const first = await show();
+    expect(step()).toBeNull();
+    first.unmount();
+    askAboutLogin(true);
+    askAboutLogin(false);
+    await show();
+    expect(step()).toBeNull();
+  });
+
+  it("nor an account that used the app before", async () => {
+    askAboutLogin(true);
+    decideFirstDay(ACCOUNT, false);
+    await show();
+    expect(step()).toBeNull();
+  });
+
+  it.each([["Turn on", [{ patch: { autostart: true } }]], ["Not now", []]] as const)("%s is an answer for good", async (answer, saved) => {
+    askAboutLogin(true);
+    const first = await show();
+    await press(answer);
+    expect(callsOf("update_settings")).toEqual(saved);
+    if (answer === "Turn on") expect(step()).toHaveClass("el-step--done");
+    else expect(step()).toBeNull();
+    first.unmount();
+    await show();
+    expect(step()).toBeNull();
+  });
+
+  it("turned on in the settings meanwhile, that was the yes: turned off again there, nobody is asked", async () => {
+    askAboutLogin(true);
+    respond("get_settings", makeSettings({ autostart: true }));
+    const first = render(<LibraryTop synced status={makeStatus()} items={[]} onSetup={vi.fn()} onReadyCheck={vi.fn()} account={ACCOUNT} />);
+    await act(flushAsync);
+    expect(step()).toHaveClass("el-step--done");
+    first.unmount();
+    await show();
+    expect(step()).toBeNull();
+  });
+
+  it("when Windows keeps it off, or it can't be saved, the step stays and says so", async () => {
+    askAboutLogin(true);
+    await show(false, "windows");
+    await press("Turn on");
+    expect(step()).not.toHaveClass("el-step--done");
+    expect(within(step()!).getByRole("alert")).toHaveTextContent("Off: turn on EchoLedger in Windows Settings");
+    fail("update_settings", "No.");
+    await press("Turn on");
+    expect(within(step()!).getByRole("alert")).toHaveTextContent("No.");
   });
 });
 

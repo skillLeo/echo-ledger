@@ -41,7 +41,7 @@ export function WordsPageV2({ settings, patch }: { settings: Settings; patch: Pa
         <SelectSetting id="words.project" value={settings.clientId ?? ""} options={[{ value: "", label: t("None") }, ...clients.map((c) => ({ value: c.id, label: c.name }))]}
           onChange={(v) => void patch({ clientId: v || null })} />
       </Group>
-      <ResetDefaults page={t("Custom words")} what={t("No project is chosen any more. The project and its words stay. New recordings no longer all go into it by themselves.")} onReset={() => void patch({ clientId: null })} />
+      <ResetDefaults page={t("Custom words")} what={t("No project is chosen any more. The project and its words stay. New recordings no longer go into it just because it was chosen.")} onReset={() => void patch({ clientId: null })} />
     </>
   );
 }

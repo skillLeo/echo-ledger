@@ -168,7 +168,7 @@ describe("Free up space", () => {
     // All three: the Trash is emptied first, so the audio waits there for the next time.
     fireEvent.click(within(sheet).getByRole("checkbox", { name: /Empty Trash/ }));
     expect(button().textContent).toBe("Free 30 MB");
-    expect(sheet).toHaveTextContent("The audio's space comes back the next time the Trash is emptied.");
+    expect(sheet).toHaveTextContent("You get the audio's space back when the Trash is emptied.");
     fireEvent.click(button());
     expect(button().textContent).toBe("Empty Trash and free 30 MB");
     fireEvent.click(screen.getByRole("button", { name: "Back" }));
@@ -191,7 +191,7 @@ describe("Free up space", () => {
     expect(button()).toBe("1.4 GB ردی میں ڈالیں");
     fireEvent.click(within(sheet).getByRole("checkbox", { name: new RegExp(ur["Empty Trash"]) }));
     expect(button()).toBe("30 MB خالی کریں");
-    expect(sheet).toHaveTextContent("آڈیو کی جگہ اگلی بار ردی خالی ہونے پر واپس ملے گی۔");
+    expect(sheet).toHaveTextContent("ردی خالی ہونے پر آپ کو آڈیو کی جگہ واپس مل جائے گی۔");
   });
 
   it("while it works it says what it does: audio is moving, the Trash is being freed", async () => {

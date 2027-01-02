@@ -104,7 +104,7 @@
     <string name="v2_rec_listen_again">دوبارہ سنیں</string>
     <string name="v2_rec_second_engine">دوسری ٹرانسکرپشن نے سنا: %1$s</string>
     <!-- Under a translated line whose number may not be what was said: the word, then the original's words. needs_native_check. -->
-    <string name="v2_rec_check_amount">عدد چیک کریں</string>
+    <string name="v2_rec_check_amount">رقم چیک کریں</string>
     <string name="v2_rec_check_number">نمبر چیک کریں</string>
     <string name="v2_rec_check_date">تاریخ چیک کریں</string>
     <string name="v2_rec_check_time">وقت چیک کریں</string>

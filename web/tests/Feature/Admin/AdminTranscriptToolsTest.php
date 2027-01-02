@@ -132,7 +132,7 @@ describe('editing', function () {
         expect($this->session->finalTranscript->fresh()->segments[0]['text'])->toBe('Hello Acme Ltd.');
 
         $history = $this->modalHtml(toolsPage($this)->mountAction('history'));
-        expect($history)->toContain('Find and replace or vocabulary')->toContain('Sam Admin')->toContain('Original from the engine');
+        expect($history)->toContain('Find and replace or vocabulary')->toContain('Sam Admin')->toContain('First version, as it was heard');
         toolsPage($this)->callAction('history')->assertNotified('The original transcript is back');
         expect($this->session->finalTranscript->fresh()->segments[0]['text'])->toBe('Hello acme limited.');
     });

@@ -12,7 +12,7 @@ describe("the words of a sign in a narrow window", () => {
   it("break where both lines are about as long, and one word stays one line", () => {
     expect(lines("Others may see this")).toEqual(["Others may ", "see this"]);
     expect(lines("Seen if you share this screen")).toEqual(["Seen if you ", "share this screen"]);
-    expect(lines("Their yes")).toEqual(["Their ", "yes"]);
+    expect(lines("They said yes")).toEqual(["They ", "said yes"]);
     expect(lines("Private")).toEqual(["Private"]);
   });
 

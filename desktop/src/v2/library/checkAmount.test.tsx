@@ -169,6 +169,6 @@ describe("Check amount on the recording page", () => {
   it("in Urdu: the label is Urdu, the original's words stay as said", async () => {
     await act(() => setLanguage("ur"));
     await open();
-    expect(marks()).toEqual(["· عدد چیک کریں", `· عدد چیک کریں: ${SAID}`, "· تاریخ چیک کریں: خمستعش يناير", "· وقت چیک کریں: الساعة ثلاث ونص"]);
+    expect(marks()).toEqual(["· رقم چیک کریں", `· رقم چیک کریں: ${SAID}`, "· تاریخ چیک کریں: خمستعش يناير", "· وقت چیک کریں: الساعة ثلاث ونص"]);
   });
 });

@@ -130,13 +130,13 @@ async function walk(browser, engine) {
   await step.page.keyboard.press("Enter");
   expect(await pressed(step.page), ["no", "again", "yes:record_and_translate"]);
   const live = await open(browser, engine, "show=live&lang=en&their=ar&theme=dark", 1024, 700);
-  await tabTo(live.page, engine, "Their yes");
+  await tabTo(live.page, engine, "They said yes");
   await live.page.keyboard.press("Enter");
   await tabTo(live.page, engine, "Someone said no");
   await live.page.keyboard.press("Enter");
   expect(await focus(live.page), "Go on with the call");
   await live.page.keyboard.press("Escape");
-  expect([await live.page.locator(".mdy-about").count(), await focus(live.page)], [0, "Their yes"]);
+  expect([await live.page.locator(".mdy-about").count(), await focus(live.page)], [0, "They said yes"]);
   expect(await pressed(live.page), []);
   report.push({ picture: `keyboard-${engine}`, errors: [...step.errors, ...live.errors], problems, axe: [] });
   await Promise.all([step.page.close(), live.page.close()]);

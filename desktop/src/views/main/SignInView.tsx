@@ -344,7 +344,7 @@ export function SignInView({ onSignedIn, notify, serverUrl, defaultServer = DEFA
                 <input id={ids.adult} type="checkbox" checked={adult} onChange={(e) => setAdult(e.target.checked)} />
                 <label htmlFor={ids.adult} className="small">{t("I am 18 or older")}</label>
               </div>
-              <p className="small muted">{t("Your account starts on the Free plan. You can ask for more any time in Settings → Account.")}</p>
+              <p className="small muted">{t("Your account starts on the Free plan. You can ask for more any time in Settings → Account & plan.")}</p>
             </>
           )}
 

@@ -29,7 +29,7 @@ export function isInPerson(r: { mode: string | null; sourceApp: string } | null 
   return r?.mode === "mic_note" && r.sourceApp === "other";
 }
 
-/** A voice note spoken into the microphone (New voice note, N): mic_note, but not Record now's recording in the room. */
+/** A voice note spoken into the microphone (New voice note): mic_note, but not Record now's recording in the room. */
 export function isMicNote(r: { mode: string | null; sourceApp: string } | null | undefined): boolean {
   return r?.mode === "mic_note" && !isInPerson(r);
 }

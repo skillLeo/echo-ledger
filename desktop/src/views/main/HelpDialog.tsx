@@ -1,6 +1,7 @@
 // Help & shortcuts (v1.6, P4.1): every key of the window in one place ("?" opens it), the global shortcuts as set in
 // Settings › Keyboard shortcuts, and where to read more (answers to common questions in Settings › Help); how to get a
 // screenshot of EchoLedger and what to send for support. It fits the window: the lists scroll, the title and buttons stay.
+import { shortcutOf } from "../../v2/actions/registry";
 import { useEffect, useState } from "react";
 import { t, type Lang } from "../../i18n";
 import { api, type Settings, type ShortcutAction } from "../../lib/ipc";
@@ -25,11 +26,11 @@ export function windowKeys(platform: string, threeLevels = false, zoom = false, 
     ["Enter", "Open the recording"],
     ["X", "Select the recording (then Move, Label, Export or Delete)"],
     ["Esc", "Close the recording, a menu or a dialog"],
-    ["N", "Start or stop a voice note"],
+    ...(threeLevels ? [[shortcutOf("file.newVoiceNote", platform === "macos" ? "macos" : "windows") ?? "", "Start or stop a voice note"] as [string, string]] : []),
     [PLAYER_KEYS.toggle, "Play or pause the open recording"],
     [`${PLAYER_KEYS.back5} / ${PLAYER_KEYS.forward5}`, "Back or forward 5 seconds"],
     [`${PLAYER_KEYS.back10} / ${PLAYER_KEYS.forward10}`, "Back or forward 10 seconds"],
-    [`${mod}F`, "Find in the open transcript (in the new design, search when no recording is open)"],
+    [`${mod}F`, "Find in the open transcript. When no recording is open: search."],
     ["[", "Collapse or expand the sidebar"],
     ["?", "This list"],
   ];

@@ -293,7 +293,7 @@ transcripts, and every look shows in your activity log. **Stop now** ends it at 
   **Table** (with **Columns** to choose what the table shows) and **Select**. In the table a recording opens in a panel on
   the right; **Esc** closes it.
 - **Keys** (never while you type): **J** and **K** move through the list, **Enter** opens, **X** selects, **Esc**
-  closes, **/** searches, **N** starts or stops a voice note, **Space** plays or pauses, **←** and **→** jump 5 seconds
+  closes, **/** searches, **Ctrl+Shift+N** (**⇧⌘N** on a Mac) starts or stops a voice note, **Space** plays or pauses, **←** and **→** jump 5 seconds
   (**Shift** with them 10), **?** lists them all.
 - **Shortcuts that work in any app**, such as **Record now** and **Hide EchoLedger windows**, are under **Global
   shortcuts** (in **Keyboard shortcuts**, or **Account → Preferences**); change or clear them there. Two more come

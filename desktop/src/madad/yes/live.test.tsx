@@ -121,7 +121,7 @@ describe("in the frame of the call window", () => {
     await emitEvent("call:yes", RUNS);
     await hear(call.slice(0, 40));
     expect(screen.queryByRole("heading", { name: "Nothing is recorded yet" })).toBeNull();
-    expect(button("Their yes").getAttribute("aria-expanded")).toBe("false");
+    expect(button("They said yes").getAttribute("aria-expanded")).toBe("false");
     expect(document.querySelectorAll(".mdw-line").length).toBeGreaterThan(0);
 
     // It is over and its lines stay. The next call waits: its step stands there, and nothing of the call before beside it.

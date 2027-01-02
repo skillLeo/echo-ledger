@@ -312,7 +312,7 @@ describe("uploads at the top of the v2 Library", () => {
       makeUploadItem("v1", { state: "verifying", title: "Checked call" }),
       makeUploadItem("h1", { title: "Held call", heldFor: "ayesha@example.test" }),
     ], view);
-    expect(rowOf("Board call")).toHaveTextContent("This recording was deleted on the server, so its upload was stopped. It is still on this computer.");
+    expect(rowOf("Board call")).toHaveTextContent("This recording was deleted in your account. Its audio is still on this computer. Press Try again to save it again.");
     expect(rowOf("Board call")).toHaveClass("el-way--reason");
     expect(rowOf(view === "needs" ? "Held call" : "Checked call")).not.toHaveClass("el-way--reason");
   });

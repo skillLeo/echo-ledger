@@ -134,7 +134,7 @@ describe("editing tools (B7)", () => {
     const onRestore = vi.fn(async () => undefined);
     answerConfirm().mockReturnValue(true);
     render(<HistoryPanel transcriptId="t1" edited onRestore={onRestore} onClose={vi.fn()} />);
-    expect(await screen.findByText("Original from the engine")).toBeInTheDocument();
+    expect(await screen.findByText("First version, as it was heard")).toBeInTheDocument();
     expect(screen.getByText("by Work laptop")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Restore original" }));
     await waitFor(() => expect(onRestore).toHaveBeenCalled());

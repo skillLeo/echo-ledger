@@ -1457,7 +1457,7 @@ export function RecordingPage({ item, startAt = null, onBack, onMessage, menu, o
               {liveLine && <p className="el-caption el-secondary" role="status" data-testid="live-line" dir={lineDir(liveLine)}>{liveLine}</p>}
               {(viewsInfo?.available.length ?? 0) > 0 && tDetail?.kind === "final" && (
                 <div className="el-recording__viewbar">
-                  {editing ? <span className="el-caption el-secondary">{t("Show as is off while you edit: you edit the words as heard.")}</span> : <Segmented label={t("Show as")} value={showAs} onChange={(v) => void chooseView(v)}
+                  {editing ? <span className="el-caption el-secondary">{t("While you edit, you see the words as they were heard.")}</span> : <Segmented label={t("Show as")} value={showAs} onChange={(v) => void chooseView(v)}
                     options={[...VIEW_ORDER.filter((v) => viewsInfo!.available.includes(v)).map((v) => ({ value: v as ShowAs, label: viewLabel(v), lang: viewLang(v) })),
                       { value: "original" as ShowAs, label: t("Original") }]} />}
                   {barView && <ConvertingLine view={barView} percent={barPercent} />}

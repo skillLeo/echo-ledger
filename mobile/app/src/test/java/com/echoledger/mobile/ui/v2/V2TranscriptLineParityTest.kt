@@ -142,7 +142,7 @@ class V2TranscriptLineParityTest {
         assertEquals(1, spans.size)
         assertEquals("Check amount: ".length, spans.single().start)
         language = EchoLanguage.Urdu
-        compose.onNodeWithText("عدد چیک کریں: \u2068پندرہ ہزار روپے\u2069", useUnmergedTree = true).assertExists()
+        compose.onNodeWithText("رقم چیک کریں: \u2068پندرہ ہزار روپے\u2069", useUnmergedTree = true).assertExists()
     }
 
     @Test

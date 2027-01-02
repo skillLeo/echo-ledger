@@ -153,10 +153,17 @@ fun OrganiseSection(
     }
 }
 
-/** "erased in 5 hours" until the recording's Trash time ends. */
+/**
+ * "erased in 5 hours" until the recording's Trash time ends. From two days on in days (nobody counts 165 hours), as a calendar
+ * counts them, so that they name the day on which it really goes: "erased in 7 days".
+ */
 fun eraseIn(eraseAt: String?, now: java.time.Instant = java.time.Instant.now()): String {
     val at = eraseAt?.let { runCatching { java.time.OffsetDateTime.parse(it).toInstant() }.getOrNull() } ?: return "erased soon"
     val hours = java.time.Duration.between(now, at).toHours()
+    if (hours >= 48) {
+        fun day(time: java.time.Instant) = time.atZone(com.echoledger.mobile.util.AppClock.zone()).toLocalDate()
+        return "erased in ${java.time.temporal.ChronoUnit.DAYS.between(day(now), day(at))} days"
+    }
     return if (hours >= 1) "erased in $hours hour${if (hours == 1L) "" else "s"}" else "erased soon"
 }
 

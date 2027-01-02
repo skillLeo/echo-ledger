@@ -101,7 +101,6 @@ import * as Icons from "../../v2/components/icons";
 import { resetSyncClock, syncLibrary, syncSaid } from "../../v2/library/syncClock";
 import { lastViewsAccount, rememberViewsAccount, settleViewsAccount, useViewsAccount, viewsAccount, viewsStore } from "../../v2/library/myViews";
 import { sourceAppLabel } from "../../lib/format";
-import { isMicNote } from "../../lib/controls";
 import { placeEnglish, placeText, setPeopleNames } from "../../lib/placeNames";
 import { setNumbersKept } from "../../lib/hintWords";
 import { retryAllWords } from "../../lib/retryWords";
@@ -201,7 +200,7 @@ async function placeOfRecording(id: string): Promise<{ in: "library" } | { in: "
 }
 
 /** What has keys of its own: a window, a question, a menu or a list. The drawer beside the Library's table (in either
- * design) is none of them but a recording's page: N stops a voice note there too. */
+ * design) is none of them but a recording's page: ? opens Help there too. */
 const OWN_KEYS = '[role="dialog"]:not(.el-drawer):not(.drawer), [role="alertdialog"], [role="menu"], [role="listbox"]';
 
 /** A key typed into a field, a select or editable text is the field's, never a shortcut; the same in what has keys of its own. */
@@ -667,8 +666,8 @@ function MainWindow({ n, first, toast, say, onAccount }: {
     };
   }, []);
 
-  // Ctrl / Cmd + K opens search (the command palette) from anywhere in the window; N alone starts or stops a voice note
-  // (never as a letter of a word typed before a field had the cursor: lib/loneKey).
+  // Ctrl / Cmd + K opens search (the command palette) from anywhere in the window. No single key starts a recording (MX-213): a
+  // voice note has its button, the menu bar and the shell's own keys (actions.json).
   // Space and J / L belong to the player of the open recording (LibraryView).
   const statusRef = useRef(status);
   statusRef.current = status;
@@ -700,41 +699,9 @@ function MainWindow({ n, first, toast, say, onAccount }: {
         openHelpRef.current();
         return;
       }
-      if (e.key.toLowerCase() === "n" && alone && statusRef.current?.paired && !open) {
-        const recording = statusRef.current.recording;
-        e.preventDefault();
-        // Like the Record page: a call, a captured voice note or Record now's recording in the room has to stop first.
-        if (recording && !isMicNote(recording)) {
-          showToast(t("A recording is running. Stop it before starting a voice note."), true, { kind: "page", page: "record" });
-          return;
-        }
-        const windows = () => [...document.querySelectorAll(OWN_KEYS)];
-        const before = windows();
-        lone.whenAlone(e.key, () => {
-          // Half a second later N must still be what was meant: no window opened and no field got the cursor meanwhile, and
-          // what is recorded is what it was (a call that began, a note stopped from the pill: N would do the opposite).
-          const now = statusRef.current;
-          if (!now?.paired || now.recording?.clientRef !== recording?.clientRef) return;
-          if (typingIn(document.activeElement) || windows().some((w) => !before.includes(w))) return;
-          setTab("record");
-          // Starting pops nothing up (REC-03): the Record page and the pill show it; a screen reader hears it.
-          void run(api.toggleMicNote, recording ? "Voice note saved" : undefined, recording ? { kind: "library", view: null } : undefined)
-            .then((started) => { if (started && !recording) setSpoken(t("Recording a voice note. Press N again to stop.")); });
-        });
-      }
     };
-    // An N that waits is called off by Esc (heard here before a notice or the drawer keeps it), by Enter (it presses the
-    // button or opens the row it is on: the next thing done, as a click is) and by a press anywhere.
-    const onNext = (e: KeyboardEvent) => { if (e.key === "Escape" || e.key === "Enter") lone.stop(); };
-    window.addEventListener("keydown", onNext, true);
-    window.addEventListener("pointerdown", lone.stop, true);
     window.addEventListener("keydown", onKey);
-    return () => {
-      lone.stop();
-      window.removeEventListener("keydown", onNext, true);
-      window.removeEventListener("pointerdown", lone.stop, true);
-      window.removeEventListener("keydown", onKey);
-    };
+    return () => window.removeEventListener("keydown", onKey);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 

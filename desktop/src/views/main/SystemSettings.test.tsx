@@ -108,7 +108,8 @@ describe("system-style settings", () => {
     await setup();
     open("Keyboard shortcuts");
     const keys = screen.getByRole("region", { name: "In the app" });
-    for (const what of ["Search recordings, pages, settings and commands", "Start or stop a voice note", "Play or pause the open recording", "Collapse or expand the sidebar"]) {
+    expect(within(keys).queryByText("Start or stop a voice note"), "no key of this layout starts one (MX-213)").toBeNull();
+    for (const what of ["Search recordings, pages, settings and commands", "Play or pause the open recording", "Collapse or expand the sidebar"]) {
       expect(within(keys).getByText(what)).toBeInTheDocument();
     }
   });
@@ -159,6 +160,7 @@ describe("first-run wizard (B19)", () => {
     expect(callsOf("test_capture")).toEqual([{ seconds: 10 }]);
     fireEvent.click(screen.getByRole("button", { name: "Continue" }));
     expect(screen.getByTestId("consent-notice")).toHaveTextContent("Recording laws differ by country. Tell the people in your meeting that you are recording where the law requires it.");
+    expect(screen.getByRole("button", { name: "Start using EchoLedger" })).toBeDisabled();
     fireEvent.click(screen.getByRole("checkbox", { name: "I understand and will get consent where required" }));
     fireEvent.click(screen.getByRole("button", { name: "Start using EchoLedger" }));
     await waitFor(() => expect(onFinished).toHaveBeenCalled());

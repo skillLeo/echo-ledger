@@ -348,7 +348,8 @@ private fun ColumnScope.DoneStep(onFinish: (Boolean) -> Unit) {
             "A recording notification is always shown.",
         primary = "Start using EchoLedger",
         onPrimary = { onFinish(consent) },
-        onSkip = null
+        onSkip = null,
+        primaryEnabled = consent
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Checkbox(checked = consent, onCheckedChange = { consent = it })

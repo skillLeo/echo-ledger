@@ -1,6 +1,7 @@
 package com.echoledger.mobile.ui.v2
 
 import android.Manifest
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isHeading
@@ -68,6 +69,7 @@ class V2WizardParityTest : ScreenTest() {
         assertEquals(1, server.requestsTo("GET", "/api/config").size)
         press("Skip the test")
         pumpUntil("the new last step") { newDesign("You are set") }
+        compose.onNode(hasText("Start using EchoLedger") and hasClickAction()).assertIsNotEnabled()
         compose.onNode(isToggleable()).performClick()
         press("Start using EchoLedger")
         pumpUntil("finished") { runBlocking { app.graph.settings.current() }.let { it.onboardingDone && it.consentAcknowledged } }

@@ -47,6 +47,18 @@ export function hoursWords(hours: number | null | undefined): string {
   return tc(":count hour|:count hours", h);
 }
 
+/**
+ * How long until something in the Trash is erased: in hours, and from two days on in days (nobody counts 165 hours), as a calendar counts
+ * them, so that they name the day on which it really goes. Null in its last minutes.
+ */
+export function timeLeft(eraseAt: string, now: number = Date.now()): { hours: number } | { days: number } | null {
+  const at = Date.parse(eraseAt);
+  const hours = Math.floor((at - now) / 3_600_000);
+  if (!(hours >= 48)) return hours >= 1 ? { hours } : null;
+  const midnight = (time: number) => new Date(time).setHours(0, 0, 0, 0);
+  return { days: Math.round((midnight(at) - midnight(now)) / 86_400_000) };
+}
+
 /** For tests: forget what the core said. */
 export function resetTrashKeepHoursForTests(): void {
   known = null;
