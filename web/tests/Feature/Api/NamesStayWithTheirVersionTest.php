@@ -98,6 +98,19 @@ it('puts no name on the voices of another version: they say Speaker 1 and Speake
     }],
 ]);
 
+it('writes nothing down for a voice that nobody has named: an older server that is put back gives it to the apps as it is, and the phone reads only names', function () {
+    ($this->name)(['Speaker 1' => 'Ahmed', 'Speaker 2' => 'Sara', 'Client' => 'Jane']);
+    $written = fn (): string => (string) DB::table('capture_sessions')->where('id', $this->session->id)->value('speaker_names');
+
+    ($this->improve)();
+    expect($written())->toBe('{"Client":"Jane"}')->and(array_column(($this->asks)()['voices'], 'label'))->toBe(['Speaker 2', 'Speaker 1']);
+    ($this->name)(['Speaker 2' => 'Ahmed']);
+    expect($written())->toBe('{"Client":"Jane","Speaker 2":"Ahmed"}')->and(array_column(($this->asks)()['voices'], 'label'))->toBe(['Speaker 1']);
+    ($this->useVersion)($this->first);
+    ($this->improve)();
+    expect($written())->toBe('{"Client":"Jane"}');
+});
+
 it('gives a version that is chosen again its own names, and asks nobody twice', function () {
     ($this->name)(['Speaker 1' => 'Ahmed', 'Speaker 2' => 'Sara']);
     $better = ($this->improve)();

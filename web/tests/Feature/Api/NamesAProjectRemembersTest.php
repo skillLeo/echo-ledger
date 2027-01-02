@@ -337,7 +337,7 @@ describe('the people of a project', function () {
         if ($isImproved) {
             // His name waits in the version of before, and the one that is shown has none.
             app(Retranscriber::class)->choose(($this->version)($first, [['Speaker 2', 'The price is 4,000.'], ['Speaker 1', 'That is too much.']]));
-            expect(array_filter($first->fresh()->speaker_names))->toBe([]);
+            expect($first->fresh()->speaker_names)->toBeNull();
         }
         $next = ($this->recording)($this->room);
         ($this->name)($next, ['Speaker 1' => 'Ahmed']);

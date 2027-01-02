@@ -17,10 +17,10 @@ use Illuminate\Support\Str;
  * counted by an engine, and another one can count them the other way round: their names belong to the version they were given
  * in, and nothing puts them on the voices of another one but a person.
  *
- * `capture_sessions.speaker_names` has the names for the version that the recording shows. A voice can stand there without one:
- * null, or not at all, while nobody has said whose it is (its page asks when there are names to choose from, [question]), ''
- * when nobody could say. A version that is not shown keeps its own names (`meta`), and one that came after another the names
- * that stood there before, as answers.
+ * `capture_sessions.speaker_names` has the names for the version that the recording shows. A voice that nobody has named does
+ * not stand there (its page asks when there are names to choose from, [question]), and one of which nobody could say whose it is
+ * stands there with ''. A version that is not shown keeps its own names (`meta`), and one that came after another the names that
+ * stood there before, as answers.
  *
  * `clients.speaker_names`, what a project remembers, are people it knows, by the label each was last given at. "Speaker 1" is
  * whoever an engine hears first in a recording, and "Client" whoever calls: their names are answers too, and stand nowhere by
@@ -72,7 +72,7 @@ final class VoiceNames
         if ($kept === null) {
             // One voice then and one now: it is the same one, whatever an engine calls it.
             $isOne = count($old) === 1 && count($new) === 1 && isset($read[$old[0]]);
-            $kept = $isOne ? [$new[0] => $read[$old[0]]] : array_fill_keys($new, null);
+            $kept = $isOne ? [$new[0] => $read[$old[0]]] : [];
             self::note($now->id, [...$notes[$now->id], self::OFFERED => $offered]);
         }
         $names = self::namesOf($own, ofTracks: true) + $kept;
@@ -238,7 +238,7 @@ final class VoiceNames
             return $own;
         }
 
-        return self::namesOf($own, ofTracks: true) + ($version->meta[self::KEPT] ?? array_fill_keys(self::voices($version), null));
+        return self::namesOf($own, ofTracks: true) + ($version->meta[self::KEPT] ?? []);
     }
 
     /**
