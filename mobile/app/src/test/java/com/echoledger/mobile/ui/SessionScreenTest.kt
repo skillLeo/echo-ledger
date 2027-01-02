@@ -222,6 +222,38 @@ class SessionScreenTest : ScreenTest() {
         assertGone("Suggested fixes")
     }
 
+    /** A view costs: when the words change under a chosen one, the page looks whether it is made, and only a press orders it. */
+    @Test
+    fun `a chosen view is never ordered again by itself`() {
+        val views = ""","views":{"available":["english"],"status":"ready","default":"original"}}"""
+        val path = "/api/transcripts/${ServerFixtures.TRANSCRIPT_ID}/views"
+        fun english(status: String) =
+            FakeServer.json(200, """{"status":"$status","available":["english"],"default":"original","english":["It costs 4,000."]}""")
+        serve(before().removeSuffix("}") + views)
+        server.on("GET", path, english("ready"))
+        server.on("POST", path, english("making"))
+        server.on("POST", decide) {
+            server.on("GET", path, english("none"))
+            FakeServer.json(200, before().replace("It is 4,000.", "It is 4,500.").removeSuffix("}") + views)
+        }
+        showSession()
+        awaitText("It is 4,000.")
+        compose.onNodeWithText("English").performScrollTo().performClick()
+        awaitText("It costs 4,000.")
+        server.requests.clear()
+        accept()
+        awaitText("It is 4,500.")
+        pumpUntil("the look") { server.requestsTo("GET", path).isNotEmpty() }
+        repeat(10) {
+            Thread.sleep(30)
+            compose.waitForIdle()
+        }
+        assertEquals("nothing is ordered", 0, server.requestsTo("POST", path).size)
+        assertGone("It costs 4,000.")
+        compose.onNodeWithText("English").performScrollTo().performClick()
+        pumpUntil("the order of the press") { server.requestsTo("POST", path).size == 1 }
+    }
+
     @Test
     fun `an answer about the version before never brings it back`() {
         serve(before())

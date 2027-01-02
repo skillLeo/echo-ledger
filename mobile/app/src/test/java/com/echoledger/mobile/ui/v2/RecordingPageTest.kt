@@ -35,6 +35,7 @@ import com.echoledger.mobile.data.LibraryItem
 import com.echoledger.mobile.data.NamedRef
 import com.echoledger.mobile.data.TranscriptDto
 import com.echoledger.mobile.data.TranscriptSummary
+import com.echoledger.mobile.net.ApiClient
 import com.echoledger.mobile.testsupport.FakeServer
 import com.echoledger.mobile.testsupport.ScreenTest
 import com.echoledger.mobile.testsupport.ServerFixtures
@@ -42,6 +43,7 @@ import com.echoledger.mobile.testsupport.bodyText
 import com.echoledger.mobile.testsupport.pairLocally
 import com.echoledger.mobile.testsupport.pumpUntil
 import com.echoledger.mobile.testsupport.settle
+import com.echoledger.mobile.ui.ShowAs
 import com.echoledger.mobile.ui.v2.components.EchoToastHost
 import com.echoledger.mobile.ui.v2.components.rememberEchoToastState
 import com.echoledger.mobile.ui.v2.library.ExportFormat
@@ -1920,6 +1922,50 @@ class RecordingPageTest : ScreenTest() {
         press("Accept")
         awaitText("4,500 ka hai.")
         compose.onAllNodesWithText("4,000 ka hai.").assertCountEquals(0)
+    }
+
+    /** Another device corrected the line meanwhile: the answer to Dismiss brings its words, and the Roman Urdu beside them is theirs. */
+    @Test
+    fun dismissBringsTheRomanUrduOfTheWordsItBrings() {
+        val roman = ""","views":{"available":["roman"],"status":"ready","default":"roman"}"""
+        val views = "/api/transcripts/${ServerFixtures.TRANSCRIPT_ID}/views"
+        serveTranscript(before(roman))
+        server.on("GET", views, FakeServer.json(200, romanOf("4,000 ka hai.")))
+        server.on("POST", "/api/transcripts/${ServerFixtures.TRANSCRIPT_ID}/suggestions/0") {
+            server.on("GET", views, FakeServer.json(200, romanOf("4,200 ka hai.")))
+            FakeServer.json(200, before(roman).replace("It is 4,000.", "It is 4,200."))
+        }
+        openWithCallbacks()
+        awaitText("4,000 ka hai.")
+        press("Dismiss")
+        awaitText("4,200 ka hai.")
+        compose.onAllNodesWithText("4,000 ka hai.").assertCountEquals(0)
+    }
+
+    /** A view costs: when the words change under a chosen one, the page looks whether it is made, and only a press orders it. */
+    @Test
+    fun aChosenViewIsNeverOrderedAgainByItself() {
+        val path = "/api/transcripts/${ServerFixtures.TRANSCRIPT_ID}/views"
+        fun english(status: String) = FakeServer.json(
+            200,
+            """{"status":"$status","available":["english"],"default":"original","english":["How much?","It costs 4,000."]}"""
+        )
+        serveTranscript(before())
+        server.on("GET", path, english("ready"))
+        server.on("POST", path, english("making"))
+        lateinit var page: RecordingPage
+        show { page = rememberRecordingPage(vm, item()) }
+        pumpUntil("the transcript") { page.transcript != null }
+        compose.runOnIdle { page.chooseView(ShowAs.ENGLISH) }
+        pumpUntil("the view") { page.viewKey == "english" }
+        server.on("GET", path, english("none"))
+        val fixed = ApiJson.decodeFromString(TranscriptDto.serializer(), before().replace("It is 4,000.", "It is 4,500."))
+        compose.runOnIdle { page.takeFix(fixed.id, ApiClient.EditedLine.Saved(fixed), accepted = true) }
+        pumpUntil("the look") { page.views?.status == "none" || server.requestsTo("POST", path).isNotEmpty() }
+        assertEquals("nothing is ordered", 0, server.requestsTo("POST", path).size)
+        assertEquals(ShowAs.ORIGINAL, page.showAs)
+        compose.runOnIdle { page.chooseView(ShowAs.ENGLISH) }
+        pumpUntil("the order of the press") { server.requestsTo("POST", path).size == 1 }
     }
 
     /** A view that was asked for before the newer version came has the words of the version before. */

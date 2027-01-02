@@ -149,22 +149,25 @@ class RecordingPage internal constructor(
         attempt++
     }
 
-    /** Show as (since v1.2): the view of the transcript, written by the server the first time it is asked for. */
-    fun chooseView(view: ShowAs) {
+    /**
+     * Show as (since v1.2): the view of the transcript, written by the server the first time it is asked for. That costs, so only
+     * a press orders it; otherwise ([pressed] false) the page looks whether it is made or on its way, and else shows its own words.
+     */
+    fun chooseView(view: ShowAs, pressed: Boolean = true) {
         showAs = view
         val id = transcript?.id ?: return
         if (view == ShowAs.ORIGINAL || views?.status == "ready") return
         val asked = words
         scope.launch {
             var state = vm.transcriptViews(id)
-            if (state == null || state.status == "none" || state.status == "failed") {
+            if (pressed && (state == null || state.status == "none" || state.status == "failed")) {
                 // Refused: the server keeps why, and the line under the menu says it.
                 state = vm.makeTranscriptViews(id) ?: vm.transcriptViews(id) ?: state
             }
             // Other words came in meanwhile: this is no view of them.
             if (asked != words) return@launch
             views = state
-            if (state == null) showAs = ShowAs.ORIGINAL
+            if (state == null || (!pressed && state.status == "none")) showAs = ShowAs.ORIGINAL
         }
     }
 
@@ -187,7 +190,7 @@ class RecordingPage internal constructor(
         words++
         transcript = changed
         views = null
-        if (showAs != ShowAs.ORIGINAL) chooseView(showAs)
+        if (showAs != ShowAs.ORIGINAL) chooseView(showAs, pressed = false)
     }
 
     /** What the recording shows by [now], sent by the server in the place of an edit: newer words, or another version. */
@@ -212,7 +215,12 @@ class RecordingPage internal constructor(
         if (transcript?.id != of) return
         when (came) {
             is ApiClient.EditedLine.Newer -> takeNewer(came.now)
-            is ApiClient.EditedLine.Saved -> if (accepted) takeChanged(came.transcript) else transcript = came.transcript
+
+            is ApiClient.EditedLine.Saved -> {
+                // After Dismiss the words are others too when another device changed them meanwhile.
+                val others = accepted || came.transcript.segments != transcript?.segments
+                if (others) takeChanged(came.transcript) else transcript = came.transcript
+            }
         }
     }
 
@@ -347,6 +355,6 @@ fun rememberRecordingPage(vm: MainViewModel, item: LibraryItem, startAtMs: Long?
         }
     }
     // Open in the default view (Roman Urdu for Urdu): at once when it is made, else as soon as it is (U19).
-    LaunchedEffect(p.transcript?.id) { ShowAs.autoView(p.transcript?.views)?.let { p.chooseView(it) } }
+    LaunchedEffect(p.transcript?.id) { ShowAs.autoView(p.transcript?.views)?.let { p.chooseView(it, pressed = false) } }
     return p
 }

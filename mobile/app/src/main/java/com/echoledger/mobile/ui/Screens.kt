@@ -310,21 +310,24 @@ fun SessionScreen(
             }
         }
     }
-    fun chooseView(view: ShowAs) {
+    // A view costs, so only a press orders it; otherwise the page looks whether it is made or on its way.
+    fun chooseView(view: ShowAs, pressed: Boolean = true) {
         showAs = view
         val id = t?.id ?: return
         if (view == ShowAs.ORIGINAL || views?.status == "ready") return
         scope.launch {
             var state = vm.transcriptViews(id)
-            if (state == null || state.status == "none" || state.status == "failed") state = vm.makeTranscriptViews(id) ?: state
+            if (pressed && (state == null || state.status == "none" || state.status == "failed")) {
+                state = vm.makeTranscriptViews(id) ?: state
+            }
             views = state
-            if (state == null) showAs = ShowAs.ORIGINAL
+            if (state == null || (!pressed && state.status == "none")) showAs = ShowAs.ORIGINAL
         }
     }
     // The words have changed while a view is read: it is asked for again, and the lines show as they were said until then.
-    LaunchedEffect(segments) { if (showAs != ShowAs.ORIGINAL && views == null) chooseView(showAs) }
+    LaunchedEffect(segments) { if (showAs != ShowAs.ORIGINAL && views == null) chooseView(showAs, pressed = false) }
     // Open in the default view (Roman Urdu for Urdu): at once when it is made, else as soon as it is (U19).
-    LaunchedEffect(t?.id) { ShowAs.autoView(t?.views)?.let { chooseView(it) } }
+    LaunchedEffect(t?.id) { ShowAs.autoView(t?.views)?.let { chooseView(it, pressed = false) } }
     val shown = ShowAs.lines(segments, showAs, views)
     val appSettings by vm.settings.collectAsState()
     // Screen moments (since v1.5): what was on the shared screen, after the line it belongs to; asked only when there are some.
