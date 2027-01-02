@@ -29,7 +29,7 @@ describe("one place says the sign", () => {
     expect(read(join(src, "styles.css")).trimStart()).toMatch(/^(\/\*[\s\S]*?\*\/\s*)?@import "\.\/pointers\.css";/);
     expect(read(join(src, "main.tsx"))).toContain('import "./styles.css";');
     // An important rule in the first layer wins over the second, and both over every rule that is in none.
-    expect(bare(central)).toMatch(/^\s*@layer pointer-pull, pointer-kind;/);
+    expect(bare(central)).toMatch(/^\s*@layer pointer-pull, pointer-kind, pointer-soft;/);
     const rules = bare(central).match(/cursor\s*:[^;}]*/g) ?? [];
     expect(rules.length).toBeGreaterThan(25);
     expect(rules.filter((r) => !r.includes("!important"))).toEqual([]);

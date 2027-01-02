@@ -11,9 +11,12 @@
      data-ptr="area" "zoom" "help" "idle" choosing a part of the screen; a picture that opens big; a word with an explanation; the arrow
    While something is pulled, or the whole window works: html[data-pull] and html[data-busy], set only by lib/pull.ts and lib/busy.ts.
 
+   A sign alone is not enough: at the end everything with the hand that had no colour of its own under the mouse gets a soft one, and the
+   place that takes the press is at least 24 by 24 points.
+
    Why layers and !important: an important rule in a layer wins over every rule outside of one, also over "all: unset", and the
    first layer wins over the second. So no other style can break the sign, and what is pulled wins over what lies under the mouse. */
-@layer pointer-pull, pointer-kind;
+@layer pointer-pull, pointer-kind, pointer-soft;
 
 @layer pointer-pull {
   /* As long as the hand pulls, one sign for the whole window. */
@@ -62,4 +65,35 @@
   [data-ptr="help"] { cursor: help !important; }
   /* Grey, or it only looks like something to press: the arrow. */
   :is(button, input, select, textarea, [role]):is(:disabled, [aria-disabled="true"]), [data-ptr="idle"] { cursor: default !important; }
+}
+
+@layer pointer-soft {
+  /* A veil in the thing's own text colour, so it stands on whatever ground it has. */
+  :root { --soft-veil: linear-gradient(color-mix(in srgb, currentColor 7%, transparent) 0 0); }
+  @media (hover: hover) {
+    /* What is chosen already keeps its ground and answers too. */
+    :is(button, a[href], tr, [role]):is([aria-current]:not([aria-current="false"]), [aria-selected="true"], [aria-pressed="true"], [aria-checked="true"]):hover:not(:disabled, [aria-disabled="true"]),
+    /* A switch answers also when the mouse is on its words. */
+    :is(.el-check-row, .set-hit):has(label:hover, > .set-title:hover) > :is(.el-toggle, .switch):not(:disabled),
+    :is(
+      .el-nav-section__title, .el-nav-section__link, .el-nav-tree__fold, .el-list-section__button, .el-segmented__item, .el-split__more, .el-toggle, .el-wave, .el-rec__label, .el-inline-action,
+      .el-swatch, .el-colour-picker__option, .el-step__head, .el-plan-card__head--link, summary,
+      .avatar-btn, .set-hit, .set-choice, .radio-row, .waveform, .group-toggle, .profile-body, .inline-link, .ready-chip, .switch, .workspace-btn, .privacy-badge,
+      .overlay-language, .swatch, .record-btn, .has-target, .btn.danger
+    ):hover:not(:disabled, [aria-disabled="true"], [data-ptr="idle"]) { background-image: var(--soft-veil) !important; }
+    /* A drop-down of the system draws its arrow as its ground, a slider and a box have no words: they answer in another way. */
+    select:hover:not(:disabled) { box-shadow: inset 0 0 0 100vmax color-mix(in srgb, currentColor 5%, transparent) !important; }
+    input:is([type="range"], [type="color"]):hover:not(:disabled) { filter: brightness(1.12) !important; }
+    :is(label:hover input, input:hover):is([type="checkbox"], [type="radio"]):not(:disabled, :focus-visible) { outline: 1px solid color-mix(in srgb, currentColor 45%, transparent) !important; outline-offset: 0 !important; }
+  }
+  /* The place that takes the press is at least 24 by 24 points, also where the thing looks smaller: an empty box around it that nobody sees. */
+  :is(
+    .el-toggle, .el-nav-section__title, .el-nav-section__link, .el-crumbs__link, .el-segment__play, .el-list-section__button, .el-chip__remove, .el-inline-action, summary, .share-toggle,
+    label[data-ptr="click"], .el-check-row, .check, .row.small, .tree-toggle, .chip-remove, .group-toggle, .btn.text, .rec-lang, .inline-link, .crumb, .plan-badge, .privacy-badge, .overlay-language, .request-head
+  ) { position: relative; }
+  :is(
+    .el-toggle, .el-nav-section__title, .el-nav-section__link, .el-crumbs__link, .el-segment__play, .el-list-section__button, .el-chip__remove, .el-inline-action, summary, .share-toggle,
+    label[data-ptr="click"], .el-check-row, .check, .row.small, .tree-toggle, .chip-remove, .group-toggle, .btn.text, .rec-lang, .inline-link, .crumb, .plan-badge, .privacy-badge, .overlay-language, .request-head
+  ):is(button, a, label, summary)::before { content: ""; position: absolute; inset-block: min(0px, calc((100% - 24px) / 2)); inset-inline: min(0px, calc((100% - 24px) / 2)); }
+  input[type="range"] { min-block-size: 24px !important; }
 }
