@@ -90,7 +90,7 @@ final class VoiceNames
     public static function question(CaptureSession $session, ?Transcript $shown): ?array
     {
         $own = $session->speaker_names ?? [];
-        $known = $session->client->speaker_names ?? [];
+        $known = self::known($session);
         $before = array_values($shown->meta[self::OFFERED] ?? []);
         $open = array_values(array_filter(self::labels($shown), static fn (string $label): bool => ($own[$label] ?? null) === null && self::isAsked($label, $session)));
         $people = self::people($known);
@@ -114,7 +114,7 @@ final class VoiceNames
     {
         return match ($label) {
             self::me(), TranscriptNormalizer::speakerFor(1, 1) => false,
-            self::other() => self::hasOwnTracks($session) && isset($session->client->speaker_names[$label]),
+            self::other() => self::hasOwnTracks($session) && isset(self::known($session)[$label]),
             default => true,
         };
     }
@@ -127,7 +127,18 @@ final class VoiceNames
      */
     public static function byItself(CaptureSession $session): array
     {
-        return self::hasOwnTracks($session) ? array_filter(array_intersect_key($session->client->speaker_names ?? [], [self::me() => true]), filled(...)) : [];
+        return self::hasOwnTracks($session) ? array_intersect_key(self::known($session), [self::me() => true]) : [];
+    }
+
+    /**
+     * What the project of [$session] remembers, for everybody in here who reads it. Only names: an older server that was put back
+     * for a while can leave a label without one.
+     *
+     * @return array<string, string>
+     */
+    private static function known(CaptureSession $session): array
+    {
+        return array_filter($session->client->speaker_names ?? [], static fn (mixed $name): bool => is_string($name) && filled($name));
     }
 
     /**
@@ -152,7 +163,7 @@ final class VoiceNames
      */
     public static function remembered(CaptureSession $session, array $stood, array $given, array $blank): array
     {
-        $known = $session->client->speaker_names ?? [];
+        $known = self::known($session);
         $isNoPlace = static fn (string $label): bool => self::isTrack($label) && ! self::hasOwnTracks($session);
         $keep = static fn (array $known, string $name): array => self::names([$name]) === [] || count($known) >= self::PEOPLE ? $known : $known + [$name => $name];
         foreach ($blank as $label) {

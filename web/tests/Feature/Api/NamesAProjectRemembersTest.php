@@ -324,6 +324,16 @@ describe('the people of a project', function () {
         expect(($this->asks)(($this->recording)($this->room))[1])->toEqualCanonicalizing(['Ahmed', 'Sara']);
     });
 
+    it('are only those with a name: an older server that was put back can leave a label without one', function () {
+        ($this->knows)(['Me' => null, 'Client' => '', 'Speaker 1' => null, 'Speaker 2' => 'Ahmed', 'Speaker 3' => 7]);
+        $room = ($this->recording)($this->room);
+        expect(($this->names)($room))->toBe([])->and(($this->asks)($room))->toBe([['Speaker 1', 'Speaker 2'], ['Ahmed']])->and(($this->asks)(($this->recording)($this->call)))->toBeNull();
+
+        // Nor does it stop anybody who gives a name or leaves a field empty, and it is gone with the first one that is kept.
+        expect(($this->name)($room, ['Speaker 1' => 'Sara', 'Speaker 2' => ''], true))->toBe(['Speaker 1' => 'Sara'])
+            ->and($this->project->fresh()->speaker_names)->toEqual(['Speaker 1' => 'Sara', 'Speaker 2' => 'Ahmed']);
+    });
+
     it('are names, never the label of a voice', function () {
         ($this->name)(($this->recording)($this->room), ['Speaker 1' => 'Me', 'Speaker 2' => 'Speaker 1'], true);
         ($this->name)(($this->recording)($this->room), ['Speaker 1' => 'Ahmed', 'Speaker 2' => 'Sara'], true);
