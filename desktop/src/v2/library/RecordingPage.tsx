@@ -708,7 +708,7 @@ export function RecordingPage({ item, startAt = null, onBack, onMessage, menu, o
   // The screens at their moments: after the line that started at or before each one (the phone's rule).
   const rawSegments = transcript.state === "ready" && transcript.value ? transcript.value.segments : null;
   // The player's length: the server's, else the audio file's own (on loadedmetadata), else the last line's end.
-  const durationS = Math.max(1, Math.round(playerLength(item.duration_ms, rawSegments, mediaSeconds) / 1000));
+  const durationS = Math.max(1, Math.round(playerLength(item.duration_ms, rawSegments, mediaSeconds, position * 1000) / 1000));
   const screensAfter = useMemo(() => screensByLine(rawSegments ?? [], screens ?? []), [rawSegments, screens]);
   // The waveform is drawn from the transcript (who speaks when), as classic's: decoding a long recording here would be slow.
   // Drawn from what was said, so there is none before its words are there: a flat line would only look like one.
@@ -744,7 +744,8 @@ export function RecordingPage({ item, startAt = null, onBack, onMessage, menu, o
   const failureCode = tDetail?.status === "failed" ? tDetail.error_code ?? null : item.transcript?.final_error_code ?? null;
   const liveParts = partsText(item.transcript?.final_progress);
   const liveLine = tDetail?.kind === "live"
-    ? (liveParts ? t("Live captions (final transcript pending · :parts)", { parts: liveParts }) : t("Live captions (final transcript pending)")) : null;
+    // Kept as audio only: no final transcript is pending, nobody asked for one.
+    ? state === "audio_only" ? t("Live captions") : (liveParts ? t("Live captions (final transcript pending · :parts)", { parts: liveParts }) : t("Live captions (final transcript pending)")) : null;
   const closeRename = () => {
     setRenaming(false);
     titleButton.current?.focus();

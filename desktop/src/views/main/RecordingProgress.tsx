@@ -19,7 +19,7 @@ const STEP_WORDS: Record<Step, { waiting: string; active: string; done: string }
 
 /** The three steps while a recording is on its way; nothing once it is ready. */
 export function RecordingSteps({ item, improving, notify }: {
-  item: Pick<LibraryItem, "id" | "status" | "transcript">;
+  item: Pick<LibraryItem, "id" | "status" | "transcript" | "facets">;
   /** The views are being made (the slim bar says how far). */
   improving: boolean;
   notify?: Notify;

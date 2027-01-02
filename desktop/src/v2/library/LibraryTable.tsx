@@ -65,6 +65,7 @@ function statusWords(state: ReturnType<typeof itemState>): string {
     case "processing": return t("Transcribing");
     case "failed": return t("Failed");
     case "no_audio": return t("No audio");
+    case "audio_only": return t("Audio only");
   }
 }
 function deviceWords(device: string): string {

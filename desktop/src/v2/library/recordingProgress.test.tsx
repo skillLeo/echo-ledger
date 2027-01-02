@@ -60,6 +60,24 @@ describe("the recording page's progress", () => {
     expect(steps.getByText("Uploaded").closest("li")).toHaveClass("el-rec-step--done");
   });
 
+  it("MX-219: one kept as audio only is at no step and offers no notification: nobody asked for its text, so only Transcribe stands there", async () => {
+    const kept = { status: "audio_only", duration_ms: 83_000, facets: { status: "not_transcribed", state: "audio_only" } };
+    const none = { final_status: null, final_transcript_id: null, preview: null };
+    await open(call(kept, none), null);
+    expect(screen.getByRole("heading", { name: "Audio only" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Transcribe" })).toBeEnabled();
+    expect(screen.queryByTestId("recording-steps")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Notify me when ready" })).toBeNull();
+    expect(document.querySelector("[data-v2=library] main, [data-v2=library]")).not.toHaveTextContent(/Transcribing/);
+    // A phone's call that had live captions: no final transcript is pending either.
+    const captions = { ...none, live_available: true, live_transcript_id: "tr-live", preview: "Good morning." };
+    respond("transcript_detail", makeTranscript({ id: "tr-live", kind: "live", segments: [{ channel: 1, speaker: "Me", start_ms: 0, end_ms: 900, text: "Good morning." }] }));
+    respond("library_list", [call(kept, captions)]);
+    await act(() => emitEvent("library:updated", 1));
+    await act(flushAsync);
+    expect(screen.getByTestId("live-line")).toHaveTextContent(/^Live captions$/);
+  });
+
   it("DS-11: each step has the list's sign: a tick, the ring of the running one as far as its parts are done, an empty circle", async () => {
     await open(call({ status: "processing" }, { final_status: "processing", final_progress: { done: 1, total: 4, eta_seconds: 40 } }),
       makeTranscript({ id: "tr-bilal", status: "processing", segments: [] }));

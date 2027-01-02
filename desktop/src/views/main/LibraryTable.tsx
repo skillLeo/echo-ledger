@@ -4,11 +4,12 @@ import type { ReactNode } from "react";
 import type { LibraryItem, ViewsSummary } from "../../lib/ipc";
 import type { ItemGroup } from "../../lib/libraryGroups";
 import { formatDuration, formatWhen, recordingSourceLabel, sourceAppLabel } from "../../lib/format";
-import { itemState, recordingName } from "../../lib/library";
+import { itemState, recordingName, type ItemState } from "../../lib/library";
 import { rowViewsLine, stepOf } from "../../lib/progress";
 import { AlertIcon, AppTileIcon, appKind, PinIcon } from "../../components/Icons";
 import { GroupHeader } from "./LibraryGrouping";
 import { dragJustEnded } from "../../lib/dragMove";
+import { t } from "../../i18n";
 
 export type TableColumn = "when" | "length" | "app" | "project" | "status" | "labels" | "device";
 /** The optional columns in their order (the title is always there). */
@@ -35,7 +36,10 @@ export function saveColumns(columns: ReadonlySet<TableColumn>): void {
   }
 }
 
-const STATE_TEXT = { ready: "Ready", processing: "Transcribing", failed: "Transcription failed", no_audio: "No audio" } as const;
+const STATE_TEXT: Readonly<Record<ItemState, string>> = {
+  ready: "Ready", processing: "Transcribing", failed: "Transcription failed", no_audio: "No audio",
+  get audio_only() { return t("Audio only"); },
+};
 
 function cell(item: LibraryItem, column: TableColumn, views: ViewsSummary | null): ReactNode {
   switch (column) {

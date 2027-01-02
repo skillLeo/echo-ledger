@@ -678,6 +678,16 @@ describe("a shared recording, open read-only", () => {
     expect(screen.getByRole("toolbar", { name: "Find and copy" })).toHaveTextContent("Live captions (final transcript pending)");
   });
 
+  it("transcript: the live captions of a call that was kept as audio only call no final one pending (MX-219)", async () => {
+    respond("transcript_detail", makeTranscript({ id: "tr-live", kind: "live" }));
+    await openReader({ status: "audio_only", facets: { status: "not_transcribed", state: "audio_only" },
+      transcript: { final_status: null, final_transcript_id: null, live_available: true, live_transcript_id: "tr-live", preview: null } as never });
+    const bar = screen.getByRole("toolbar", { name: "Find and copy" });
+    expect(bar).toHaveTextContent("Live captions");
+    expect(bar).not.toHaveTextContent(/pending/);
+    expect(screen.queryByRole("button", { name: "Transcribe" })).toBeNull();
+  });
+
   it("transcript: Find (the button and Cmd/Ctrl+F) marks every match and steps through them", async () => {
     await openReader();
     fireEvent.keyDown(document.body, { key: "f", ctrlKey: true });

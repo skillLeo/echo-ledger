@@ -75,12 +75,23 @@ export function groupItems(items: LibraryItem[], key: SortKey, now: Date = new D
   return groups;
 }
 
-export type ItemState = "ready" | "processing" | "failed" | "no_audio";
+export type ItemState = "ready" | "processing" | "failed" | "no_audio" | "audio_only";
 
-export function itemState(item: Pick<LibraryItem, "status" | "transcript">): ItemState {
+/**
+ * Kept as audio only: the server has its sound and nobody asked for its text (the × on the card after a call, Save audio
+ * only), so none is being made until somebody presses Transcribe. The server says it, `facets.state` (contract 2.0.0-r), as
+ * the newer Library's rowState reads it; before that its Status (2.0.0-p), and an older list only has the session's own.
+ */
+function isAudioOnly({ status, facets }: Pick<LibraryItem, "status" | "facets">): boolean {
+  if (facets?.state) return facets.state === "audio_only";
+  return facets?.status ? facets.status === "not_transcribed" : status === "audio_only";
+}
+
+export function itemState(item: Pick<LibraryItem, "status" | "transcript" | "facets">): ItemState {
   // Nothing was heard: a capture problem, not a failure to retry (since v1.1.2).
   if (item.transcript?.final_error_code === "no_audio") return "no_audio";
   if (item.status === "failed" || item.transcript?.final_status === "failed") return "failed";
+  if (isAudioOnly(item)) return "audio_only";
   if (item.status === "completed" || item.transcript?.final_status === "completed") return "ready";
   return "processing";
 }

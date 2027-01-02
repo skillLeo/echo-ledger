@@ -47,6 +47,22 @@ describe("the Library as a table", () => {
     expect(window.localStorage.getItem("echoledger-v2-library-layout")).toBe("table");
   });
 
+  it("MX-219: Status says Audio only for what is kept so, and Transcribing only for what is being transcribed", async () => {
+    const none = { final_status: null, final_transcript_id: null, live_available: false, preview: null };
+    const both = [
+      makeItem("k", { title: "Kept", started_at: new Date(2026, 10, 18, 11).toISOString(), status: "audio_only", transcript: none, facets: { status: "not_transcribed", state: "audio_only" } }),
+      makeItem("m", { title: "Asked for", started_at: new Date(2026, 10, 18, 10).toISOString(), status: "processing", transcript: { ...none, final_status: "pending" }, facets: { status: "processing", state: "transcribing" } }),
+    ];
+    respond("library_list", both);
+    respond("library_refresh", both);
+    await show();
+    showAs("Table");
+    const row = (title: string) => within(table()).getByRole("button", { name: title }).closest("tr")!;
+    expect(row("Kept")).toHaveTextContent(/Audio only/);
+    expect(row("Kept")).not.toHaveTextContent(/Transcribing/);
+    expect(row("Asked for")).toHaveTextContent(/Transcribing…/);
+  });
+
   it("REC-02: the App column says a Recording and a Voice note in the window's language; an app by its name", async () => {
     const own = [
       makeItem("r", { title: "Room", started_at: new Date(2026, 10, 18, 11).toISOString(), source_app: "other", source_app_label: "Other" }),

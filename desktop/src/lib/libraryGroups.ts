@@ -43,7 +43,7 @@ export interface ItemGroup {
 }
 
 const DATE_ORDER = ["Today", "Yesterday", "This week", "Earlier"];
-const STATUS_ORDER = ["Needs you", "Transcribing", "Ready"];
+const STATUS_ORDER = ["Needs you", "Transcribing", "Audio only", "Ready"];
 
 function groupOf(item: LibraryItem, by: GroupKey, now: Date): string {
   switch (by) {
@@ -57,7 +57,7 @@ function groupOf(item: LibraryItem, by: GroupKey, now: Date): string {
       return item.language_chip && item.language_chip !== "Auto" ? item.language_chip : item.transcript?.final_language?.toUpperCase() || "Automatic";
     case "status": {
       const state = itemState(item);
-      return state === "ready" ? "Ready" : state === "processing" ? "Transcribing" : "Needs you";
+      return state === "ready" ? "Ready" : state === "processing" ? "Transcribing" : state === "audio_only" ? "Audio only" : "Needs you";
     }
     case "device":
       return item.device?.name ?? item.source_device_label ?? "Unknown device";
