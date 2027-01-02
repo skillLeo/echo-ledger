@@ -85,6 +85,10 @@ pub struct PendingUpload {
     /// computer filed it by itself. Kept beside `client_id`, so one that is filed elsewhere since isn't taken for picked.
     #[serde(default)]
     pub picked_client: Option<String>,
+    /// A person picked "No project" for it on its card: no caller and no rule may file it then. One that an older app left here
+    /// doesn't know, and counts as not picked.
+    #[serde(default)]
+    pub picked_none: bool,
     pub started_at: String,
     pub ended_at: String,
     pub duration_ms: u64,
@@ -189,6 +193,7 @@ impl Default for PendingUpload {
             source_app: String::new(),
             client_id: None,
             picked_client: None,
+            picked_none: false,
             started_at: String::new(),
             ended_at: String::new(),
             duration_ms: 0,
@@ -242,7 +247,7 @@ impl PendingUpload {
 
     /// What the server is told of its project (`client_picked`).
     fn is_picked(&self) -> bool {
-        crate::audio::is_picked(self.client_id.as_deref(), self.picked_client.as_deref())
+        (self.client_id.is_none() && self.picked_none) || crate::audio::is_picked(self.client_id.as_deref(), self.picked_client.as_deref())
     }
 
     pub fn is_failed(&self) -> bool {

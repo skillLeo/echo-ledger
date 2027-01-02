@@ -711,9 +711,13 @@ class ApiClient(
         return call(request("sessions/$id/finish").post(body).build(), CreateSessionResponse.serializer())!!
     }
 
-    /** [request] as it goes out; [takenOut] says `client_id: null` in it, where a project left out leaves the server's as it is. */
+    /**
+     * [request] as it goes out. [takenOut] says `client_id: null` in it, where a project left out leaves the server's as it is, and
+     * that a person picked it (2.0.0-dv): then no contact who called and no rule files it again. An older server takes the null.
+     */
     private fun withProject(request: JsonElement, takenOut: Boolean): okhttp3.RequestBody {
-        val said = if (takenOut) JsonObject(request.jsonObject + ("client_id" to JsonNull)) else request
+        val none = mapOf("client_id" to JsonNull, "client_picked" to JsonPrimitive(true))
+        val said = if (takenOut) JsonObject(request.jsonObject + none) else request
         return said.toString().toRequestBody(jsonType)
     }
 

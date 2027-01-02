@@ -851,7 +851,7 @@ pub struct FinishSessionRequest {
     pub title: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub client_id: Option<Option<String>>,
-    /// As on create; never without `client_id`.
+    /// As on create; never without `client_id`. With a null one: a person picked no project (2.0.0-dv).
     #[serde(skip_serializing_if = "is_false")]
     pub client_picked: bool,
     /// The Keep card's language (since v1.1.2), always sent: null is automatic (the client's or the console default).

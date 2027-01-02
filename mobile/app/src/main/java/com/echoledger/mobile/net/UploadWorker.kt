@@ -337,7 +337,8 @@ class UploadWorker(context: Context, params: WorkerParameters) : CoroutineWorker
     } catch (e: ApiException) {
         val kept = leaveProject(rec, e)
         val other = kept.clientId?.takeIf { again && it != rec.clientId }
-        sessionFor(api, rec.copy(clientId = other, pickedClient = kept.pickedClient), again = false)
+        val now = rec.copy(clientId = other, pickedClient = kept.pickedClient, pickedNoClient = kept.pickedNoClient)
+        sessionFor(api, now, again = false)
     }
 
     /**

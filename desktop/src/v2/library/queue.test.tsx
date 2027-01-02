@@ -236,6 +236,20 @@ describe("waiting recordings at the top of the v2 Library", () => {
     expect(rowOf("A call")).toHaveTextContent("Northwind");
   });
 
+  it("No project is a choice also where the call is in none: a contact who called or a rule would file it else", async () => {
+    await show([makePendingItem("p1", { title: "A call" })]);
+    respondWith("pending_assign_client", ({ id }) => makePendingItem(id as string, { title: "A call" }));
+    fireEvent.click(review());
+    await act(flushAsync);
+    fireEvent.click(within(rowOf("A call")).getByRole("button", { name: "More for A call" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Choose project" }));
+    const none = screen.getByRole("menuitemradio", { name: "No project" });
+    expect(none).toHaveAttribute("aria-checked", "true");
+    fireEvent.click(none);
+    await act(flushAsync);
+    expect(callsOf("pending_assign_client")).toEqual([{ id: "p1", clientId: null }]);
+  });
+
   it("Language ▸ (main languages, then More languages) sets the language and asks to remember it for the project", async () => {
     respond("client_update", { data: { id: "c1", name: "Acme Holdings", language: "ur" } });
     await show([makePendingItem("p1", { title: "A call", clientId: "c1", clientName: "Acme Holdings" })]);
