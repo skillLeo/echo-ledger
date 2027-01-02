@@ -1850,7 +1850,13 @@ class RecordingPageTest : ScreenTest() {
         press("Accept")
         awaitText("It is 14,000.")
         compose.onAllNodesWithText("4,000 ka hai.").assertCountEquals(0)
-        assertEquals(0, server.requestsTo("POST", "/api/transcripts/.+/views").size)
+        // Long enough for a question to go out.
+        repeat(10) {
+            Thread.sleep(30)
+            compose.waitForIdle()
+        }
+        val asked = server.requests.map { it.url.encodedPath }.filter { it.endsWith("/$better/views") }
+        assertEquals("nobody asks for a view of it", emptyList<String>(), asked)
     }
 
     @Test
