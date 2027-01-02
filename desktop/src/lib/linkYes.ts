@@ -9,11 +9,11 @@ import { api, errorMessage } from "./ipc";
 export interface LinkYes {
   /** The yes is said. */
   yes: boolean;
-  /** How many recordings wait for it, in the project and its folders: what its own link would open. */
+  /** How many recordings wait for it, in the project and its folders. */
   waits: number;
   /** One waits, or a caller, a rule or a request link may bring one. */
   asks: boolean;
-  /** A share link of this very project is open now. One of a project above goes by that project's yes, not by this one. */
+  /** A share link reaches the project now, its own or one of a project above: both show what came by itself only with this yes. */
   isOpen: boolean;
 }
 
@@ -21,7 +21,7 @@ export interface LinkYes {
 export async function readLinkYes(projectId: string): Promise<LinkYes | null> {
   const now = await api.projectMembers(projectId).catch(() => null);
   if (!now || typeof now.link_yes !== "boolean") return null;
-  return { yes: now.link_yes, waits: now.link_waits ?? 0, asks: now.link_asks === true, isOpen: now.links.some((l) => !l.project) };
+  return { yes: now.link_yes, waits: now.link_waits ?? 0, asks: now.link_asks === true, isOpen: now.links.length > 0 };
 }
 
 /** The one question, with how many are there already; true for a yes. `lang`: the classic design's pages are English. */
