@@ -598,6 +598,34 @@ mod tests {
         assert!(anybody(&engines, "ur"));
     }
 
+    /// What we promise about Europe stands on this: the place in the server's row is the one the engine is made for.
+    #[test]
+    fn an_engine_is_made_for_the_place_that_the_server_names() {
+        let seen = Arc::new(Mutex::new(Vec::new()));
+        let mut ears = ears();
+        ears.row.insert("ur".to_owned(), vec!["assemblyai-sync".to_owned()]);
+        let engines = Engines::made_by(
+            ears,
+            engines(EarsConfig::default()).again,
+            Box::new({
+                let seen = seen.clone();
+                move |id, key, settings| {
+                    seen.lock().unwrap().push((id.to_owned(), settings.region.clone()));
+                    registry::engine(id, key, settings)
+                }
+            }),
+            Box::new(registry::judge),
+        );
+        engines.take_rows(Rows::default());
+        engines.take(given(r#"{"assemblyai": {"key": "marker-1"}}"#));
+        assert_eq!(*seen.lock().unwrap(), [], "nothing is made before the server opens it");
+        let row = r#"{"engines": {"assemblyai-sync": {"enabled": true, "model": "universal-3-6-pro", "region": "eu", "timeout_ms": 4000, "opted_out": true, "relays": 1}},
+                      "companies": {"assemblyai": {"at_once": null, "a_minute": 99, "a_day": null}}}"#;
+        engines.take_rows(serde_json::from_str(row).unwrap());
+        let eu = Some("eu".to_owned());
+        assert_eq!(*seen.lock().unwrap(), [("assemblyai-sync".to_owned(), eu)]);
+    }
+
     #[test]
     fn who_listens_again_is_the_row_of_the_language_and_the_judges_with_a_key() {
         let engines = engines(ears());
