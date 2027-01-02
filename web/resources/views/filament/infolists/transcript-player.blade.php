@@ -3,6 +3,10 @@
     $audioTrash = $entry->audioTrash();
     // The new Library's own parts of the player (v2.0); the classic page's stays as it was, byte for byte.
     $offers = \App\Filament\Support\ConsoleV2::library();
+    // On its way the steps over it say how far it is: here only where the words will be, and no word of the sound before it came.
+    $coming = $offers && $entry->getRecord() instanceof \App\Models\CaptureSession && ($entry->getRecord()->status === \App\Enums\SessionStatus::Uploading || \App\Filament\Resources\CaptureSessions\Tables\CaptureSessionsTable::isPending($entry->getRecord()));
+    // The player is drawn anew once the sound is there. Put together here: Livewire reads a key written in the markup itself.
+    $soundKey = $offers ? ' wire:'.'key="player-'.($data['audio_url'] ? 'sound' : 'none').'"' : '';
     // Madad (md_people): "Remember this for Khalid?" in place of today's words.
     $remembers = \App\Support\PlaceNames::isNew();
     // Since Madad, the Arabic view: while it is on for nobody, nothing of it is on the page.
@@ -60,7 +64,7 @@
         ."            },";
 @endphp
 <x-dynamic-component :component="$getEntryWrapperView()" :entry="$entry">
-    <div class="el-player" wire:ignore tabindex="0" role="group"
+    <div class="el-player" wire:ignore{!! $soundKey !!} tabindex="0" role="group"
         aria-label="{{ __('Transcript player. Space or K plays and pauses, J and L jump 10 seconds, the arrow keys 5 seconds.') }}"
         x-on:keydown="onKey($event)"
         x-on:el-transcript-updated.window="load($event.detail)"
@@ -592,7 +596,7 @@
         </style>
 
         <div class="el-head">
-            <p class="el-meta-line">
+            <p class="el-meta-line"{!! $coming ? ' x-show="d.segments.length"' : '' !!}>
                 <span x-text="d.kind === 'live' ? {{ Js::from(__('Live captions (final transcript pending)')) }} : {{ Js::from(__('Final transcript')) }}"></span>
                 <span x-show="d.status && d.status !== 'completed'" x-text="'· ' + (d.status_label || '')"></span>
                 <span x-text="'· ' + d.language"></span>
@@ -664,7 +668,7 @@
                 </button>
             </template>
         </div>
-        <div class="el-empty" x-show="panel === 'transcript' && !d.segments.length">{{ __('No transcript yet.') }}</div>
+        <div class="el-empty" x-show="panel === 'transcript' && !d.segments.length">{{ $coming ? __('The transcript appears here when it is ready.') : __('No transcript yet.') }}</div>
         <div class="el-list" x-ref="list" x-show="panel === 'transcript' && d.segments.length" :lang="view === 'original' ? d.language_code : (view === 'urdu' ? 'ur' : {!! $arabic ? "view === 'arabic' ? 'ar' : " : '' !!}null)" aria-label="{{ __('Transcript. Choose a line to play from there.') }}">
             <template x-for="s in screensAt(-1)" :key="'sb' + s.id">
                 <button type="button" class="el-screen" x-on:click="openShot(s.index - 1)" :aria-label="openScreenLabel(s)">
@@ -805,7 +809,7 @@
                     </button>
                 @endif
             </div>
-        @else
+        @elseif (! $coming || $entry->savedWithoutAudio())
             <div class="el-empty">{{ $entry->savedWithoutAudio() ? __('No audio in this recording') : __('Audio is not available (still uploading, deleted, or retention expired).') }}</div>
         @endif
     </div>

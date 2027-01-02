@@ -26,6 +26,8 @@ import com.echoledger.mobile.core.Languages
 import com.echoledger.mobile.core.PlanState
 import com.echoledger.mobile.data.AppSettings
 import com.echoledger.mobile.ui.MainViewModel
+import com.echoledger.mobile.ui.newRecordingsLine
+import com.echoledger.mobile.ui.rememberLinkQuestion
 import com.echoledger.mobile.ui.v2.assistant.AssistantFlags
 import com.echoledger.mobile.ui.v2.components.EchoButton
 import com.echoledger.mobile.ui.v2.components.EchoButtonKind
@@ -35,6 +37,7 @@ import com.echoledger.mobile.ui.v2.components.EchoRadio
 import com.echoledger.mobile.ui.v2.components.EchoSectionHeader
 import com.echoledger.mobile.ui.v2.components.EchoSelect
 import com.echoledger.mobile.ui.v2.components.EchoTextField
+import com.echoledger.mobile.ui.v2.library.LinkQuestionDialog
 import com.echoledger.mobile.ui.v2.theme.EchoV2
 import com.echoledger.mobile.ui.v2.tokens.EchoTokens
 import kotlinx.coroutines.launch
@@ -134,20 +137,27 @@ fun LanguagePage(vm: MainViewModel, settings: AppSettings, highlight: String?, o
 /** How long a vocabulary word can be (as today). */
 private const val TERM_MAX = 50
 
-/** Custom words: whose keyterms new recordings use (no project, or one of the projects). */
+/** Custom words: whose keyterms new recordings use (no project, or one of the projects), which is also where they go. */
 @Composable
 fun WordsPage(vm: MainViewModel, settings: AppSettings, highlight: String?, onBack: () -> Unit, modifier: Modifier = Modifier) {
     val clients by vm.clients.collectAsState()
+    val question = rememberLinkQuestion(vm)
+    LinkQuestionDialog(question)
     SettingsPageFrame(stringResource(R.string.v2_set_page_words), onBack, modifier, id = "words") {
         Column(Modifier.highlightedIf(highlight == "words.project")) {
             EchoSectionHeader(stringResource(R.string.v2_tr_keyterms))
             Line(stringResource(R.string.v2_tr_keyterms_help))
+            Line(newRecordingsLine(clients))
             EchoGroupCard {
                 EchoRadio(settings.clientId == null, {
                     vm.updateSettings { it.copy(clientId = null) }
+                    question.projectChosen(null)
                 }, stringResource(R.string.v2_tr_no_project))
                 clients.forEach { client ->
-                    EchoRadio(settings.clientId == client.id, { vm.updateSettings { it.copy(clientId = client.id) } }, client.name)
+                    EchoRadio(settings.clientId == client.id, {
+                        vm.updateSettings { it.copy(clientId = client.id) }
+                        question.projectChosen(client.id)
+                    }, client.name)
                 }
             }
         }

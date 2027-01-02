@@ -318,9 +318,11 @@ it('imports every value of a settings file', function () {
     ];
     $differ = fn (array $settings): array => array_keys(array_filter($file, fn (mixed $value, string $key): bool => is_bool($value)
         ? ($settings[$key] ?? null) !== $value : ($settings[$key] ?? null) != $value, ARRAY_FILTER_USE_BOTH));
-    // Every setting a file has, each with a value a new server does not have (the streaming model has one choice only).
+    // Every setting a file has, each with a value a new server does not have (the streaming model has one choice only, and a
+    // file never leads away from Europe: DataRegionTest).
     expect(array_keys($file))->toEqualCanonicalizing(SettingsTransfer::PORTABLE)
-        ->and(array_values(array_diff(array_keys($file), $differ(SettingsRepository::DEFAULTS))))->toBe(['assemblyai.streaming_model']);
+        ->and(array_values(array_diff(array_keys($file), $differ(SettingsRepository::DEFAULTS))))->toBe(['assemblyai.region', 'assemblyai.streaming_model']);
+    app(SettingsRepository::class)->set('assemblyai.region', 'us');
 
     adminGroupsPage($this)->callAction('importSettings', ['file' => adminSettingsFile($file)])->assertNotified('Settings imported');
 

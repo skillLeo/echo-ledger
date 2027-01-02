@@ -15,11 +15,11 @@ import { dayGroup } from "../../lib/library";
 // What Retry all uploads says it did (the panel's status line says it too), in the window's language.
 import { retryAllWords } from "../../lib/retryWords";
 import { notKeptLine, skippedMeta, waitingItems, waitingSummary } from "../../lib/pending";
-import { actionCount, isProblem, needsAction as asksForAction, SERVER_PROBLEM } from "../../lib/badge";
+import { actionCount, isProblem, needsAction as asksForAction, opensMailSettings, SERVER_PROBLEM } from "../../lib/badge";
 import { RECOVERED_CHIP, useRecovered } from "../../lib/recovered";
 import { shortWhen, useInProgress } from "../../views/main/ActivityCentre";
 import { lineDir, t, tc, useLanguage } from "../../i18n";
-import { BackToTop, Badge, Banner, Button, Card, EmptyState, Icons, List, ListRow, Loading, SkeletonRow, type IconType } from "../components";
+import { BackToTop, Badge, Banner, Button, Card, EmptyState, Icon, Icons, List, ListRow, Loading, SkeletonRow, type IconType } from "../components";
 import { ActorAvatar } from "./ActorAvatar";
 import { shownPerson } from "../../lib/activityPerson";
 import { eraseInWords } from "../library/model";
@@ -175,6 +175,11 @@ export function ActivityV2({ status, show = "all", needsYou: badge, onOpenRecord
     void api.markActivityRead([item.id]).catch(() => null);
     setItems((list) => list?.map((x) => (x.id === item.id ? { ...x, read: true } : x)) ?? null);
   };
+  /** The page that puts it right is on the website: opened in the browser, and the item counts as read. */
+  const openMailSettings = (item: ActivityItem) => {
+    markRead(item);
+    api.openServerPage("admin/settings?tab=email").catch((e) => say?.(errorMessage(e), true));
+  };
   const readAll = async () => {
     await api.markActivityRead().catch(() => null);
     setItems((list) => list?.map((i) => ({ ...i, read: true })) ?? null);
@@ -276,11 +281,12 @@ export function ActivityV2({ status, show = "all", needsYou: badge, onOpenRecord
   const row = (i: ActivityItem) => {
     const person = shownPerson(i);
     return (
-      <ListRow key={i.id} icon={iconOf(i)} leading={person ? <ActorAvatar actor={person} /> : undefined} title={i.title ?? ""} strong={!i.read}
+      <ListRow key={i.id} icon={iconOf(i)} leading={person ? <ActorAvatar actor={person} /> : opensMailSettings(i) ? <span className="el-row__leading el-row__leading--avatar el-row__leading--danger"><Icon icon={Icons.ServerIcon} size="md" /></span> : undefined}
+        title={i.title ?? ""} strong={!i.read} metaLines={opensMailSettings(i) ? 2 : 1}
         meta={[i.session_id && recovered.has(i.session_id) ? t(RECOVERED_CHIP) : null, i.body, repeated(i.repeat_count)].filter(Boolean).join(" · ")}
         badge={!i.read ? <Badge tone="accent">{t("Unread")}</Badge> : undefined}
         endTop={i.at ? shortWhen(i.at) : undefined} onClick={i.session_id || opensStorage(i) ? () => void choose(i) : undefined}
-        control={!i.session_id && !i.read
+        control={opensMailSettings(i) ? <Button size="sm" onClick={() => openMailSettings(i)}>{t("Open mail settings")}</Button> : !i.session_id && !i.read
           ? <Button size="sm" variant="quiet" aria-label={t("Mark read: :title", { title: i.title ?? t("Activity") })} onClick={() => markRead(i)}>{t("Mark read")}</Button> : undefined}
         rowMenu={rowMenuOn && rowItems(i).length ? { label: t("More for :title", { title: i.title || t("Activity") }), open: !!rowMenuAt?.chevron && rowMenuAt.id === i.id, active: rowMenuAt?.id === i.id, onOpen: (el) => openRowMenu(i, el) } : undefined}
         onContextMenu={(e) => {

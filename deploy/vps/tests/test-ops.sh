@@ -143,6 +143,7 @@ expect "two misses in a row, twice, are no outage" '[ "$(mails)" = 0 ]'
 website down 1
 expect "the third miss in a row sends one mail" '[ "$(mails)" = 1 ]'
 expect "with exactly three lines" 'three "$tmp/mail/mail-1"'
+expect "it says who asked, and no country" 'grep -q "The call server asked it three times" "$tmp/mail/mail-1"'
 expect "to the owner, from the account of the watch" 'grep -q "RCPT TO:<owner@example.test>" "$tmp/mail/mail-1" && grep -q "MAIL FROM:<watch@example.test>" "$tmp/mail/mail-1"'
 expect "the subject has the number of the problem" 'grep -Eq "^Subject: \[EchoLedger\] Problem [0-9A-F]{4}: the website does not answer" "$tmp/mail/mail-1"'
 website down 90

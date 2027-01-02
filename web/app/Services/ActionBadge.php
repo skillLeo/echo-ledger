@@ -101,7 +101,8 @@ final class ActionBadge
 
     /**
      * The person's unread items that need action (needsAction's rule, in SQL on the item's kind), or only the failures
-     * (isFailure's).
+     * (isFailure's). That the site cannot send mail is a failure too: the other problems of the server are none, and its kind is
+     * theirs.
      *
      * @return MorphMany<DatabaseNotification, User>
      */
@@ -110,7 +111,7 @@ final class ActionBadge
         $kind = 'data->viewData->kind';
         $query = $user->unreadNotifications();
         $query->where(function ($q) use ($kind, $failuresOnly): void {
-            $q->where($kind, 'like', '%fail%')->orWhere($kind, 'like', '%error%');
+            $q->where($kind, 'like', '%fail%')->orWhere($kind, 'like', '%error%')->orWhere('dedupe_key', ActivityFeed::MAIL_PROBLEM_KEY);
             if (! $failuresOnly) {
                 $q->orWhere($kind, 'like', '%problem%')->orWhereIn($kind, ['budget_reached', 'missed_recording', ...self::UPGRADE_REPLIES]);
             }

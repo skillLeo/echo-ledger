@@ -28,8 +28,13 @@ import com.echoledger.mobile.R
 import com.echoledger.mobile.data.SentItemDto
 import com.echoledger.mobile.data.ShareLinkDto
 import com.echoledger.mobile.ui.LinkExpiry
+import com.echoledger.mobile.ui.LinkQuestion
 import com.echoledger.mobile.ui.MainViewModel
+import com.echoledger.mobile.ui.byItselfHint
 import com.echoledger.mobile.ui.copyLink
+import com.echoledger.mobile.ui.linkQuestionBody
+import com.echoledger.mobile.ui.rememberByItselfSwitch
+import com.echoledger.mobile.ui.rememberLinkQuestion
 import com.echoledger.mobile.ui.shareLink
 import com.echoledger.mobile.ui.v2.components.EchoBottomSheet
 import com.echoledger.mobile.ui.v2.components.EchoButton
@@ -148,6 +153,9 @@ fun V2ShareLinkSheet(vm: MainViewModel, sessionId: String?, clientId: String?, o
             destructive = true
         )
     }
+    val question = rememberLinkQuestion(vm)
+    val byItself = rememberByItselfSwitch(vm, clientId, question)
+    LinkQuestionDialog(question)
     val emails = LinkExpiry.emails(people)
     val ready = when (audience) {
         "password" -> password.length >= 6
@@ -179,6 +187,10 @@ fun V2ShareLinkSheet(vm: MainViewModel, sessionId: String?, clientId: String?, o
                 }
             }
             EchoSwitch(download, { download = it }, stringResource(R.string.v2_share_downloads))
+            // The project's, for the links that are open already too: it acts at once and doesn't wait for Make link.
+            byItself?.let {
+                EchoSwitch(it.isOn, it.turn, stringResource(R.string.v2_by_itself_switch), supporting = byItselfHint(it.waits))
+            }
             Column(pad, verticalArrangement = Arrangement.spacedBy(EchoTokens.Space.s8)) {
                 Text(stringResource(R.string.v2_share_works_for), style = EchoV2.type.label, color = c.textSecondary)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(EchoTokens.Space.s8)) {
@@ -245,6 +257,20 @@ fun V2ShareLinkSheet(vm: MainViewModel, sessionId: String?, clientId: String?, o
             }
         }
     }
+}
+
+/** The question before the links show what comes in by itself ([LinkQuestion]), while it is asked. */
+@Composable
+internal fun LinkQuestionDialog(question: LinkQuestion) {
+    val asked = question.asked ?: return
+    EchoDialog(
+        title = stringResource(R.string.v2_by_itself_title),
+        text = linkQuestionBody(asked.waits),
+        confirmLabel = stringResource(R.string.v2_by_itself_show),
+        onConfirm = { question.answer(true) },
+        dismissLabel = stringResource(R.string.v2_cancel),
+        onDismiss = { question.answer(false) }
+    )
 }
 
 @Composable

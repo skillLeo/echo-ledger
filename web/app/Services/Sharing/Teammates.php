@@ -549,6 +549,7 @@ final class Teammates
             'user_id' => $person->id,
             'device_id' => null,
             'client_id' => $clientId,
+            'link_waits' => false, // the person saved it into a project of their own
             'origin' => CaptureSession::ORIGIN_SAVED,
             'client_ref' => (string) Str::uuid(),
             'source_device' => $original->source_device,

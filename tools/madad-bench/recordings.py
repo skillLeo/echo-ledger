@@ -35,7 +35,7 @@ RATE, ONE_VOICE, NEAR = 16, 20, 4        # samples in a millisecond; most senten
 AUTO = ["en", "ur", "ar"]                # LanguageChoice::AUTO_DEFAULT
 UNSURE = 0.5                             # the server underlines a word below this (UnsureMarkers)
 OURS = "madad-bench"
-SONIOX, ASSEMBLYAI = "https://api.soniox.com", "https://api.assemblyai.com"
+SONIOX, ASSEMBLYAI = "https://api.soniox.com", "https://api.eu.assemblyai.com"
 MODELS = {
     "soniox-old": ("soniox", "stt-async-v5"), "soniox-new": ("soniox", "stt-async-v6"),
     "assemblyai-old": ("assemblyai", ["universal-3-5-pro", "universal-2"]), "assemblyai-new": ("assemblyai", ["assemblyai-stt-3-7", "universal-2"]),

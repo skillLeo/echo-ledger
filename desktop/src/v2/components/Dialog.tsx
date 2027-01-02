@@ -95,7 +95,8 @@ function Panel({ kind, title, description, onClose, closeLabel, actions, childre
     trap(e);
   };
   return (
-    <div className={`el-scrim${kind === "sheet" ? " el-scrim--sheet" : ""}`} onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+    // A press beside it closes it, but not the second one of a double click on the button that has just opened it.
+    <div className={`el-scrim${kind === "sheet" ? " el-scrim--sheet" : ""}`} onMouseDown={(e) => { if (e.target === e.currentTarget && e.detail < 2) onClose(); }}>
       <div ref={panel} className={kind === "sheet" ? "el-sheet" : `el-dialog${wide ? " el-dialog--wide" : ""}`} role={alert ? "alertdialog" : "dialog"} aria-modal="true"
         aria-labelledby={`${id}-title`} aria-describedby={description ? `${id}-desc` : undefined} tabIndex={-1} onKeyDown={keyDown}>
         <div className="el-dialog__head">

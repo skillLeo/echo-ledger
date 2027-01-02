@@ -21,6 +21,7 @@ use App\Filament\Support\ConfirmItsYou;
 use App\Filament\Support\ConsoleDates;
 use App\Filament\Support\ConsoleV2;
 use App\Filament\Support\Notice as Notification;
+use App\Filament\Support\OnTheWay;
 use App\Filament\Support\PlanLock;
 use App\Filament\Support\ProjectArchive;
 use App\Filament\Support\RecordingProgress;
@@ -212,12 +213,15 @@ class ViewCaptureSession extends ViewRecord
         }
 
         return $schema->components([
-            ViewComponent::make('filament.library.live-status')
-                ->visible(fn (): bool => CaptureSessionsTable::isPending($this->session()))
-                ->viewData(fn (): array => ['interval' => CaptureSessionsTable::LIVE_POLL, 'message' => $this->liveMessage(), 'progress' => RecordingProgress::for($this->session()),
-                    'notify' => ['asked' => $this->notifyAsked()]]),
+            // Since the new Library its steps in the computer app's language, one place for all of them.
+            ConsoleV2::library() ? ViewComponent::make('filament.v2.recording-steps')->visible(fn (): bool => $this->showsSteps())->viewData(fn (): array => $this->steps())
+                : ViewComponent::make('filament.library.live-status')
+                    ->visible(fn (): bool => CaptureSessionsTable::isPending($this->session()))
+                    ->viewData(fn (): array => ['interval' => CaptureSessionsTable::LIVE_POLL, 'message' => $this->liveMessage(), 'progress' => RecordingProgress::for($this->session()),
+                        'notify' => ['asked' => $this->notifyAsked()]]),
             ViewComponent::make('filament.recording.work-poll')
-                ->visible(fn (): bool => ! CaptureSessionsTable::isPending($this->session()) && ($this->hasWorkInProgress() || $this->viewsBar !== null))
+                // The steps of the new page ask by themselves.
+                ->visible(fn (): bool => ! $this->showsSteps() && ! CaptureSessionsTable::isPending($this->session()) && ($this->hasWorkInProgress() || $this->viewsBar !== null))
                 ->viewData(fn (): array => ['interval' => CaptureSessionsTable::LIVE_POLL, 'bar' => $this->viewsBar]),
             $this->getInfolistContentComponent(),
             $this->getRelationManagersContentComponent(),
@@ -272,6 +276,54 @@ class ViewCaptureSession extends ViewRecord
         }
     }
 
+    private function showsSteps(): bool
+    {
+        return ConsoleV2::library() && (CaptureSessionsTable::isPending($this->session()) || $this->viewsBar !== null || $this->unfinishedUpload() !== null);
+    }
+
+    /**
+     * What the steps of the new recording page say (filament.v2.recording-steps).
+     *
+     * @return array<string, mixed>
+     */
+    private function steps(): array
+    {
+        $session = $this->session();
+        $pending = CaptureSessionsTable::isPending($session);
+        $way = OnTheWay::of($session);
+        $running = RecordingProgress::for($session);
+        $bar = $this->viewsBar;
+        // Nothing runs any more: the view the page opens in is there, or could not be made.
+        $last = $bar !== null && $bar['failed'] ? 'failed' : 'done';
+        $steps = array_map(function (string $key) use ($running, $way, $last, $bar): array {
+            $at = collect($running['steps'] ?? [])->firstWhere('key', $key);
+            $state = $at['state'] ?? ($key === RecordingProgress::IMPROVE ? $last : 'done');
+            // The running one says all there is to say of it; the others only their names.
+            $label = match (true) {
+                $state === 'active' && $way !== null => $way['line'],
+                $state === 'failed' => (string) ($bar['label'] ?? ''),
+                default => RecordingProgress::stageLabel(RecordingProgress::word($key, $state)),
+            };
+
+            return ['key' => $key, 'state' => $state, 'label' => $label, 'percent' => $state === 'active' ? ($way['percent'] ?? null) : null];
+        }, array_keys(RecordingProgress::WORDS));
+
+        return ['id' => (string) $session->id, 'interval' => CaptureSessionsTable::LIVE_POLL, 'poll' => $pending ? 'refreshLiveStatus' : ($this->hasWorkInProgress() ? 'refreshWork' : null), 'way' => $way, 'steps' => $steps,
+            'again' => $last === 'failed' && ! ConsoleAccess::readOnly(), 'upload' => $this->unfinishedUpload(), 'waits' => $pending ? $this->engineWaits() : null,
+            'took' => $way === null ? [] : OnTheWay::took((int) $session->workspace_id, (int) $session->user_id), 'notify' => $pending ? ['asked' => $this->notifyAsked()] : null];
+    }
+
+    /**
+     * An upload from a browser that is not finished: how far it is, how long nothing new came, and whether that is long
+     * enough to say it stopped (the page itself finds out sooner, where this browser sent it).
+     *
+     * @return array{percent: int, quiet: int, stopped: bool}|null
+     */
+    private function unfinishedUpload(): ?array
+    {
+        return OnTheWay::uploadInABrowser($this->session());
+    }
+
     private function notifyAsked(): bool
     {
         $user = auth()->user();
@@ -285,8 +337,17 @@ class ViewCaptureSession extends ViewRecord
         if ($session->status === SessionStatus::Uploading) {
             return __('Uploading. This page updates by itself.');
         }
-        // Since v1.5 an Urdu or Auto recording waits for its engine when that one is busy or down (EngineWait). Since
-        // v1.8.1 (D-129) the line never says which engine, as on the desktop.
+
+        return $this->engineWaits() ?? __('Transcribing. This page updates by itself when the transcript is ready.');
+    }
+
+    /**
+     * Since v1.5 an Urdu or Auto recording waits for its engine when that one is busy or down (EngineWait): until when.
+     * Since v1.8.1 (D-129) the line never says which engine, as on the desktop. Null when it waits for none.
+     */
+    private function engineWaits(): ?string
+    {
+        $session = $this->session();
         $final = $session->finalTranscript()->first();
         $retryAt = $final !== null ? EngineWait::fields($final)['retry_at'] : null;
         if ($final !== null && $retryAt !== null) {
@@ -297,7 +358,7 @@ class ViewCaptureSession extends ViewRecord
                 'time' => $at->format($at->isSameDay(now()->setTimezone($zone)) ? 'g:i A' : 'M j, g:i A')]);
         }
 
-        return __('Transcribing. This page updates by itself when the transcript is ready.');
+        return null;
     }
 
     /**
@@ -804,7 +865,8 @@ class ViewCaptureSession extends ViewRecord
                 // Since the parity plan (4): Copy ▾ beside Share.
                 $this->copyMenu(),
                 $this->fileUnderAction()->label(__('Move'))->color('gray')->outlined(),
-                $this->deleteAction()->label(__('Delete'))->icon(null)->color('danger')->outlined(),
+                // As quiet as the others: what it does is asked before it is done, in red.
+                $this->deleteAction()->label(__('Delete'))->icon(null)->color('gray')->outlined(),
                 ActionGroup::make([
                     ActionGroup::make([
                         $this->editTextAction(),

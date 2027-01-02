@@ -112,6 +112,18 @@ describe.each([["Dialog", Dialog], ["Sheet", Sheet]] as const)("%s", (_name, Lay
   });
 });
 
+describe("a dialog opened with a double click (MX-219)", () => {
+  it("stays open: the second press lands beside it, and only a press of its own there closes it", () => {
+    const close = vi.fn();
+    render(<Dialog open title="Transcribe this recording?" onClose={close}>Body</Dialog>);
+    const scrim = screen.getByRole("dialog").parentElement as HTMLElement;
+    fireEvent.mouseDown(scrim, { detail: 2 });
+    expect(close).not.toHaveBeenCalled();
+    fireEvent.mouseDown(scrim, { detail: 1 });
+    expect(close).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe("Toast", () => {
   it("is announced politely and Undo fires once, then closes", () => {
     const onUndo = vi.fn();

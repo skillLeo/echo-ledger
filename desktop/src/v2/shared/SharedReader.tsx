@@ -18,7 +18,7 @@ import { transcribingLine, viewLang } from "../../lib/progress";
 import { checksOf, checkText } from "../../lib/checkMarks";
 import { heardLine, viewLine, wordsOf } from "../../lib/lineMarks";
 import { noAudioHint } from "../../lib/pending";
-import { bookmarksOf, namedVersion, namesIn, namesOf, type Bookmark } from "../../lib/library";
+import { bookmarksOf, itemState, namedVersion, namesIn, namesOf, type Bookmark } from "../../lib/library";
 import { NO_TARGET, type Notify } from "../../lib/notice";
 import { lineDir, t, useT } from "../../i18n";
 import { Badge, Banner, Button, Card, CheckMark, copyMenuItems, EmptyState, Icons, Loading, Player, Segmented, Select, Skeleton, SplitButton, Toggle, Transcript, type Segment } from "../components";
@@ -178,7 +178,7 @@ export function SharedReader({ item, busy, notify, onBack, onSave, onRemove }: {
 
   // The player's length: the longest of the recording's, the audio file's and the last line's end (classic's rule), so a
   // file that reports 0 or 1 s before it has loaded never shows as the length.
-  const durationS = Math.max(1, Math.round(playerLength(session.duration_ms, rawSegments, mediaSeconds) / 1000));
+  const durationS = Math.max(1, Math.round(playerLength(session.duration_ms, rawSegments, mediaSeconds, position * 1000) / 1000));
   const active = rawSegments && (playing || position > 0) ? activeIndex(rawSegments, position * 1000) : -1;
   const url = detail.state === "ready" && !playbackExpiredNow ? detail.value.url : null;
   const bookmarks = detail.state === "ready" ? detail.value.bookmarks : [];
@@ -289,6 +289,8 @@ export function SharedReader({ item, busy, notify, onBack, onSave, onRemove }: {
   const warning = scriptWarning(session.transcript?.script_warning, null);
   const parts = partsText(session.transcript?.final_progress);
   const kindLine = tDetail?.kind === "final" ? (tDetail.edited_at ? t("Final transcript · edited") : t("Final transcript"))
+    // Kept as audio only: its owner asked for no final transcript, so none is pending.
+    : itemState(session) === "audio_only" ? t("Live captions")
     : parts ? t("Live captions (final transcript pending · :parts)", { parts }) : t("Live captions (final transcript pending)");
 
   if (detail.state === "error" && transcript.state === "error") {

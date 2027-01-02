@@ -346,7 +346,8 @@ it('tests a saved key with one small request to the address the transcripts use,
     Http::assertSent(fn (Request $r): bool => $r->url() === $url && $r->header($header) === [$before.$key] && $r->body() === '');
     expect($page->html())->toContain('Works. It answered in ')->not->toContain('marker');
 })->with([
-    'AssemblyAI' => ['assemblyai', [], 'https://api.assemblyai.com/v2/transcript?limit=1', 'Authorization', ''],
+    'AssemblyAI' => ['assemblyai', [], 'https://api.eu.assemblyai.com/v2/transcript?limit=1', 'Authorization', ''],
+    'AssemblyAI in the United States' => ['assemblyai', ['assemblyai.region' => 'us'], 'https://api.assemblyai.com/v2/transcript?limit=1', 'Authorization', ''],
     'AssemblyAI in Europe' => ['assemblyai', ['assemblyai.region' => 'eu'], 'https://api.eu.assemblyai.com/v2/transcript?limit=1', 'Authorization', ''],
     'ElevenLabs' => ['elevenlabs', [], 'https://api.elevenlabs.io/v1/models', 'xi-api-key', ''],
     'ElevenLabs in Europe' => ['elevenlabs', ['elevenlabs.base_url' => 'https://api.eu.residency.elevenlabs.io/'], 'https://api.eu.residency.elevenlabs.io/v1/models', 'xi-api-key', ''],

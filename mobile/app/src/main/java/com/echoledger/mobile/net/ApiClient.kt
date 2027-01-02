@@ -62,6 +62,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -668,8 +669,9 @@ class ApiClient(
         return call(request("live-translate/token").post(body).build(), LiveTranslateToken.serializer())!!.copy(account = account)
     }
 
-    suspend fun createSession(req: CreateSessionRequest): CreateSessionResponse {
-        val body = ApiJson.encodeToString(CreateSessionRequest.serializer(), req).toRequestBody(jsonType)
+    /** [takenOut] as in [finishSession]: the server finishes an open session that it finds under the same reference. */
+    suspend fun createSession(req: CreateSessionRequest, takenOut: Boolean = false): CreateSessionResponse {
+        val body = withProject(ApiJson.encodeToJsonElement(CreateSessionRequest.serializer(), req), takenOut)
         return call(request("sessions").post(body).build(), CreateSessionResponse.serializer())!!
     }
 
@@ -704,9 +706,15 @@ class ApiClient(
     }
 
     /** Finishes an open session with its artifacts and returns the upload slots (idempotent; since v1.1). */
-    suspend fun finishSession(id: String, req: FinishSessionRequest): CreateSessionResponse {
-        val body = ApiJson.encodeToString(FinishSessionRequest.serializer(), req).toRequestBody(jsonType)
+    suspend fun finishSession(id: String, req: FinishSessionRequest, takenOut: Boolean = false): CreateSessionResponse {
+        val body = withProject(ApiJson.encodeToJsonElement(FinishSessionRequest.serializer(), req), takenOut)
         return call(request("sessions/$id/finish").post(body).build(), CreateSessionResponse.serializer())!!
+    }
+
+    /** [request] as it goes out; [takenOut] says `client_id: null` in it, where a project left out leaves the server's as it is. */
+    private fun withProject(request: JsonElement, takenOut: Boolean): okhttp3.RequestBody {
+        val said = if (takenOut) JsonObject(request.jsonObject + ("client_id" to JsonNull)) else request
+        return said.toString().toRequestBody(jsonType)
     }
 
     /** Reports one streaming period (idempotent on `report_id`; since v1.1), under its token's grant since API 2.0.0-bx. */
@@ -860,13 +868,16 @@ class ApiClient(
         return call(request("transcripts/$id").get().build(), TranscriptDto.serializer(), client = client)!!
     }
 
-    /** `POST /api/transcripts/{id}/suggestions/{n}` (since 1.4): accept (the words change) or dismiss a suggested fix. */
-    suspend fun decideSuggestion(id: String, suggestion: Int, accept: Boolean): TranscriptDto {
+    /**
+     * `POST /api/transcripts/{id}/suggestions/{n}` (since 1.4): accept (the words change) or dismiss a suggested fix. Since
+     * 2.0.0-do never in a version that the recording does not show any more.
+     */
+    suspend fun decideSuggestion(id: String, suggestion: Int, accept: Boolean): EditedLine {
         val body = buildJsonObject { put("accept", accept) }.toString().toRequestBody(jsonType)
-        return call(request("transcripts/$id/suggestions/$suggestion").post(body).build(), TranscriptDto.serializer())!!
+        return edited(request("transcripts/$id/suggestions/$suggestion").post(body).build())
     }
 
-    /** What came of a line's new words. */
+    /** What came of a line's new words, typed or a suggested fix. */
     sealed interface EditedLine {
         /** They are saved: the transcript as it is afterwards, with `learn` for a recording in a project (since v1.4). */
         data class Saved(val transcript: TranscriptDto) : EditedLine
@@ -886,11 +897,13 @@ class ApiClient(
             put("was", was)
         }
         val body = buildJsonObject { put("edits", kotlinx.serialization.json.JsonArray(listOf(edit))) }.toString().toRequestBody(jsonType)
-        return try {
-            EditedLine.Saved(call(request("transcripts/$id").patch(body).build(), TranscriptDto.serializer())!!)
-        } catch (e: ApiException) {
-            EditedLine.Newer(transcriptOfNow(e) ?: throw e)
-        }
+        return edited(request("transcripts/$id").patch(body).build())
+    }
+
+    private suspend fun edited(request: Request): EditedLine = try {
+        EditedLine.Saved(call(request, TranscriptDto.serializer())!!)
+    } catch (e: ApiException) {
+        EditedLine.Newer(transcriptOfNow(e) ?: throw e)
     }
 
     private fun transcriptOfNow(e: ApiException): TranscriptDto? {
@@ -1651,6 +1664,12 @@ class ApiClient(
     /** `PATCH /api/clients/{id}` with `keep_forever` (STO-A): retention never deletes the project's recordings. */
     suspend fun setProjectKeepForever(id: String, on: Boolean): ClientDto {
         val body = buildJsonObject { put("keep_forever", on) }.toString().toRequestBody(jsonType)
+        return call(request("clients/${segment(id)}").patch(body).build(), ClientResponse.serializer())!!.data
+    }
+
+    /** `PATCH /api/clients/{id}` with `link_yes` (2.0.0-dt): its share links also show what came into it by itself. */
+    suspend fun setProjectLinkYes(id: String, yes: Boolean): ClientDto {
+        val body = buildJsonObject { put("link_yes", yes) }.toString().toRequestBody(jsonType)
         return call(request("clients/${segment(id)}").patch(body).build(), ClientResponse.serializer())!!.data
     }
 

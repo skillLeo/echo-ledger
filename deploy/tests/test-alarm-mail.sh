@@ -117,7 +117,7 @@ ok "the .env keeps its rights" '[ "$(ls -l "$T/app/.env" | cut -c1-10)" = "-rw-r
 ok "the settings of the app are cached again" '[ "$(grep -c cached "$T/cached.log")" = 1 ]'
 ok "the watch reads the same password from alert.env" '[ "$(read_alert ALERT_MAIL_PASSWORD)" = "$PASSWORD" ]'
 ok "the other lines of alert.env stay, and nobody else reads it" '[ "$(read_alert ALERT_URL)" = https://ntfy.example/topic ] && [ "$(ls -l "$T/etc/alert.env" | cut -c1-10)" = "-rw-------" ]'
-ok "the server in Malaysia sent one mail, to the owner, from the mailbox" '[ "$(ls "$T/sink" | grep -c mail-)" = 1 ] && grep -q "To: <owner@example.test>" "$T/sink/mail-1" && grep -q "From: EchoLedger <alarms@example.test>" "$T/sink/mail-1"'
+ok "the call server sent one mail, to the owner, from the mailbox" '[ "$(ls "$T/sink" | grep -c mail-)" = 1 ] && grep -q "To: <owner@example.test>" "$T/sink/mail-1" && grep -q "From: EchoLedger <alarms@example.test>" "$T/sink/mail-1"'
 ok "the password is not on the screen, in no command and in no process list" 'nowhere && [ "$(grep -c . "$T/ps.log")" -gt 20 ]'
 ok "nor are the two addresses: a server writes down what sudo is given" '! grep -q "example.test" "$T/ssh.log"'
 ok "nothing is left beside the files" no_rest
@@ -144,8 +144,8 @@ ok "the web server puts its old file back, and nothing is left" '[ $code = 1 ] &
 ok "it says what may have changed" 'grep -q "Stopped. Start the command again" "$T/screen"'
 fresh; cp "$T/lib/website-watch.sh" "$T/watch.real"; printf '#!/bin/sh\nsleep 1.5\nexec bash "%s/deploy/vps/ops/website-watch.sh" "$@"\n' "$root" >"$T/lib/website-watch.sh"
 sed "s#^there \"\$WEB_SSH\".*#:#" "$T/command.sh" >"$T/command.new"; cp "$T/command.sh" "$T/command.all"; mv "$T/command.new" "$T/command.sh"
-STOP_AT="The server in Malaysia:" types wrong-one wrong-one; far_done; mv "$T/command.all" "$T/command.sh"; cp "$T/watch.real" "$T/lib/website-watch.sh"; rm -f "$T/lives-on" "$T/far-done"
-ok "the server in Malaysia does the same" 'untouched && no_rest'
+STOP_AT="The call server:" types wrong-one wrong-one; far_done; mv "$T/command.all" "$T/command.sh"; cp "$T/watch.real" "$T/lib/website-watch.sh"; rm -f "$T/lives-on" "$T/far-done"
+ok "the call server does the same" 'untouched && no_rest'
 fresh; STOP_AT="password of the mailbox: " types "" ""
 ok "Ctrl-C before that: nothing was changed, and it says so" 'untouched && [ ! -e "$T/ssh.log" ] && grep -q "Stopped. Nothing was changed" "$T/screen"'
 
@@ -158,7 +158,7 @@ ok "the first one then puts the old file back" 'cmp -s "$T/app/.env" "$T/env.was
 types "$PASSWORD" "$PASSWORD"; code=$?
 ok "after that it works" '[ $code = 0 ] && [ "$(read_env MAIL_PASSWORD)" = "$PASSWORD" ] && grep -q "^MAIL_MAILER=smtp" "$T/app/.env" && no_rest'
 fresh; ln -s $$ "$T/etc/alert.env.lock"; types "$PASSWORD" "$PASSWORD"; code=$?
-ok "the server in Malaysia waits for the first one too" '[ $code = 1 ] && cmp -s "$T/etc/alert.env" "$T/alert.was" && grep -q "still runs" "$T/screen" && [ -L "$T/etc/alert.env.lock" ]'
+ok "the call server waits for the first one too" '[ $code = 1 ] && cmp -s "$T/etc/alert.env" "$T/alert.was" && grep -q "still runs" "$T/screen" && [ -L "$T/etc/alert.env.lock" ]'
 rm "$T/etc/alert.env.lock"
 sh -c 'exit 0' & gone=$!; wait "$gone"
 fresh; ln -s "$gone" "$T/etc/alert.env.lock"; ln -s "$gone" "$T/app/.env.alarm-mail.lock"; types "$PASSWORD" "$PASSWORD"; code=$?

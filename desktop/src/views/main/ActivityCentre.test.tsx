@@ -72,6 +72,14 @@ describe("activity page (B18)", () => {
     expect(screen.getByText(/^1 thing needs you\./)).toBeInTheDocument();
   });
 
+  it("the site cannot send mail: its button opens the mail settings on the website", async () => {
+    respond("activity_list", { data: [{ id: "m1", kind: "server_problem", title: "EchoLedger cannot send mail", body: "", session_id: null, read: true, at: "2026-10-28T09:00:00Z", opens: "mail_settings" }], unread_count: 0 });
+    respond("server_page_open", null);
+    renderPage();
+    fireEvent.click(await screen.findByRole("button", { name: "Open mail settings" }));
+    await waitFor(() => expect(callsOf("server_page_open")).toEqual([{ page: "admin/settings?tab=email", serverUrl: null }]));
+  });
+
   it("2.0.0-aa: an item about a person shows their picture, else their initials in their colour, in the tile's place", async () => {
     forgetPersonPictures();
     const photo = "data:image/webp;base64,UklGRg==";

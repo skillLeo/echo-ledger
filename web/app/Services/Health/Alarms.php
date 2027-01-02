@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Services\Health;
 
 use App\Models\User;
+use App\Services\MailSettings;
 use App\Support\Brand;
 use Closure;
 use Illuminate\Contracts\Cache\LockProvider;
@@ -16,6 +17,7 @@ use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Str;
 use RuntimeException;
+use Symfony\Component\Mailer\Exception\TransportExceptionInterface;
 use Throwable;
 
 /**
@@ -247,14 +249,16 @@ final class Alarms
     private function tell(string $key): bool
     {
         $told = false;
-        $problem = $this->change(function (array &$problems) use ($key, &$told): ?array {
+        // Before it counts as tried and takes its place in the hour: what is held back goes as soon as mail works again.
+        $can = $this->canTell();
+        $problem = $this->change(function (array &$problems) use ($key, $can, &$told): ?array {
             $problem = $problems[$key] ?? null;
             if ($problem === null || $problem['over'] !== null) {
                 return null;
             }
             $told = $problem['told'] !== null;
             $now = now()->getTimestamp();
-            if ($told || ! $this->mayTry($problem) || ($problem['last'] !== null && $now - $problem['last'] < $this->repeatSeconds()) || ! $this->takeOneOfTheHour()) {
+            if ($told || ! $can || ! $this->mayTry($problem) || ($problem['last'] !== null && $now - $problem['last'] < $this->repeatSeconds()) || ! $this->takeOneOfTheHour()) {
                 return null;
             }
             $problems[$key]['tried'] = $now;
@@ -275,6 +279,8 @@ final class Alarms
                     $problems[$key]['tried'] = null;
                 }
             });
+        } else {
+            $this->notSent($key);
         }
 
         return $sent;
@@ -327,6 +333,8 @@ final class Alarms
                     $problems[$key] = [...$problems[$key], 'last' => $now, 'tried' => null, 'ending' => null, ...($back ? ['told' => null] : ['over' => $now])];
                 }
             });
+        } else {
+            $this->notSent($key);
         }
     }
 
@@ -343,17 +351,66 @@ final class Alarms
             $text = "What is broken: {$three[0]}\nWhat the customer sees: {$three[1]}\nWhat we do: {$three[2]}\n";
             $from = '['.Brand::name().(app()->environment('production') ? '' : ', test server').'] ';
             foreach ($this->recipients($kind) as $to) {
-                try {
-                    // Sent now, not queued, and as plain text: the queue, or the disk that a page is made on, may be what is broken.
-                    Mail::raw($text, fn ($message) => $message->to($to)->subject($from.$subject));
-                    $sent = true;
-                } catch (Throwable $e) {
-                    self::log(fn () => Log::error('The mail about a problem of the server could not be sent.', ['error' => $e::class]));
-                }
+                $sent = $this->mail($to, $from.$subject, $text) || $sent;
             }
 
             return $sent;
         });
+    }
+
+    /**
+     * One mail: through the mailbox of the site, and when that one does not take it through the one of the .env, which is ours
+     * alone. Whether one of them took it.
+     */
+    private function mail(string $to, string $subject, string $text): bool
+    {
+        $watch = app(MailWatch::class);
+        $tried = [];
+        $why = null;
+        while (($way = array_values(array_diff($watch->ways(), $tried))[0] ?? null) !== null) {
+            $tried[] = $way;
+            try {
+                // Sent now, not queued, and as plain text: the queue, or the disk that a page is made on, may be what is broken.
+                if ($way === MailSettings::ENV) {
+                    if (app(MailSettings::class)->sendByEnv($to, $subject, $text)) {
+                        return true;
+                    }
+
+                    continue;
+                }
+                Mail::raw($text, fn ($message) => $message->to($to)->subject($subject));
+
+                return true;
+            } catch (Throwable $e) {
+                $why = $e;
+                if ($way === MailSettings::ENV && $e instanceof TransportExceptionInterface) {
+                    $watch->envFailed($e);
+                }
+            }
+        }
+        if ($why !== null) {
+            self::log(fn () => Log::error('The mail about a problem of the server could not be sent.', ['error' => $why::class]));
+        }
+
+        return false;
+    }
+
+    /** Whether anybody can be told now. Not while every mailbox that we could use refuses our sign-in (MailWatch). */
+    private function canTell(): bool
+    {
+        return $this->webhook() !== null || app(MailWatch::class)->ways() !== [];
+    }
+
+    /** The mail about [$key] did not go. Refused by every mailbox it is held back: then it goes as soon as one takes us again. */
+    private function notSent(string $key): void
+    {
+        if (! $this->canTell()) {
+            $this->change(static function (array &$problems) use ($key): void {
+                if (isset($problems[$key])) {
+                    $problems[$key]['tried'] = null;
+                }
+            });
+        }
     }
 
     /** @param  list<string>  $lines */

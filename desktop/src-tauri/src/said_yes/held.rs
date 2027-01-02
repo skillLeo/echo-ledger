@@ -10,7 +10,7 @@ use super::{Kind, Now, Question, Step, Yes, may_start};
 pub struct Wants {
     pub captions: bool,
     /// The project it was started for (a project's page, "Record here").
-    pub project: Option<String>,
+    pub project: Option<crate::audio::IntoProject>,
 }
 
 /// A start that has its yes.
@@ -300,11 +300,11 @@ mod tests {
         let mut held = Held::default();
         // The app found it, then the person pressed for it in a project, then the assistant wanted captions.
         assert!(held.ask("zoom", Kind::Recording, false, true, wants(false)));
-        assert!(held.ask("other", Kind::Recording, true, false, Wants { captions: false, project: Some("p-1".into()) }));
+        assert!(held.ask("other", Kind::Recording, true, false, Wants { captions: false, project: Some(crate::audio::IntoProject::picked("p-1".into())) }));
         assert!(!held.ask("zoom", Kind::Recording, false, true, wants(true)), "the backup opens nothing a second time");
         let start = held.yes(Q, 5).unwrap();
         assert_eq!((start.source.as_str(), start.by_itself), ("zoom", true), "it ends by itself, also after a press");
-        assert_eq!(start.wants, Wants { captions: true, project: Some("p-1".into()) });
+        assert_eq!(start.wants, Wants { captions: true, project: Some(crate::audio::IntoProject::picked("p-1".into())) });
         // Another call brings its own.
         assert!(held.ask("teams", Kind::Recording, true, false, wants(false)));
         held.start_ended(Some(start.yes), Some("no microphone".into()));

@@ -40,7 +40,7 @@ function projectWords(string $html): string
 
 /** Per page: the English words it shows in this world (text, or an attribute's value when it starts with an `=`). */
 const PROJECT_ENGLISH = [
-    'project-overview' => ['Overview', 'Files', 'Rules', 'Last call', 'New subfolder', 'Notes after every call, the memory and suggested fixes.',
+    'project-overview' => ['Overview', 'Files', 'Rules', 'Last call', 'New subfolder', 'Notes after every call, and the memory.',
         'AI this month:', 'this project', 'The brief, the memory and the latest call notes, to paste into a chat.', 'Make again',
         'Memory', 'No brief yet. Add documents or instructions on Files', 'Decisions, open questions, changes and scope from the calls collect here.',
         'Line to remember', 'Open question', 'Latest call notes', 'Notes are written after each call filed under',

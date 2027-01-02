@@ -1108,6 +1108,7 @@ fn request_for(created: &CreateSessionResponse) -> CreateSessionRequest {
             .to_string(),
         source_app: "zoom".into(),
         client_id: None,
+        client_picked: false,
         title: None,
         started_at: "2026-10-24T15:56:41+00:00".into(),
         ended_at: Some("2026-10-24T15:56:49+00:00".into()),

@@ -86,7 +86,10 @@ final class CredentialVault
         $this->memo = [];
     }
 
-    /** Human status without revealing the secret, e.g. "Stored · ends …a1b2 · updated 2 hours ago". */
+    /**
+     * Human status without revealing the secret, e.g. "Stored · ends …a1b2 · updated 2 hours ago". A key is known by its last
+     * signs; of a password somebody made up, they would say too much.
+     */
     public function describe(string $provider, string $key): string
     {
         $credential = Credential::query()->where(['provider' => $provider, 'key' => $key])->first();
@@ -94,7 +97,7 @@ final class CredentialVault
             return 'Not set';
         }
         $value = (string) $credential->value;
-        $tail = mb_strlen($value) >= 12 ? ' · ends …'.mb_substr($value, -4) : '';
+        $tail = mb_strlen($value) >= 12 && [$provider, $key] !== MailSettings::VAULT ? ' · ends …'.mb_substr($value, -4) : '';
 
         return 'Stored'.$tail.' · updated '.$credential->updated_at->diffForHumans();
     }

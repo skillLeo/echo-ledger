@@ -47,7 +47,7 @@ beforeEach(function () {
     assistRelaySetUp();
     app(CredentialVault::class)->put('anthropic', 'api_key', 'sk-ant-test-1234567890');
     app(CredentialVault::class)->put('assemblyai', 'api_key', 'aai_test_key_1234567890');
-    Http::fake(['streaming.assemblyai.com/v3/token*' => Http::response(['token' => 'tmp_stream_token'], 200)]);
+    Http::fake(['streaming.eu.assemblyai.com/v3/token*' => Http::response(['token' => 'tmp_stream_token'], 200)]);
     app(SettingsRepository::class)->set('budget.monthly_usd', 10.0);
     paidStreamingStarts();
 });

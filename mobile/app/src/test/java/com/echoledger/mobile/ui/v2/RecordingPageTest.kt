@@ -6,6 +6,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsEnabled
@@ -28,10 +29,13 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
 import com.echoledger.mobile.core.Problems
+import com.echoledger.mobile.data.ApiJson
 import com.echoledger.mobile.data.ImproveJobDto
 import com.echoledger.mobile.data.LibraryItem
 import com.echoledger.mobile.data.NamedRef
+import com.echoledger.mobile.data.TranscriptDto
 import com.echoledger.mobile.data.TranscriptSummary
+import com.echoledger.mobile.net.ApiClient
 import com.echoledger.mobile.testsupport.FakeServer
 import com.echoledger.mobile.testsupport.ScreenTest
 import com.echoledger.mobile.testsupport.ServerFixtures
@@ -39,6 +43,7 @@ import com.echoledger.mobile.testsupport.bodyText
 import com.echoledger.mobile.testsupport.pairLocally
 import com.echoledger.mobile.testsupport.pumpUntil
 import com.echoledger.mobile.testsupport.settle
+import com.echoledger.mobile.ui.ShowAs
 import com.echoledger.mobile.ui.v2.components.EchoToastHost
 import com.echoledger.mobile.ui.v2.components.rememberEchoToastState
 import com.echoledger.mobile.ui.v2.library.ExportFormat
@@ -46,7 +51,9 @@ import com.echoledger.mobile.ui.v2.library.ImproveAnnouncer
 import com.echoledger.mobile.ui.v2.library.ImproveLines
 import com.echoledger.mobile.ui.v2.library.ImproveSpeech
 import com.echoledger.mobile.ui.v2.library.ImproveTracker
+import com.echoledger.mobile.ui.v2.library.RecordingPage
 import com.echoledger.mobile.ui.v2.library.V2RecordingScreen
+import com.echoledger.mobile.ui.v2.library.rememberRecordingPage
 import com.echoledger.mobile.ui.v2.shell.LocalEchoToasts
 import com.echoledger.mobile.ui.v2.shell.VmMessages
 import com.echoledger.mobile.ui.v2.theme.EchoLanguage
@@ -54,6 +61,8 @@ import com.echoledger.mobile.ui.v2.theme.EchoV2Theme
 import com.echoledger.mobile.util.AppClock
 import java.time.Instant
 import java.time.ZoneOffset
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
@@ -226,6 +235,52 @@ class RecordingPageTest : ScreenTest() {
         awaitText("Only the transcript of this recording was sent to you, not its audio.")
         compose.onAllNodesWithText("Try again").assertCountEquals(0)
         awaitText("Hi, thanks for calling.")
+    }
+
+    /** Who is still without a connection keeps the words that stand there: Try again asks for what did not come, and for no more. */
+    @Test
+    fun tryAgainAsksOnlyForTheDetailsAndTheWordsStay() {
+        val problem = "The server had a problem. Try again in a minute."
+        server.on("GET", detailPath, FakeServer.json(503, "{}"))
+        open()
+        awaitText("Hi, thanks for calling.")
+        awaitText(problem)
+        server.on("GET", "/api/transcripts/.+", FakeServer.json(503, "{}"))
+        server.requests.clear()
+        press("Try again")
+        pumpUntil("the details to be asked for") { server.requestsTo("GET", detailPath).isNotEmpty() }
+        awaitText(problem)
+        compose.onNodeWithText("Hi, thanks for calling.").assertExists()
+        assertEquals("the words are there", 0, server.requestsTo("GET", "/api/transcripts/.+").size)
+    }
+
+    /** Try again keeps the words that stand there, and no others: what is ready later, or another version at that moment, is read. */
+    @Test
+    fun whatComesWithTryAgainOrAfterItIsReadAsEver() {
+        server.on("GET", detailPath, FakeServer.json(503, "{}"))
+        serveTranscript(transcriptJson(status = "processing", segments = "[]"))
+        fun recording(status: String, id: String = ServerFixtures.TRANSCRIPT_ID) =
+            item().let { it.copy(transcript = it.transcript!!.copy(finalStatus = status, finalTranscriptId = id)) }
+        var now by mutableStateOf(recording("processing"))
+        lateinit var page: RecordingPage
+        show { page = rememberRecordingPage(vm, now) }
+        fun answered(times: Int) = pumpUntil("answer $times about the details") {
+            server.requestsTo("GET", detailPath).size == times && page.detailProblem != null
+        }
+        answered(1)
+        compose.runOnIdle { page.retry(words = false) }
+        answered(2)
+        serveTranscript(ServerFixtures.transcript())
+        now = recording("completed")
+        pumpUntil("its words") { page.transcript?.segments?.size == 2 }
+
+        val other = ServerFixtures.transcript().replace(ServerFixtures.TRANSCRIPT_ID, better)
+        server.on("GET", "/api/transcripts/$better", FakeServer.json(200, other))
+        compose.runOnIdle {
+            page.retry(words = false)
+            now = recording("completed", better)
+        }
+        pumpUntil("the other version") { page.transcript?.id == better }
     }
 
     /** One's own recording says nothing of it, as before; and where the words did not come either, their own error is enough. */
@@ -1741,6 +1796,260 @@ class RecordingPageTest : ScreenTest() {
         awaitText("Suggested fixes")
         press("Accept")
         pumpUntil("fix accepted") { server.requestsTo("POST", "/api/transcripts/.+/suggestions/7").isNotEmpty() }
+    }
+
+    // ---- a suggested fix of a version that the recording does not show any more ------------------------------------------
+
+    private val better = "01JTRANSCRIPTBETTER00000000"
+
+    /** The transcript [id], where the other side says [words], with one suggested fix. Each version counts its own from 0. */
+    private fun withFix(id: String, words: String, from: String, to: String, more: String = ""): String = transcriptJson(
+        ""","suggestions":[{"id":0,"index":1,"from":"$from","to":"$to","reason":""}]$more""",
+        segments = """[{"channel":1,"speaker":"Me","start_ms":250,"end_ms":2600,"text":"How much is it?","words":[]},
+            {"channel":2,"speaker":"Client","start_ms":12400,"end_ms":15000,"text":"$words","words":[]}]"""
+    ).replace(ServerFixtures.TRANSCRIPT_ID, id)
+
+    private fun before(more: String = "") = withFix(ServerFixtures.TRANSCRIPT_ID, "It is 4,000.", "4,000", "4,500", more)
+    private fun now(more: String = "") = withFix(better, "It is 14,000.", "14,000", "14,500", more)
+
+    /** The server's no: the recording shows [now] by now, and nothing was changed. */
+    private fun replacedBy(now: String) =
+        FakeServer.json(409, """{"message":"That suggestion is no longer open.","code":"transcript_replaced","transcript":$now}""")
+
+    private fun fixes(id: String) = server.requestsTo("POST", "/api/transcripts/$id/suggestions/0").map { it.bodyText() }
+
+    /** An Improve ended between the opening of the page and the press on [button]: the page still showed the version before. */
+    private fun anImproveEndsBefore(button: String) {
+        serveTranscript(before())
+        server.on("POST", "/api/transcripts/${ServerFixtures.TRANSCRIPT_ID}/suggestions/0", replacedBy(now()))
+        openWithCallbacks()
+        awaitText("It is 4,000.")
+        val reads = server.requestsTo("GET", "/api/library").size
+        press(button)
+        awaitText("It is 14,000.")
+        compose.onAllNodesWithText("It is 4,000.").assertCountEquals(0)
+        assertEquals("That suggestion is no longer open.", vm.message.value)
+        awaitText("14,500")
+        pumpUntil("the Library to hear of the other version") { server.requestsTo("GET", "/api/library").size > reads }
+    }
+
+    @Test
+    fun aFixOfTheVersionBeforeChangesNothingAndTheNewerTextShowsWithItsOwn() {
+        anImproveEndsBefore("Accept")
+
+        // The version of now has a fix of its own, and takes it as ever.
+        val fixed = now().replace("It is 14,000.", "It is 14,500.").replace(Regex(""""suggestions":\[.*?]"""), """"suggestions":[]""")
+        server.on("POST", "/api/transcripts/$better/suggestions/0", FakeServer.json(200, fixed))
+        press("Accept")
+        awaitText("It is 14,500.")
+        compose.onAllNodesWithText("Suggested fixes").assertCountEquals(0)
+        val accept = """{"accept":true}"""
+        assertEquals(listOf(accept) to listOf(accept), fixes(ServerFixtures.TRANSCRIPT_ID) to fixes(better))
+    }
+
+    @Test
+    fun soDoesDismiss() {
+        anImproveEndsBefore("Dismiss")
+        assertEquals(listOf("""{"accept":false}""") to emptyList<String>(), fixes(ServerFixtures.TRANSCRIPT_ID) to fixes(better))
+    }
+
+    /** After two Improves the version on the page is deleted: the server has no fix of it and nothing to send in its place. */
+    @Test
+    fun aFixOfADeletedVersionBringsTheTextOfNowFromTheLibrary() {
+        serveTranscript(before())
+        server.on("GET", "/api/transcripts/$better", FakeServer.json(200, now()))
+        val gone = FakeServer.json(404, """{"message":"That suggestion is no longer open.","code":"suggestion_not_found"}""")
+        server.on("POST", "/api/transcripts/${ServerFixtures.TRANSCRIPT_ID}/suggestions/0", gone)
+        openFromLibrary()
+        awaitText("It is 4,000.")
+        val row = ServerFixtures.libraryItem(ServerFixtures.SESSION_ID).replace(ServerFixtures.TRANSCRIPT_ID, better)
+        server.on("GET", "/api/library", FakeServer.json(200, ServerFixtures.libraryPage(listOf(row))))
+        press("Accept")
+        awaitText("It is 14,000.")
+        assertEquals("That suggestion is no longer open.", vm.message.value)
+    }
+
+    private fun romanOf(words: String) = """{"status":"ready","available":["roman"],"default":"roman","roman":["Kitne ka hai?","$words"]}"""
+
+    /** Roman Urdu is what this recording opens in: the newer version shows in its own, never in that of the version before. */
+    @Test
+    fun theNewerTextShowsInItsOwnRomanUrdu() {
+        val roman = ""","views":{"available":["roman"],"status":"ready","default":"roman"}"""
+        serveTranscript(before(roman))
+        server.on("GET", "/api/transcripts/${ServerFixtures.TRANSCRIPT_ID}/views", FakeServer.json(200, romanOf("4,000 ka hai.")))
+        server.on("GET", "/api/transcripts/$better/views", FakeServer.json(200, romanOf("14,000 ka hai.")))
+        server.on("POST", "/api/transcripts/${ServerFixtures.TRANSCRIPT_ID}/suggestions/0", replacedBy(now(roman)))
+        openWithCallbacks()
+        awaitText("4,000 ka hai.")
+        press("Accept")
+        awaitText("14,500")
+        compose.onAllNodesWithText("4,000 ka hai.").assertCountEquals(0)
+        awaitText("14,000 ka hai.")
+    }
+
+    /** A view costs, so none is ordered by itself: the newer version has none yet and shows as it was said. */
+    @Test
+    fun theNewerTextWithoutAViewShowsItsOwnWords() {
+        serveTranscript(before(""","views":{"available":["roman"],"status":"ready","default":"roman"}"""))
+        server.on("GET", "/api/transcripts/${ServerFixtures.TRANSCRIPT_ID}/views", FakeServer.json(200, romanOf("4,000 ka hai.")))
+        server.on("POST", "/api/transcripts/${ServerFixtures.TRANSCRIPT_ID}/suggestions/0", replacedBy(now()))
+        openWithCallbacks()
+        awaitText("4,000 ka hai.")
+        press("Accept")
+        awaitText("It is 14,000.")
+        compose.onAllNodesWithText("4,000 ka hai.").assertCountEquals(0)
+        // Long enough for a question to go out.
+        repeat(10) {
+            Thread.sleep(30)
+            compose.waitForIdle()
+        }
+        val asked = server.requests.map { it.url.encodedPath }.filter { it.endsWith("/$better/views") }
+        assertEquals("nobody asks for a view of it", emptyList<String>(), asked)
+    }
+
+    @Test
+    fun aFixThatIsTakenShowsInRomanUrduTooNotTheWordsBeforeIt() {
+        val roman = ""","views":{"available":["roman"],"status":"ready","default":"roman"}"""
+        val views = "/api/transcripts/${ServerFixtures.TRANSCRIPT_ID}/views"
+        serveTranscript(before(roman))
+        server.on("GET", views, FakeServer.json(200, romanOf("4,000 ka hai.")))
+        server.on("POST", "/api/transcripts/${ServerFixtures.TRANSCRIPT_ID}/suggestions/0") {
+            server.on("GET", views, FakeServer.json(200, romanOf("4,500 ka hai.")))
+            FakeServer.json(200, before(roman).replace("It is 4,000.", "It is 4,500."))
+        }
+        openWithCallbacks()
+        awaitText("4,000 ka hai.")
+        press("Accept")
+        awaitText("4,500 ka hai.")
+        compose.onAllNodesWithText("4,000 ka hai.").assertCountEquals(0)
+    }
+
+    /** Another device corrected the line meanwhile: the answer to Dismiss brings its words, and the Roman Urdu beside them is theirs. */
+    @Test
+    fun dismissBringsTheRomanUrduOfTheWordsItBrings() {
+        val roman = ""","views":{"available":["roman"],"status":"ready","default":"roman"}"""
+        val views = "/api/transcripts/${ServerFixtures.TRANSCRIPT_ID}/views"
+        serveTranscript(before(roman))
+        server.on("GET", views, FakeServer.json(200, romanOf("4,000 ka hai.")))
+        server.on("POST", "/api/transcripts/${ServerFixtures.TRANSCRIPT_ID}/suggestions/0") {
+            server.on("GET", views, FakeServer.json(200, romanOf("4,200 ka hai.")))
+            FakeServer.json(200, before(roman).replace("It is 4,000.", "It is 4,200."))
+        }
+        openWithCallbacks()
+        awaitText("4,000 ka hai.")
+        press("Dismiss")
+        awaitText("4,200 ka hai.")
+        compose.onAllNodesWithText("4,000 ka hai.").assertCountEquals(0)
+    }
+
+    /** A view costs: when the words change under a chosen one, the page looks whether it is made, and only a press orders it. */
+    @Test
+    fun aChosenViewIsNeverOrderedAgainByItself() {
+        val path = "/api/transcripts/${ServerFixtures.TRANSCRIPT_ID}/views"
+        fun english(status: String) = FakeServer.json(
+            200,
+            """{"status":"$status","available":["english"],"default":"original","english":["How much?","It costs 4,000."]}"""
+        )
+        serveTranscript(before())
+        server.on("GET", path, english("ready"))
+        server.on("POST", path, english("making"))
+        lateinit var page: RecordingPage
+        show { page = rememberRecordingPage(vm, item()) }
+        pumpUntil("the transcript") { page.transcript != null }
+        compose.runOnIdle { page.chooseView(ShowAs.ENGLISH) }
+        pumpUntil("the view") { page.viewKey == "english" }
+        server.on("GET", path, english("none"))
+        val fixed = ApiJson.decodeFromString(TranscriptDto.serializer(), before().replace("It is 4,000.", "It is 4,500."))
+        compose.runOnIdle { page.takeFix(fixed.id, ApiClient.EditedLine.Saved(fixed), accepted = true) }
+        pumpUntil("the look") { page.views?.status == "none" || server.requestsTo("POST", path).isNotEmpty() }
+        assertEquals("nothing is ordered", 0, server.requestsTo("POST", path).size)
+        assertEquals(ShowAs.ORIGINAL, page.showAs)
+        compose.runOnIdle { page.chooseView(ShowAs.ENGLISH) }
+        pumpUntil("the order of the press") { server.requestsTo("POST", path).size == 1 }
+    }
+
+    /** A view that was asked for before the newer version came has the words of the version before. */
+    @Test
+    fun aViewOfTheVersionBeforeComesTooLate() {
+        serveTranscript(before())
+        val answer = server.hold()
+        val views = "/api/transcripts/${ServerFixtures.TRANSCRIPT_ID}/views"
+        server.on("GET", views) { FakeServer.json(200, romanOf("4,000 ka hai.")).also { answer.await() } }
+        lateinit var page: RecordingPage
+        show { page = rememberRecordingPage(vm, item()) }
+        pumpUntil("the transcript") { page.transcript != null }
+        val asked = CoroutineScope(Dispatchers.Main).launch { page.readViews() }
+        pumpUntil("the question") { server.requestsTo("GET", views).isNotEmpty() }
+        compose.runOnIdle { page.takeNewer(ApiJson.decodeFromString(TranscriptDto.serializer(), now())) }
+        answer.open()
+        pumpUntil("the answer") { asked.isCompleted }
+        assertEquals(better to null, page.transcript?.id to page.views)
+    }
+
+    /** What waits under a line goes to the text of now: the Library's, or what the server just sent; never one only looked at. */
+    @Test
+    fun theVersionTheServerSendsIsTheTextOfNowBeforeTheLibraryHearsOfIt() {
+        serveTranscript(before())
+        lateinit var page: RecordingPage
+        show { page = rememberRecordingPage(vm, item()) }
+        pumpUntil("the transcript") { page.transcript != null }
+        val newer = ApiJson.decodeFromString(TranscriptDto.serializer(), now())
+        val older = page.transcript
+        fun shows(vararg texts: TranscriptDto?) = compose.runOnIdle {
+            texts.forEach(page::takeRead)
+            page.isOfNow
+        }
+        assertTrue("the Library's own", shows())
+        assertFalse("only looked at", shows(newer))
+        shows(older)
+        compose.runOnIdle { page.takeNewer(newer) }
+        assertTrue("sent as the one of now", shows())
+        assertFalse("looked at again, after another", shows(older, newer))
+    }
+
+    /** The answer comes when the page shows the better transcript already: it is not put in the place of that one. */
+    @Test
+    fun anAnswerAboutTheVersionBeforeNeverBringsItBack() {
+        serveTranscript(before())
+        server.on("GET", "/api/transcripts/$better", FakeServer.json(200, now()))
+        val answer = server.hold()
+        server.on("POST", "/api/transcripts/${ServerFixtures.TRANSCRIPT_ID}/suggestions/0") {
+            FakeServer.json(200, before().replace("It is 4,000.", "It is 4,500.")).also { answer.await() }
+        }
+        var recording by mutableStateOf(item())
+        show {
+            EchoV2Theme(darkTheme = false, language = EchoLanguage.English) {
+                CompositionLocalProvider(LocalEchoToasts provides rememberEchoToastState()) {
+                    V2RecordingScreen(vm, recording, onBack = {})
+                }
+            }
+        }
+        awaitText("It is 4,000.")
+        press("Accept")
+        pumpUntil("the press") { fixes(ServerFixtures.TRANSCRIPT_ID).size == 1 }
+        recording = item().copy(transcript = item().transcript!!.copy(finalTranscriptId = better))
+        awaitText("It is 14,000.")
+        answer.open()
+        repeat(10) {
+            Thread.sleep(30)
+            compose.waitForIdle()
+        }
+        compose.onAllNodesWithText("It is 4,500.").assertCountEquals(0)
+        awaitText("It is 14,000.")
+    }
+
+    @Test
+    fun aVersionThatIsOnlyLookedAtOffersNoFixes() {
+        serveTranscript(before())
+        server.on("GET", "/api/transcripts/$better", FakeServer.json(200, now()))
+        val first = ServerFixtures.TRANSCRIPT_ID
+        val both = item().transcript!!.copy(finalTranscriptId = better, alternateTranscriptId = first, alternateStatus = "completed")
+        openWithCallbacks(item().copy(transcript = both))
+        awaitText("It is 14,000.")
+        awaitText("Suggested fixes")
+        press("Previous")
+        awaitText("It is 4,000.")
+        compose.onAllNodesWithText("Suggested fixes").assertCountEquals(0)
     }
 
     @Test

@@ -801,6 +801,18 @@ WebM videos.
 - **Computer:** without internet, or when the server doesn't answer, a file waits and goes on by itself. If an upload
   stops, its line is red: **Upload interrupted. Your file is safe on this computer.** Every line that failed has **Try
   again** at its end, also a recording that could not be transcribed.
+- **Website:** press **Upload**, or drop files on the Library. Choose a project and a language for them, then **Upload
+  files**. Each file stands under **Importing** at the top of the Library until you can read it. A thin ring around its
+  sign shows how far it is. On the right stands when you can read it, for example **Ready in about 6 min**, once the page
+  knows how fast the file goes up, how long its sound is, and how long your last recordings took. Point at a file and
+  **Cancel** comes there; on a phone it is always there. More than three files fold into one line; **Show all** opens it.
+  When a file is ready it goes to its day, and its old file name stands under a new title until you open it.
+- **Website, keep the tab open:** a browser can only upload while its tab is open. The Library says so while files go up,
+  and tells you when you can close the tab: the transcript is made without it. Without internet a file waits and goes on
+  by itself. If you close the tab too early, what is uploaded stays for at least 7 days: the file's line says how far it
+  came, it counts under **Needs you**, and **Choose file** asks for the same file. With the same project and language
+  chosen it goes on from there by itself; with another choice, or another file, it waits for **Upload file**. If the
+  server doesn't answer, the upload stops and **Try again** goes on where it stopped.
 
 **Where a recording is (computer, since v1.5).** Each recording goes through three steps: **Upload** (the percent sent),
 **Transcribing** (which part, for example "Transcribing… part 2 of 3") and **Improving** (the Roman Urdu and other
@@ -812,12 +824,13 @@ ready, with a thin ring and **Converting to Roman Urdu… 60%**
 be made you see **Couldn't convert to Roman Urdu · Try again**, on the recording and on its Library row. **Notify me when ready** on the recording page
 sends a notification when the transcript is ready, even if Transcription notifications are off.
 
-**In the web console (since v1.6)** the Library row and the recording page say it with the same words: **Uploading
-40%**, **Transcribing · part 2 of 3 · about 20 s left**, **Converting to Roman Urdu… 60%** (with a small spinner, from
-the moment the transcript is there). The recording page shows the
-three steps (**Upload · Transcribe · Improve**, each named for where it is: Uploading, Uploaded…), that line and a bar,
-and updates by itself. **Notify me when ready** sends you one email for that recording when its transcript is ready (or
-if it could not be made), even if transcript emails are off in your profile; the bell shows it as always.
+**On the website** the Library row and the recording page say it with the same words: **Uploading… 40%**,
+**Transcribing… part 2 of 3**, **Converting to Roman Urdu… 60%**, and when you can read it, or **Taking longer than usual**
+when it takes much longer than your recordings do. The recording page shows the three steps in one line (**Upload ·
+Transcribe · Improve**) and updates by itself. **Notify me when ready** sends you one email for that recording when its
+transcript is ready (or if it could not be made), even if transcript emails are off in your profile; the bell shows it as
+always. A recording that could not be transcribed says **Transcription failed**, with **Try again** at the end of its line
+where that can help.
 
 ### Rename
 
@@ -868,6 +881,15 @@ A project's link shows its recordings, newest first; each opens like a recording
 any time; it stops working at once for everyone who has it. On the computer and in the console, **Revoke** asks first.
 **Shares** (in the console) and the share sheet in the apps list every link with its views and when it was last
 opened.
+
+**What comes into a project by itself stays private.** Recordings go into a project by themselves when one of its contacts
+calls, when a filing rule fits, when somebody uses its request link, or when it is the project you chose under **Custom
+words**. A project's share link does not show them until you say yes. What you put into the project yourself is shown. In the
+console, the project's **Members** says how many are not shown: **Show them…** lets the link show them and every new one,
+and **Stop showing them** ends that at once. To show only one of them, open it in the
+console and choose the same project again. The yes counts for this project's own share links, not for its folders: to show
+what came into a folder by itself, share that folder. Recordings that **Custom words** put there before version 2.4.1 are
+still shown.
 
 **Send to WhatsApp (computer, since v1.6).** On a recording, the WhatsApp button next to **Share**, or **⋯ → Send to
 WhatsApp…** on its row, offers three ways, as on the phone:

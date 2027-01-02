@@ -416,7 +416,7 @@ describe('the real rows', function (): void {
     });
 });
 
-it('gives AssemblyAI its European address while our sound goes to Europe there, and none otherwise', function (string $region, ?string $given): void {
+it('names AssemblyAI the place of our one setting, always: without a name the call server asks in Europe', function (string $region, string $given): void {
     // Its row is closed for customers today; here it is open, with the rest of its own print.
     config(['madad.MA-14a.engines' => resource_path('madad/engines.jsonl'), 'madad.MA-14a.to_do' => [], 'madad.MA-04d.engines_not_allowed' => []]);
     app()->forgetInstance(Engines::class);
@@ -428,4 +428,4 @@ it('gives AssemblyAI its European address while our sound goes to Europe there, 
 
     expect($engines->give()['engines'])->toHaveKey('assemblyai-sync')
         ->and($engines->give()['engines']['assemblyai-sync']['region'] ?? null)->toBe($given);
-})->with([['eu', 'eu'], ['us', null]]);
+})->with([['eu', 'eu'], ['us', 'us']]);

@@ -41,7 +41,7 @@ const sameDay = (iso: string | undefined, now: Date) => {
 };
 
 /** Untranscribed: no finished transcript yet (waiting, transcribing, failed or nothing heard). */
-export function isUntranscribed(item: Pick<LibraryItem, "status" | "transcript">): boolean {
+export function isUntranscribed(item: Pick<LibraryItem, "status" | "transcript" | "facets">): boolean {
   return itemState(item) !== "ready";
 }
 

@@ -20,6 +20,7 @@ import com.echoledger.mobile.data.SoundKept
 import com.echoledger.mobile.data.TranscriptDto
 import com.echoledger.mobile.data.TranscriptViewsDto
 import com.echoledger.mobile.data.ViewCheckDto
+import com.echoledger.mobile.net.ApiClient
 import com.echoledger.mobile.ui.MainViewModel
 import com.echoledger.mobile.ui.RecordingPlayerState
 import com.echoledger.mobile.ui.ShowAs
@@ -141,29 +142,41 @@ class RecordingPage internal constructor(
         return if (player.playing || player.positionMs > 0) segments.indexOfLast { it.startMs <= player.positionMs } else -1
     }
 
-    fun retry() {
-        loaded = false
+    /** Asks for the recording anew; not its [words]: those that stand there stay, only the details did not come. */
+    fun retry(words: Boolean = true) {
+        loaded = !words
         detailProblem = null
         attempt++
     }
 
-    /** Show as (since v1.2): the view of the transcript, written by the server the first time it is asked for. */
-    fun chooseView(view: ShowAs) {
+    /**
+     * Show as (since v1.2): the view of the transcript, written by the server the first time it is asked for. That costs, so only
+     * a press orders it; otherwise ([pressed] false) the page looks whether it is made or on its way, and else shows its own words.
+     */
+    fun chooseView(view: ShowAs, pressed: Boolean = true) {
         showAs = view
         val id = transcript?.id ?: return
         if (view == ShowAs.ORIGINAL || views?.status == "ready") return
         val asked = words
         scope.launch {
             var state = vm.transcriptViews(id)
-            if (state == null || state.status == "none" || state.status == "failed") {
+            if (pressed && (state == null || state.status == "none" || state.status == "failed")) {
                 // Refused: the server keeps why, and the line under the menu says it.
                 state = vm.makeTranscriptViews(id) ?: vm.transcriptViews(id) ?: state
             }
             // Other words came in meanwhile: this is no view of them.
             if (asked != words) return@launch
             views = state
-            if (state == null) showAs = ShowAs.ORIGINAL
+            if (state == null || (!pressed && state.status == "none")) showAs = ShowAs.ORIGINAL
         }
+    }
+
+    /** Asks how far the view on its way is. An answer about other words than those of now comes too late. */
+    suspend fun readViews() {
+        val id = transcript?.id ?: return
+        val asked = words
+        val read = vm.transcriptViews(id) ?: return
+        if (asked == words) views = read
     }
 
     /** Counts the words the page has had: a view belongs to one transcript as it was at one moment. */
@@ -177,7 +190,7 @@ class RecordingPage internal constructor(
         words++
         transcript = changed
         views = null
-        if (showAs != ShowAs.ORIGINAL) chooseView(showAs)
+        if (showAs != ShowAs.ORIGINAL) chooseView(showAs, pressed = false)
     }
 
     /** What the recording shows by [now], sent by the server in the place of an edit: newer words, or another version. */
@@ -188,6 +201,27 @@ class RecordingPage internal constructor(
         }
         version = TranscriptVersion.CURRENT
         takeRead(now)
+        sentAsNow = now.id
+    }
+
+    /** The version the server sent as the one of now ([takeNewer]), perhaps before the Library hears of it. */
+    private var sentAsNow by mutableStateOf<String?>(null)
+
+    /** The page shows the recording's text of now, and not a version that is only looked at. */
+    val isOfNow: Boolean get() = transcript?.id.let { it != null && (it == item.transcript?.finalTranscriptId || it == sentAsNow) }
+
+    /** What came of a fix of the version [of]. An answer about one that the page does not show any more changes nothing on it. */
+    fun takeFix(of: String, came: ApiClient.EditedLine, accepted: Boolean) {
+        if (transcript?.id != of) return
+        when (came) {
+            is ApiClient.EditedLine.Newer -> takeNewer(came.now)
+
+            is ApiClient.EditedLine.Saved -> {
+                // After Dismiss the words are others too when another device changed them meanwhile.
+                val others = accepted || came.transcript.segments != transcript?.segments
+                if (others) takeChanged(came.transcript) else transcript = came.transcript
+            }
+        }
     }
 
     /** What came of an edited line, perhaps long after its sheet was closed. A version that is only looked at by now stays. */
@@ -210,6 +244,7 @@ class RecordingPage internal constructor(
             words++
             views = null
             showAs = ShowAs.ORIGINAL
+            sentAsNow = null
         }
         transcript = read
     }
@@ -249,7 +284,9 @@ fun rememberRecordingPage(vm: MainViewModel, item: LibraryItem, startAtMs: Long?
     LaunchedEffect(item.id, p.attempt, p.version, item.transcript?.finalTranscriptId, item.transcript?.finalStatus) {
         val previous = previousVersionId(item).takeIf { p.version == TranscriptVersion.PREVIOUS }
         val id = previous ?: item.transcript?.finalTranscriptId ?: item.transcript?.liveTranscriptId
-        p.takeRead(id?.let { vm.transcript(it) })
+        // Asked anew with its words still loaded: only the details did not come.
+        val keepsWords = p.loaded && p.detailFor != item.id to p.attempt && p.transcript?.id == id
+        if (!keepsWords) p.takeRead(id?.let { vm.transcript(it) })
         // Only a finished transcript that does not arrive is a load failure; otherwise its status says more.
         p.loadFailed = id != null && p.transcript == null && (previous != null || item.transcript?.finalStatus == "completed")
         p.loaded = true
@@ -296,11 +333,10 @@ fun rememberRecordingPage(vm: MainViewModel, item: LibraryItem, startAtMs: Long?
     }
     // A view being written is asked for again until it is ready.
     LaunchedEffect(p.showAs, p.views?.status, p.transcript?.id) {
-        val id = p.transcript?.id ?: return@LaunchedEffect
         // Asked again until it is written, then the lines swap to it.
         while (p.showAs != ShowAs.ORIGINAL && p.views?.status == "making") {
             delay(ShowAs.POLL_MS)
-            p.views = vm.transcriptViews(id) ?: p.views
+            p.readViews()
         }
     }
     // Once a view it waited for is written, the server gives an automatic Urdu-script title in Roman Urdu: read it again.
@@ -319,6 +355,6 @@ fun rememberRecordingPage(vm: MainViewModel, item: LibraryItem, startAtMs: Long?
         }
     }
     // Open in the default view (Roman Urdu for Urdu): at once when it is made, else as soon as it is (U19).
-    LaunchedEffect(p.transcript?.id) { ShowAs.autoView(p.transcript?.views)?.let { p.chooseView(it) } }
+    LaunchedEffect(p.transcript?.id) { ShowAs.autoView(p.transcript?.views)?.let { p.chooseView(it, pressed = false) } }
     return p
 }

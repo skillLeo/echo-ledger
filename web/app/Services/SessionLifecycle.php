@@ -6,6 +6,7 @@ namespace App\Services;
 
 use App\Enums\SessionStatus;
 use App\Enums\SourceApp;
+use App\Enums\SourceDevice;
 use App\Enums\SttUseCase;
 use App\Exceptions\ApiError;
 use App\Models\AssistSession;
@@ -129,6 +130,9 @@ final class SessionLifecycle
             }
             if (array_key_exists('client_id', $data)) {
                 $attributes['client_id'] = $this->resolveClientId($device, $data['client_id']);
+                if (self::isPicked($device, $data)) {
+                    $locked->pickProject($attributes['client_id']);
+                }
             }
             // Since v1.8 (contract 1.8.0-e): Transcribe or Save audio on the after-call card. A finish repeated after
             // this one returns above, so the stored choice never changes.
@@ -248,6 +252,18 @@ final class SessionLifecycle
         return $client->id;
     }
 
+    /**
+     * Whether a person picked the project for this one recording (`client_picked`, since 2.0.0-dt). An app that doesn't say so
+     * may have sent the project it files everything in. Only the import window of a computer always asked for it.
+     *
+     * @param  array<string, mixed>  $data
+     */
+    private static function isPicked(Device $device, array $data): bool
+    {
+        return ($data['client_picked'] ?? null) !== null ? (bool) $data['client_picked']
+            : ! empty($data['skip_duplicate']) && $device->platform->sourceDevice() === SourceDevice::Desktop;
+    }
+
     /** Any ISO-8601 instant (any offset) as the UTC instant it names. */
     public static function utc(mixed $value): ?Carbon
     {
@@ -272,6 +288,7 @@ final class SessionLifecycle
             'user_id' => $device->user_id,
             'device_id' => $device->id,
             'client_id' => $clientId,
+            'link_waits' => ! self::isPicked($device, $data),
             'client_ref' => $data['client_ref'],
             // Since v1.5: the apps send `skip_duplicate` only for imported files (the Imported smart folder).
             'origin' => ! empty($data['skip_duplicate']) ? CaptureSession::ORIGIN_IMPORTED : null,

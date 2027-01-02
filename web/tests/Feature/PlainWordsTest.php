@@ -99,6 +99,9 @@ const VENDOR_STRINGS_ALLOWED = [
     // The person's own Groq key, refused by Groq (own_key_rejected): they fix it by name in Settings › Transcription key.
     'app/Enums/TranscriptErrorCode.php' => ['Groq did not accept the person\'s own key.', 'Groq did not accept your key. Check it in Settings › Transcription key, then try again.'],
     'app/Filament/Support/FailedUpload.php' => ['Groq did not accept your key'],
+    // The privacy policy's own line about one provider, and what the operator reads before the setting leaves the place it names.
+    'app/Support/SoundInEurope.php' => ['AssemblyAI (servers in Europe)', 'Our privacy page says that AssemblyAI processes calls in Europe.'],
+    'resources/views/filament/admin/region-problem.blade.php' => ['It says that AssemblyAI processes calls in Europe. The data region is set to the United States.'],
 ];
 
 /** Every string of the code and the views that names a provider, outside VENDOR_NAMES_ALLOWED: "path:line: text". */

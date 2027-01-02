@@ -64,9 +64,9 @@ soft-delete rows act as sync tombstones.
 
 | Table | Purpose | Key constraints |
 |---|---|---|
-| `clients` | People or companies: name, colour, avatar, pinned, language, retention days, speaker names, text replacements. `spoken_to_as` is how a page after a call and the translation of a call speak to each person of it, by name (`her`, `him`, `both`; not there: not asked yet), as our user said it (`App\Services\Madad\SpeakTo`). | Unique per user in the database; names are also unique per workspace by validation. |
+| `clients` | People or companies: name, colour, avatar, pinned, language, retention days, speaker names, text replacements. `spoken_to_as` is how a page after a call and the translation of a call speak to each person of it, by name (`her`, `him`, `both`; not there: not asked yet), as our user said it (`App\Services\Madad\SpeakTo`). `link_yes_at`: its share links may also open what comes in by itself (`App\Services\Sharing\LinkYes`). | Unique per user in the database; names are also unique per workspace by validation. |
 | `client_keyterms` | Vocabulary hints per client. | Unique `(client_id, term)`, max 100 characters. |
-| `capture_sessions` | One conversation: source labels, client, title, timing, `pauses`, status, final provider, `pinned`, `keep_forever`, `speaker_names`, `media_erased_at`. | Unique `(device_id, client_ref)` makes creation idempotent. Soft deletes are the tombstones and the undo bin. |
+| `capture_sessions` | One conversation: source labels, client, title, timing, `pauses`, status, final provider, `pinned`, `keep_forever`, `speaker_names`, `media_erased_at`, `link_waits` (it came into its project by itself: no share link of a project opens it before the yes). | Unique `(device_id, client_ref)` makes creation idempotent. Soft deletes are the tombstones and the undo bin. |
 | `session_markers` | Bookmarks: `at_ms`, tag, note, source (`device` or `web`). | Indexed by session and time. |
 | `session_labels` | Free labels on a recording. | Unique `(session, label)`. |
 | `recordings` | 1–3 artifacts per session: `primary`, plus optional `channel_1` and `channel_2`. Holds the upload state and the encrypted file path. | Unique `(capture_session_id, role)`. |

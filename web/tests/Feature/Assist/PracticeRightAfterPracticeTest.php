@@ -38,7 +38,7 @@ beforeEach(function () {
     app(SettingsRepository::class)->set(SttGrants::SHORT_SETTING, true);
     app(CredentialVault::class)->put('assemblyai', 'api_key', 'aai_test_key_1234567890');
     paidStreamingStarts();
-    Http::fake(['streaming.assemblyai.com/v3/token*' => Http::response(['token' => 'tmp_stream_token'], 200)]);
+    Http::fake(['streaming.eu.assemblyai.com/v3/token*' => Http::response(['token' => 'tmp_stream_token'], 200)]);
     Queue::fake();
     $this->travelTo(Carbon::parse('2026-12-15 09:00:00', 'UTC'));
 });

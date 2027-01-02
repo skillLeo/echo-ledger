@@ -503,6 +503,20 @@ impl Side {
         }
     }
 
+    /// The same on a machine of any speed: as long as lines come it waits on, and nothing new for `still` means that one is lost.
+    async fn caught_up_in_its_own_time(&self, script: &Script, at: Duration, still: Duration) {
+        let wanted = script.lines.iter().filter(|line| line.end_ms + 1_000 < at.as_millis() as u64).count();
+        let (mut had, mut since) = (self.lines(), Instant::now());
+        while had < wanted {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+            let has = self.lines();
+            if has > had {
+                (had, since) = (has, Instant::now());
+            }
+            assert!(since.elapsed() < still, "{had} of {wanted} lines, and nothing new for {still:?}");
+        }
+    }
+
     async fn end(self) -> (Result<(), String>, Vec<SttEvent>) {
         let _ = self.stop.send(true);
         let ended = tokio::time::timeout(Duration::from_secs(10), self.task).await.expect("it ends").unwrap();
@@ -627,7 +641,7 @@ async fn drops_anywhere_lose_nothing() {
             network.is(Line::Up);
         }
         tokio::time::sleep(QUICK.ping * 3).await;
-        side.caught_up(&script, length, Duration::from_secs(20)).await;
+        side.caught_up_in_its_own_time(&script, length, Duration::from_secs(20)).await;
         let (ended, events) = side.end().await;
         assert_eq!(ended, Ok(()), "{how:?} {seed}");
         all_as_said(&events, &script);

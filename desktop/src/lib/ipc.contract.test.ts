@@ -413,7 +413,7 @@ describe("wire types", () => {
 
   it("the server pages the window opens are the ones the Rust command lets through", () => {
     const rust = /SERVER_PAGES: \[&str; \d+\] = \[([^\]]+)\]/.exec(commandsRs)?.[1] ?? "";
-    expect(sorted(tsUnionValues("ServerPage"))).toEqual(sorted([...rust.matchAll(/"([\w/]+)"/g)].map((m) => m[1])));
+    expect(sorted(tsUnionValues("ServerPage"))).toEqual(sorted([...rust.matchAll(/"([\w/?=]+)"/g)].map((m) => m[1])));
   });
 
   it("the meeting pack formats are the ones the Rust command takes", () => {

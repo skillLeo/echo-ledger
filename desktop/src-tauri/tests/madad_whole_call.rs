@@ -135,6 +135,7 @@ async fn a_whole_call() {
         source_app: "other".into(),
         recording_mode: None,
         client_id: Some(plan.project.clone()),
+        client_picked: false,
         title: Some(plan.title.clone()),
         started_at,
         language: None,

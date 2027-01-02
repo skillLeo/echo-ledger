@@ -7,6 +7,7 @@
 import type { ExportView, LibraryItem, TranscriptProgress, TranscriptView, UploadItem, ViewsSummary } from "./ipc";
 import { isolate, lineDir, wordsIn, type Lang } from "../i18n/locale.ts";
 import { connectionFault } from "./connection";
+import { itemState } from "./library";
 import { uploadFault } from "./uploadFaults";
 
 export type Step = "upload" | "transcribe" | "improve";
@@ -190,11 +191,11 @@ export function uploadLine(upload: UploadSaid | null | undefined, lang?: Lang): 
 
 const TRANSCRIBING = new Set(["pending", "submitted", "processing"]);
 
-/** Which step a recording is at, and what it says (the Library row, Activity and the recording page). */
-export function stepOf(item: Pick<LibraryItem, "status" | "transcript">, upload?: UploadSaid | null, lang?: Lang): { step: Step | null; line: string | null } {
+/** Which step a recording is at, and what it says (the Library row, Activity and the recording page); none while it is kept as audio only. */
+export function stepOf(item: Pick<LibraryItem, "status" | "transcript" | "facets">, upload?: UploadSaid | null, lang?: Lang): { step: Step | null; line: string | null } {
   if (upload || item.status === "uploading") return { step: "upload", line: uploadLine(upload, lang) };
   const final = item.transcript?.final_status ?? null;
-  if (final === "failed" || item.status === "failed") return { step: null, line: null };
+  if (final === "failed" || item.status === "failed" || itemState(item) === "audio_only") return { step: null, line: null };
   if (TRANSCRIBING.has(final ?? "") || item.status === "processing" || (!final && item.status !== "completed")) {
     return { step: "transcribe", line: transcribingLine(item.transcript?.final_progress, lang) };
   }

@@ -1029,8 +1029,9 @@ fn recovery_codes_ok(codes: &[String], refusal: &str) -> AppResult<()> {
 /// the super admin) and the customer app's workspace and profile pages (`app/…`, the workspace switcher and Account →
 /// Password & sign-in methods; the console moved them from `/admin` to `/app`, and old links redirect), and since
 /// 2.0.0-l the passkeys page (the desktop adds passkeys on the website), and since 2.0.0-bt the free trial's page (an app
-/// sign-up starts its trial there, where the anti-bot check runs).
-const SERVER_PAGES: [&str; 9] = ["terms", "privacy", "account/delete", "downloads", "admin", "app/workspace", "app/profile", "app/settings/security/passkeys", "app/trial"];
+/// sign-up starts its trial there, where the anti-bot check runs). Since 2.4.1 the staff's mail settings, from Activity
+/// while the site cannot send mail.
+const SERVER_PAGES: [&str; 10] = ["terms", "privacy", "account/delete", "downloads", "admin", "app/workspace", "app/profile", "app/settings/security/passkeys", "app/trial", "admin/settings?tab=email"];
 
 /// `server_url` is the server the sign-in screen talks to (Terms and Privacy before signing in, v1.6); without it the
 /// signed-in server.
@@ -3082,7 +3083,8 @@ fn main_window_handle(app: &AppHandle) -> isize {
 pub const SESSION_PATCH_KEYS: [&str; 6] = ["title", "client_id", "pinned", "keep", "labels", "language"];
 /// `keep_forever` since 2.0.0-am (STO-A): the project's recordings are never deleted automatically.
 /// `icon`, `color_token` and `description` since contract 2.0.0-cd (the redesigned Projects).
-pub const CLIENT_PATCH_KEYS: [&str; 12] = ["name", "color", "avatar", "pinned", "language", "ai_notes", "parent_id", "screens", "keep_forever", "icon", "color_token", "description"];
+/// `link_yes` since contract 2.0.0-dt: its share links also show what came into it by itself.
+pub const CLIENT_PATCH_KEYS: [&str; 13] = ["name", "color", "avatar", "pinned", "language", "ai_notes", "parent_id", "screens", "keep_forever", "icon", "color_token", "description", "link_yes"];
 /// `important` and `unimportant` since UX-22 (Mark as important; the server has taken them since contract 2.0.0-i).
 pub const BULK_ACTIONS: [&str; 10] = ["move", "label", "unlabel", "pin", "unpin", "keep", "unkeep", "important", "unimportant", "delete"];
 pub const BULK_EXPORT_FORMATS: [&str; 6] = ["txt", "md", "srt", "vtt", "json", "docx"];

@@ -55,6 +55,20 @@ describe("Group by", () => {
     expect(sourceOne(makeItem("s", { source_app: "signal_call", source_app_label: undefined }))).toBe("Signal call");
   });
 
+  it("MX-219: by status, a recording kept as audio only has a group of its own, never Transcribing nor Needs you", () => {
+    const none = { final_status: null, final_transcript_id: null, live_available: false, preview: null };
+    const each = [
+      makeItem("ready"),
+      makeItem("kept", { status: "audio_only", transcript: none, facets: { status: "not_transcribed", state: "audio_only" } }),
+      makeItem("making", { status: "processing", transcript: { ...none, final_status: "processing" } }),
+      makeItem("failed", { status: "failed", transcript: { ...none, final_status: "failed" } }),
+      makeItem("silent", { transcript: { ...none, final_status: "failed", final_error_code: "no_audio" } }),
+    ];
+    expect(groupBy(each, "status", "newest", now).map((g) => [g.label, g.items.map((i) => i.id)])).toEqual([
+      ["Needs you", ["failed", "silent"]], ["Transcribing", ["making"]], ["Audio only", ["kept"]], ["Ready", ["ready"]],
+    ]);
+  });
+
   it("is one headerless group for None, and nothing for nothing", () => {
     expect(groupBy(items, "none", "newest", now)).toEqual([{ key: "none", label: "", items }]);
     expect(groupBy([], "date", "newest", now)).toEqual([]);

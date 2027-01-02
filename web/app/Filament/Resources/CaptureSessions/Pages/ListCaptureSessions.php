@@ -8,6 +8,7 @@ use App\Enums\TranscriptStatus;
 use App\Exceptions\ApiError;
 use App\Filament\Concerns\DropsRecordings;
 use App\Filament\Concerns\FollowsLiveList;
+use App\Filament\Concerns\HearsStoppedUploads;
 use App\Filament\Concerns\LibraryRowActions;
 use App\Filament\Pages\SharedWithMe;
 use App\Filament\Pages\Upload;
@@ -24,6 +25,7 @@ use App\Filament\Support\LibraryView;
 use App\Filament\Support\LiveList;
 use App\Filament\Support\NavFrame;
 use App\Filament\Support\Notice as Notification;
+use App\Filament\Support\OnTheWay;
 use App\Filament\Support\ProjectArchive;
 use App\Filament\Support\Refusal;
 use App\Filament\Support\SendsToWhatsApp;
@@ -83,6 +85,7 @@ class ListCaptureSessions extends ListRecords
 {
     use DropsRecordings;
     use FollowsLiveList;
+    use HearsStoppedUploads;
     use LibraryRowActions;
     use SendsToWhatsApp;
 
@@ -273,7 +276,7 @@ class ListCaptureSessions extends ListRecords
      */
     public function libraryFacets(): array
     {
-        return $this->facetsOnce ??= app(LibraryFacets::class)->facets((int) CurrentWorkspace::id(), (int) CurrentWorkspace::userId(),
+        return $this->facetsOnce ??= $this->counted()->facets((int) CurrentWorkspace::id(), (int) CurrentWorkspace::userId(),
             $this->filterSet(), (string) $this->tableSearch, null, $this->libraryPlace(), $this->kindSources());
     }
 
@@ -301,7 +304,7 @@ class ListCaptureSessions extends ListRecords
         if ($this->tabsOnce !== null) {
             return $this->tabsOnce;
         }
-        $facets = app(LibraryFacets::class);
+        $facets = $this->counted();
         $ws = (int) CurrentWorkspace::id();
         $user = (int) CurrentWorkspace::userId();
         $current = $this->kindSources() !== null ? (string) $this->kind : 'all';
@@ -633,10 +636,12 @@ class ListCaptureSessions extends ListRecords
         return LibraryView::buckets($grouping->getId(), $this)[(string) $group] ?? [];
     }
 
-    /** The group counts are counted once per render (LibraryView), and so are the views and the folders. */
+    /** The group counts are counted once per render (LibraryView), and so are the views, the folders and the files on their way. */
     public function rendering(): void
     {
         LibraryView::forgetCounts();
+        $this->importingRead = null;
+        $this->countedRead = null;
         $this->foldersOnce = null;
         $this->facetsOnce = null;
         $this->tabsOnce = null;
@@ -858,7 +863,10 @@ class ListCaptureSessions extends ListRecords
         }
         $total = (clone $query)->toBase()->getCountForPagination();
         $items = (clone $query)->limit(max(1, min(self::V2_MAX, $this->v2Shown)))->get();
-        $this->v2Moving = $items->filter(fn (Model $r): bool => $r instanceof CaptureSession && CaptureSessionsTable::isMoving($r))->map(fn (Model $r): string => (string) $r->getKey())->values()->all();
+        $moving = $items->filter(fn (Model $r): bool => $r instanceof CaptureSession && CaptureSessionsTable::isMoving($r))->map(fn (Model $r): string => (string) $r->getKey())->values()->all();
+        // Those of the group Importing too, as when they stood in the list.
+        $importing = array_column(array_filter($this->importing()['items'], fn (array $i): bool => (bool) ($i['moving'] ?? false)), 'id');
+        $this->v2Moving = [...array_map(strval(...), $importing), ...$moving];
         $this->v2MovingPrint = $this->v2Moving === [] ? '' : $this->v2Print($this->v2Moving);
 
         return new LengthAwarePaginator($items, $total, max(1, $total), 1, ['pageName' => $this->getTablePaginationPageName()]);
@@ -920,6 +928,42 @@ class ListCaptureSessions extends ListRecords
         Shell::forget();
     }
 
+    protected ?LibraryFacets $countedRead = null;
+
+    /** The Library's counts and lists with the files on their way from a browser (OnTheWay::facets), read once for each drawing. */
+    private function counted(): LibraryFacets
+    {
+        return $this->countedRead ??= OnTheWay::facets();
+    }
+
+    /** @var array{items: list<array<string, mixed>>, ended: list<array<string, mixed>>, asks: list<string>, took: list<array{sound: float, words: float, views: float}>}|null */
+    protected ?array $importingRead = null;
+
+    /**
+     * The person's files uploaded in a browser that are not ready yet (OnTheWay::importing): the group Importing over the
+     * list (filament.v2.importing). Read once for each drawing. A read-only console has no such group: there they stay in the list.
+     * The group shows what the place, the filters and the search keep, as the list under it does, so both are what the counts say.
+     *
+     * @return array{items: list<array<string, mixed>>, ended: list<array<string, mixed>>, asks: list<string>, took: list<array{sound: float, words: float, views: float}>}
+     */
+    public function importing(): array
+    {
+        if ($this->importingRead !== null) {
+            return $this->importingRead;
+        }
+        if (ConsoleAccess::readOnly()) {
+            return $this->importingRead = ['items' => [], 'ended' => [], 'asks' => [], 'took' => []];
+        }
+        $read = OnTheWay::importing((int) CurrentWorkspace::id(), (int) CurrentWorkspace::userId());
+        $kept = $read['items'] === [] ? null : $this->counted()->matchingIds((int) CurrentWorkspace::id(), (int) CurrentWorkspace::userId(),
+            $this->filterSet(), (string) $this->tableSearch, null, $this->libraryPlace(), $this->kindSources());
+        if ($kept !== null) {
+            $read['items'] = array_values(array_filter($read['items'], fn (array $item): bool => in_array($item['id'], $kept, true)));
+        }
+
+        return $this->importingRead = $read;
+    }
+
     /** Picks a smart folder, or clears it when it is picked again. */
     public function setFolder(?string $folder): void
     {
@@ -951,7 +995,12 @@ class ListCaptureSessions extends ListRecords
         // Since 2.0.0-p (ui_v2.library): the place and the filters, as LibraryFacets counts them (a call still waiting
         // for its decision is in Needs you only).
         if (! $isResolvingRecord && ConsoleV2::library()) {
-            app(LibraryFacets::class)->apply($query, (int) CurrentWorkspace::id(), (int) CurrentWorkspace::userId(), $this->filterSet(), null, null, $this->libraryPlace(), $this->kindSources());
+            $this->counted()->apply($query, (int) CurrentWorkspace::id(), (int) CurrentWorkspace::userId(), $this->filterSet(), null, null, $this->libraryPlace(), $this->kindSources());
+            // A file on its way stands in the group Importing over the list, never in both.
+            $importing = array_column($this->importing()['items'], 'id');
+            if ($importing !== []) {
+                $query->whereNotIn('capture_sessions.id', $importing);
+            }
         }
         if ($isResolvingRecord || $this->folder === null || $this->folder === 'shared' || ! array_key_exists($this->folder, self::FOLDER_LABELS)) {
             return $query;
@@ -992,8 +1041,7 @@ class ListCaptureSessions extends ListRecords
         if (ConsoleV2::library()) {
             return $schema->components([
                 ...$this->followedCall(),
-                View::make('filament.library.uploader')->visible(fn (): bool => ! ConsoleAccess::readOnly())
-                    ->viewData(fn (): array => ['config' => self::uploaderConfig(), 'compact' => true]),
+                // The uploader stands over the rows, as the group Importing (boot(), filament.v2.importing).
                 // Since 2.0.0-p: the filter panel left of the list, the one toolbar row, then the pills and the rows.
                 Group::make([
                     View::make('filament.v2.library-filters'),
@@ -1068,6 +1116,11 @@ class ListCaptureSessions extends ListRecords
             // The classic toolbar under the search; since 2.0.0-p under the new one the pills, while filters are on.
             FilamentView::registerRenderHook(TablesRenderHook::TOOLBAR_AFTER, fn (): string => Livewire::current() instanceof self
                 ? view(ConsoleV2::library() ? 'filament.v2.library-pills' : 'filament.library.toolbar')->render() : '');
+            // The files on their way, between the toolbar and the list, and when each will be ready.
+            FilamentView::registerRenderHook(TablesRenderHook::TOOLBAR_AFTER, fn (): string => ($page = Livewire::current()) instanceof self && ConsoleV2::library()
+                ? view('filament.v2.importing', ['config' => ConsoleAccess::readOnly() ? null : self::uploaderConfig(), 'compact' => true,
+                    // While the group has what the list would show, a list with nothing under it says nothing ("No recordings yet", "Nothing to show here").
+                    'feed' => $page->importing() + ['first' => $page->importing()['items'] !== [] || CaptureSessionsTable::emptyState($page, $page->getTable())['kind'] === 'empty']])->render() : '');
             // Since v2.0 (ui_v2.library): the quick filters right after the search field; since 2.0.0-p [Filters n] and
             // Sort & display, the view's name before the search, and the pills on a row of their own under it.
             FilamentView::registerRenderHook(TablesRenderHook::TOOLBAR_SEARCH_AFTER, fn (): string => Livewire::current() instanceof self && ConsoleV2::library() ? view('filament.v2.library-toolbar')->render() : '');

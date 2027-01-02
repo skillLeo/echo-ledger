@@ -1939,7 +1939,6 @@
   "There is no transcript yet: only the link can be sent.": "ابھی ٹرانسکرپٹ نہیں ہے: صرف لنک بھیجا جا سکتا ہے۔",
   "These work while EchoLedger is in front.": "یہ تب کام کرتی ہیں جب EchoLedger سامنے ہو۔",
   "They find it in Shared with me, can play and read it, and save a copy of their own. People without an account here will not receive it.": "وہ اسے میرے ساتھ شیئر شدہ میں پاتے ہیں، چلا اور پڑھ سکتے ہیں، اور اپنی کاپی محفوظ کر سکتے ہیں۔ جن لوگوں کا یہاں اکاؤنٹ نہیں انہیں یہ نہیں ملے گا۔",
-  "They can play and read every recording in this project and its folders, also ones you add later. Your notes and files are not shared.": "وہ اس پروجیکٹ اور اس کے فولڈرز کی ہر ریکارڈنگ چلا اور پڑھ سکتے ہیں، وہ بھی جو آپ بعد میں شامل کریں۔ آپ کے نوٹس اور فائلیں شیئر نہیں ہوتیں۔",
   "They get the recordings that are in this project and its folders now, not ones you add later. Your notes and files are not shared.": "انہیں وہ ریکارڈنگز ملتی ہیں جو ابھی اس پروجیکٹ اور اس کے فولڈرز میں ہیں، بعد میں شامل ہونے والی نہیں۔ آپ کے نوٹس اور فائلیں شیئر نہیں ہوتیں۔",
   "They open it signed in to the console with one of these emails.": "وہ ان میں سے کسی ای میل سے کنسول میں سائن اِن ہو کر اسے کھولتے ہیں۔",
   "They stay in Trash for :time, then their audio and transcripts are erased. Undo brings them back.": "یہ :time تک ردی میں رہیں گی، پھر ان کی آڈیو اور ٹرانسکرپٹس مٹا دیے جائیں گے۔ \"واپس کریں\" سے یہ واپس آ جاتی ہیں۔",
@@ -4567,5 +4566,15 @@
   "This file is too large for the server.": "یہ فائل سرور کے لیے بہت بڑی ہے۔",
   "The server did not accept this.": "سرور نے اسے قبول نہیں کیا۔",
   "Remember these names for this project": "یہ نام اس پروجیکٹ کے لیے یاد رکھیں",
-  "Notes after every call, and the memory. Off: neither is made by itself in this project. Other things still use the AI, for example titles, translations, some suggested fixes, live help and your questions.": "ہر کال کے بعد نوٹس، اور یادداشت۔ بند ہو تو اس پروجیکٹ میں ان میں سے کچھ بھی خود بخود نہیں بنتا۔ دوسرے کام پھر بھی اے آئی سے ہوتے ہیں، جیسے عنوان، ترجمے، کچھ تجویز کردہ درستیاں، لائیو مدد اور آپ کے سوالات۔"
+  "Notes after every call, and the memory. Off: neither is made by itself in this project. Other things still use the AI, for example titles, translations, some suggested fixes, live help and your questions.": "ہر کال کے بعد نوٹس، اور یادداشت۔ بند ہو تو اس پروجیکٹ میں ان میں سے کچھ بھی خود بخود نہیں بنتا۔ دوسرے کام پھر بھی اے آئی سے ہوتے ہیں، جیسے عنوان، ترجمے، کچھ تجویز کردہ درستیاں، لائیو مدد اور آپ کے سوالات۔",
+  "Open mail settings": "ای میل کی ترتیبات کھولیں",
+  "They can play and read the recordings in this project, also ones you add later. From its folders, only those that were put there by hand. Your notes and files are not shared.": "وہ اس پروجیکٹ کی ریکارڈنگز چلا اور پڑھ سکتے ہیں، وہ بھی جو آپ بعد میں شامل کریں۔ اس کے فولڈرز سے صرف وہ جو آپ نے خود وہاں رکھی ہیں۔ آپ کے نوٹس اور فائلیں شیئر نہیں ہوتیں۔",
+  "New recordings made on this computer go into the project you choose here. Its share links show them only if you say so.": "اس کمپیوٹر پر بننے والی نئی ریکارڈنگز یہاں چنے ہوئے پروجیکٹ میں جاتی ہیں۔ اس کے شیئر لنکس انہیں صرف تب دکھاتے ہیں جب آپ اجازت دیں۔",
+  "Show recordings that come in by themselves?": "خود بخود آنے والی ریکارڈنگز دکھائیں؟",
+  "The project's share links then show every new one.": "پھر پروجیکٹ کے شیئر لنکس ہر نئی ریکارڈنگ دکھائیں گے۔",
+  "The project's share links then show every new one, and also the one that is there now.|The project's share links then show every new one, and also the :count that are there now.": "پھر پروجیکٹ کے شیئر لنکس ہر نئی ریکارڈنگ دکھائیں گے، اور وہ ایک بھی جو ابھی موجود ہے۔|پھر پروجیکٹ کے شیئر لنکس ہر نئی ریکارڈنگ دکھائیں گے، اور وہ :count بھی جو ابھی موجود ہیں۔",
+  "Show them": "انہیں دکھائیں",
+  "Also show recordings that come in by themselves": "خود بخود آنے والی ریکارڈنگز بھی دکھائیں",
+  "Every new one.": "ہر نئی ریکارڈنگ۔",
+  "Every new one, and also the one that is there now.|Every new one, and also the :count that are there now.": "ہر نئی ریکارڈنگ، اور وہ ایک بھی جو ابھی موجود ہے۔|ہر نئی ریکارڈنگ، اور وہ :count بھی جو ابھی موجود ہیں۔"
 }

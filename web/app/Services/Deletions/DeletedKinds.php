@@ -204,6 +204,12 @@ final class DeletedKinds
             DeletedKind::deleted('sent_item', SentItem::class, 'things sent to a teammate', static fn (SentItem $item) => app(Teammates::class)->stopSharing($item)),
             DeletedKind::deleted('invitation', WorkspaceInvitation::class, 'invitations'),
             DeletedKind::ended('share_link', ShareLink::class, 'revoked_at', 'share links switched off', static fn (ShareLink $link) => app(ShareLinks::class)->revoke($link)),
+            // A yes said again after it writes no line: the copy asks once more, and opens nothing until then.
+            new DeletedKind('link_yes', Client::class, new DeletedStep('projects whose share link opens only what was put there by hand',
+                static fn (Client $project, DeletionLine $line): bool => self::until($project->link_yes_at, $line),
+                static function (Client $project): void {
+                    $project->forceFill(['link_yes_at' => null])->save();
+                }), columns: ['link_yes_at'], lost: static fn (Client $project): bool => $project->link_yes_at === null),
             DeletedKind::ended('request_link', RequestLink::class, 'revoked_at', 'request links switched off', static fn (RequestLink $link) => app(RequestLinks::class)->revoke($link)),
             DeletedKind::ended('invite_link', WorkspaceInviteLink::class, 'revoked_at', 'invite links switched off'),
             DeletedKind::ended('agreement_link', ClientAgreementLink::class, 'withdrawn_at', 'links to an agreement taken back'),

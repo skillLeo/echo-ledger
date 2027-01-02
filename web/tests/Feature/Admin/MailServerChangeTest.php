@@ -135,17 +135,47 @@ describe('a change of the server or its password', function () {
         mailStaff($this, ['settings.manage', 'credentials.manage']);
         $outbox = mailOutbox();
 
-        mailPage()->fillForm(['mail_host' => 'smtp.new.test', 'mail_from_name' => 'Changed'])->call('save')
-            ->assertHasErrors(['data.mail_host']);
-        mailPage()->fillForm(['mail_password' => 'new-secret'])->call('save')->assertHasErrors(['data.mail_host']);
-        mailPage()->fillForm(['mail_password_forget' => true])->call('save')->assertHasErrors(['data.mail_host']);
+        // The window asks for it, as for every other setting; before the code is right nothing happens.
+        foreach ([['mail_host' => 'smtp.new.test', 'mail_from_name' => 'Changed'], ['mail_password' => 'new-secret'], ['mail_password_forget' => true]] as $typed) {
+            mailPage()->fillForm($typed)->call('save')->assertHasNoErrors()->assertActionMounted('confirmItsYou')->assertNotNotified('Settings saved');
+        }
 
         expect(mailSaved())->toBe([MAIL_SAVED_SERVER, MAIL_CHANGE_SECRET])
             ->and((new SettingsRepository)->all()['mail.from_name'] ?? null)->toBeNull()
-            ->and($outbox)->toHaveCount(0);
+            ->and($outbox)->toHaveCount(0)
+            ->and(AuditEvent::query()->whereIn('event', ['mail_server_changed', 'credentials_changed', 'settings_changed'])->where('user_id', auth()->id())->exists())->toBeFalse();
         // Saving the page without changing the server needs none.
         mailPage()->fillForm(['mail_from_name' => 'Changed'])->call('save')->assertHasNoFormErrors();
         expect((new SettingsRepository)->all()['mail.from_name'])->toBe('Changed');
+    });
+
+    it('asks for the code in the window by itself and then saves, whichever part of it is new', function (array $typed, array $saved) {
+        mailStaff($this, ['settings.manage', 'credentials.manage']);
+        $outbox = mailOutbox();
+        $right = app(Google2FA::class)->getCurrentOtp(Fx::STAFF_TOTP_SECRET);
+
+        $page = mailPage()->fillForm($typed)->call('save')->assertHasNoErrors()->assertActionMounted('confirmItsYou');
+        // A wrong code saves nothing, and what was typed is still there.
+        $page->fillForm(['proof' => $right === '000000' ? '111111' : '000000'])->callMountedAction()->assertHasActionErrors(['proof']);
+        expect(mailSaved())->toBe([MAIL_SAVED_SERVER, MAIL_CHANGE_SECRET])->and($outbox)->toHaveCount(0)->and(WebProof::fresh())->toBeFalse();
+
+        $page->fillForm(['proof' => $right])->callMountedAction()->assertHasNoActionErrors()->assertHasNoErrors()->assertActionNotMounted('confirmItsYou')->assertNotified('Settings saved')
+            ->assertSet('data.mail_password', null);
+        expect([...mailSaved(), (new SettingsRepository)->all()['mail.from_address'] ?? null])->toBe(array_replace([MAIL_SAVED_SERVER, MAIL_CHANGE_SECRET, null], $saved))
+            ->and($outbox)->toHaveCount(2)->and(AuditEvent::query()->where('event', 'mail_server_changed')->count())->toBe(1);
+    })->with([
+        'only the password' => [['mail_password' => 'new-secret'], [1 => 'new-secret']],
+        'only the password goes' => [['mail_password_forget' => true], [1 => null]],
+        'the server' => [['mail_host' => 'smtp.new.test'], [0 => ['smtp.new.test', 587, 'mailer', 'tls']]],
+        'the port' => [['mail_port' => 2525], [0 => ['smtp.saved.test', 2525, 'mailer', 'tls']]],
+        'the user' => [['mail_username' => 'other'], [0 => ['smtp.saved.test', 587, 'other', 'tls']]],
+        'the encryption' => [['mail_encryption' => 'ssl'], [0 => ['smtp.saved.test', 587, 'mailer', 'ssl']]],
+        'the From address' => [['mail_from_address' => 'codes@new.test'], [2 => 'codes@new.test']],
+    ]);
+
+    it('asks for no code when it would refuse the change anyway', function () {
+        mailStaff($this, ['settings.manage', 'credentials.manage']);
+        mailPage()->fillForm(['mail_host' => 'smtp.example.com', 'mail_encryption' => 'none'])->call('save')->assertHasErrors(['data.mail_encryption'])->assertActionNotMounted('confirmItsYou');
     });
 
     it('is saved after "Confirm it\'s you", and every super admin hears of it through the server it was', function () {
@@ -202,7 +232,7 @@ describe('a change of the server or its password', function () {
         mailStaff($this, ['settings.manage', 'credentials.manage']);
         $outbox = mailOutbox();
 
-        mailPage()->fillForm(['mail_from_address' => 'codes@new.test'])->call('save')->assertHasErrors(['data.mail_host']);
+        mailPage()->fillForm(['mail_from_address' => 'codes@new.test'])->call('save')->assertActionMounted('confirmItsYou');
         expect((new SettingsRepository)->all()['mail.from_address'])->toBe('codes@saved.test')->and($outbox)->toHaveCount(0);
 
         WebProof::remember();

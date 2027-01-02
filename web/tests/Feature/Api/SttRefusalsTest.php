@@ -266,7 +266,7 @@ describe('the server\'s own token request', function () {
         Event::listen(MessageLogged::class, function (MessageLogged $e) use (&$logged): void {
             $logged[] = $e->message.' '.json_encode($e->context);
         });
-        Http::fakeSequence('streaming.assemblyai.com/*')
+        Http::fakeSequence('streaming.eu.assemblyai.com/*')
             ->push(['error' => 'Your current account balance is negative. Please top up to continue using the API.'], 400)
             ->push(['error' => 'Authentication error, API token missing/invalid'], 401)
             ->push(['error' => 'Internal error'], 500)
@@ -296,7 +296,7 @@ describe('the server\'s own token request', function () {
     it('makes one mail of a refusal, with the cause that AssemblyAI gave, and says "over" only when it is', function (int $status, string $error, string $broken) {
         config(['echoledger.alerts.email' => 'owner@example.test']);
         User::factory()->create(['email' => 'owner@example.test', 'is_super_admin' => true]);
-        Http::fake(['streaming.assemblyai.com/*' => Http::response(['error' => $error], $status)]);
+        Http::fake(['streaming.eu.assemblyai.com/*' => Http::response(['error' => $error], $status)]);
         $token = Fx::token(Fx::device());
         $ask = fn () => $this->api($token)->postJson('/api/stt/token', ['use_case' => 'dictation'])->assertStatus(502);
 
@@ -346,7 +346,7 @@ describe('the server\'s own token request', function () {
     ]);
 
     it('still answers 502 provider_error when the count cannot be written', function () {
-        Http::fake(['streaming.assemblyai.com/*' => Http::response(['error' => 'Insufficient funds'], 400)]);
+        Http::fake(['streaming.eu.assemblyai.com/*' => Http::response(['error' => 'Insufficient funds'], 400)]);
         Schema::drop('stt_refusals');
 
         $this->api(Fx::token(Fx::device()))->postJson('/api/stt/token', ['use_case' => 'dictation'])
