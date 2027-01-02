@@ -3,6 +3,7 @@
 // and drop off. A row starts a drag once the pointer has moved a few pixels with the button down; drop targets are the
 // elements carrying `data-drop-project` (a project's id, empty for the Inbox).
 import { wordsIn, type Lang } from "../i18n";
+import { holdSign, type Held } from "./pull";
 
 /** How far the pointer moves before a press on a row becomes a drag. */
 export const DRAG_THRESHOLD_PX = 6;
@@ -88,6 +89,13 @@ export function beginRecordingDrag(
   let moving: RecordingDrag | null = null;
   let ghost: HTMLElement | null = null;
   let over: HTMLElement | null = null;
+  let held: Held | null = null;
+  // The list it comes from is no wrong place: the hand stays closed there, as over a place that takes it.
+  const home = typeof doc.elementFromPoint === "function" ? doc.elementFromPoint(start.clientX, start.clientY)?.closest("ul, ol, table, [role=list], [role=listbox]") ?? null : null;
+  const sign = (x: number, y: number) => {
+    const hit = typeof doc.elementFromPoint === "function" ? doc.elementFromPoint(x, y) : null;
+    return !hit || over || home?.contains(hit) ? "grabbing" : "no";
+  };
   const mark = (target: HTMLElement | null) => {
     if (over === target) return;
     over?.classList.remove("drop-over");
@@ -99,8 +107,10 @@ export function beginRecordingDrag(
     view.removeEventListener("pointerup", onUp, true);
     view.removeEventListener("pointercancel", onCancel, true);
     view.removeEventListener("keydown", onKey, true);
+    view.removeEventListener("blur", onLeave);
     mark(null);
     ghost?.remove();
+    held?.end();
     doc.body.classList.remove("dragging-recordings");
   };
   const onMove = (e: PointerEvent) => {
@@ -124,10 +134,12 @@ export function beginRecordingDrag(
       ghost.textContent = moving.label;
       doc.body.appendChild(ghost);
       doc.body.classList.add("dragging-recordings");
+      held = holdSign("grabbing", { doc });
     }
     e.preventDefault();
     if (ghost) ghost.style.transform = `translate(${e.clientX + 14}px, ${e.clientY + 12}px)`;
     mark(dropTargetAt(e.clientX, e.clientY, doc)?.element ?? null);
+    held?.show(sign(e.clientX, e.clientY));
   };
   const onUp = (e: PointerEvent) => {
     const target = moving ? dropTargetAt(e.clientX, e.clientY, doc) : null;
@@ -137,6 +149,11 @@ export function beginRecordingDrag(
     if (target && ids.length > 0) onDrop(ids, target.projectId);
   };
   const onCancel = () => finish();
+  // The window was left in the middle of it (⌘Tab, Alt+Tab): nothing is dropped, and nothing of the pull stays.
+  const onLeave = () => {
+    moving = null;
+    finish();
+  };
   const onKey = (e: KeyboardEvent) => {
     if (e.key !== "Escape" || !moving) return;
     e.preventDefault();
@@ -148,6 +165,7 @@ export function beginRecordingDrag(
   view.addEventListener("pointerup", onUp, true);
   view.addEventListener("pointercancel", onCancel, true);
   view.addEventListener("keydown", onKey, true);
+  view.addEventListener("blur", onLeave);
 }
 
 export const REORDER_ATTRIBUTE = "data-reorder-index";
@@ -176,11 +194,14 @@ export function beginReorder(
   const view = doc.defaultView ?? window;
   let moving = false;
   let over: number | null = null;
+  let held: Held | null = null;
   const finish = () => {
     view.removeEventListener("pointermove", onMove, true);
     view.removeEventListener("pointerup", onUp, true);
     view.removeEventListener("pointercancel", onCancel, true);
     view.removeEventListener("keydown", onKey, true);
+    view.removeEventListener("blur", onLeave);
+    held?.end();
     doc.body.classList.remove("dragging-views");
     if (over !== null) onOver(null);
   };
@@ -194,6 +215,7 @@ export function beginReorder(
       if (Math.hypot(e.clientX - start.clientX, e.clientY - start.clientY) < DRAG_THRESHOLD_PX) return;
       moving = true;
       doc.body.classList.add("dragging-views");
+      held = holdSign("grabbing", { doc });
     }
     e.preventDefault();
     const at = reorderTargetAt(e.clientX, e.clientY, doc);
@@ -209,6 +231,10 @@ export function beginReorder(
     if (at !== null) onDrop(at);
   };
   const onCancel = () => finish();
+  const onLeave = () => {
+    moving = false;
+    finish();
+  };
   const onKey = (e: KeyboardEvent) => {
     if (e.key !== "Escape" || !moving) return;
     e.preventDefault();
@@ -220,4 +246,5 @@ export function beginReorder(
   view.addEventListener("pointerup", onUp, true);
   view.addEventListener("pointercancel", onCancel, true);
   view.addEventListener("keydown", onKey, true);
+  view.addEventListener("blur", onLeave);
 }

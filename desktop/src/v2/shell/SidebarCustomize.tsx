@@ -14,6 +14,7 @@ import { confirmAction } from "../../lib/confirm";
 import { isolate, isRtl, t } from "../../i18n";
 import { middleItems, movedBy, movedTo, sameOrder, toggledHidden, withDrawnOrder, type SidebarLayout } from "../../lib/sidebar";
 import { overPage } from "../../lib/overPage";
+import { holdSign } from "../../lib/pull";
 import { customizeSidebar, saveSidebar } from "./sidebarStore";
 import { entryName, railName, type RailEntry } from "./NavRail";
 
@@ -64,7 +65,7 @@ export function useListDrag<T extends string>(box: RefObject<HTMLElement | null>
       if (!p || p.pointer !== e.pointerId) return;
       const dy = e.clientY - p.y;
       if (!drag && Math.abs(dy) < DRAG_FROM) return;
-      if (!drag) e.currentTarget.setPointerCapture?.(e.pointerId);
+      if (!drag) holdSign("grabbing", { press: e.nativeEvent, take: e.currentTarget });
       const all = items();
       const each = all[0]?.getBoundingClientRect().height || 1;
       const from = list.indexOf(p.id);
@@ -209,11 +210,11 @@ export function SidebarEditor({ layout, available, icons, onSaved }: {
               className={`el-rail__item el-rail__item--edit${off ? " el-rail__item--off" : ""}${selected === id ? " el-rail__item--chosen" : ""}${drag?.id === id ? " el-rail__item--lifted" : ""}`}
               aria-label={editName(entryName(id), off, i, drawn.length)} aria-description={t("Space shows or hides it. :up and :down move it.", { up: keysIn("Alt+↑"), down: keysIn("Alt+↓") })}
               aria-pressed={selected === id} style={styleOf(id, i)} onClick={() => setSelected(id)} onKeyDown={(e) => keys(e, id)} {...bind(id)}>
-              <span className="el-rail__grip" aria-hidden="true"><Icon icon={Icons.GripIcon} /></span>
+              <span className="el-rail__grip" data-ptr="grab" aria-hidden="true"><Icon icon={Icons.GripIcon} /></span>
               <span className="el-rail__icon">
                 <Icon icon={icons[id]} size="md" />
                 {/* The eye: a press shows or hides it (Space from the keyboard; the item's name says which). */}
-                <span className={`el-rail__eye${off ? " el-rail__eye--off" : ""}`} aria-hidden="true" title={off ? t("Show") : t("Hide")}
+                <span className={`el-rail__eye${off ? " el-rail__eye--off" : ""}`} data-ptr="click" aria-hidden="true" title={off ? t("Show") : t("Hide")}
                   onClick={(e) => { e.stopPropagation(); toggle(id); }}>
                   <Icon icon={off ? Icons.EyeOffIcon : Icons.EyeIcon} />
                 </span>

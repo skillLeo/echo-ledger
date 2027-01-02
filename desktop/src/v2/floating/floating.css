@@ -46,7 +46,6 @@
   color: var(--el-role-hud-text);
   font: inherit;
   font-weight: 600;
-  cursor: pointer;
 }
 .el-ftab__size > span {
   display: grid;

@@ -18,7 +18,7 @@
 .mdg-points { display: flex; flex-direction: column; gap: var(--el-space-8); }
 .mdg-point { padding: var(--el-space-12); border: var(--mdg-line); border-radius: var(--el-radius-lg); }
 .mdg-topic { display: block; color: var(--el-role-text-secondary); font-size: var(--el-desktop-text-secondary-size); overflow-wrap: anywhere; }
-.mdg-out { display: grid; flex: none; place-items: center; inline-size: var(--el-space-24); block-size: var(--el-space-24); margin-inline-start: calc(var(--el-space-4) * -1); padding: 0; border: 0; border-radius: var(--el-radius-md); background: transparent; color: var(--el-role-text-secondary); cursor: pointer; }
+.mdg-out { display: grid; flex: none; place-items: center; inline-size: var(--el-space-24); block-size: var(--el-space-24); margin-inline-start: calc(var(--el-space-4) * -1); padding: 0; border: 0; border-radius: var(--el-radius-md); background: transparent; color: var(--el-role-text-secondary); }
 .mdg-out:hover { background: var(--el-role-state-hover); color: var(--el-role-text-primary); }
 .mdg-out:focus-visible { outline: var(--el-focus-width) solid var(--el-role-accent-focus); outline-offset: 0; }
 

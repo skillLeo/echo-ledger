@@ -16,6 +16,7 @@ import { isConfirmOpen } from "../../lib/confirm";
 import { DROP_ATTRIBUTE } from "../../lib/dragMove";
 import { placeText } from "../../lib/placeNames";
 import { clampSidebar, SIDEBAR_DEFAULT, SIDEBAR_MAX, SIDEBAR_MIN } from "../../lib/shell";
+import { holdSign, lineSign } from "../../lib/pull";
 import { NavShell, type NavShellProps } from "./NavShell";
 import { NoProjectDrop, ProjectsPanel, spokenParts, type Place } from "./NavRail";
 import { ProjectsSidebar } from "../projects/ProjectsSidebar";
@@ -237,15 +238,12 @@ function ResizeEdge({ width, onWidth }: { width: number; onWidth: (width: number
     const from = e.clientX;
     const sign = rtl() ? -1 : 1;
     let last = width;
+    const held = holdSign(lineSign(width, SIDEBAR_MIN, SIDEBAR_MAX, sign), { press: e.nativeEvent, take: edge });
     const show = (w: number) => {
+      held.show(lineSign(w, SIDEBAR_MIN, SIDEBAR_MAX, sign));
       shell?.style.setProperty("--el-sidebar-width", `${w}px`);
       edge.setAttribute("aria-valuenow", String(w));
     };
-    try {
-      edge.setPointerCapture?.(e.pointerId);
-    } catch {
-      // A pointer that is gone already can't be captured.
-    }
     const move = (m: PointerEvent) => {
       last = clampSidebar(width + sign * (m.clientX - from));
       show(last);
@@ -254,6 +252,9 @@ function ResizeEdge({ width, onWidth }: { width: number; onWidth: (width: number
       edge.removeEventListener("pointermove", move);
       edge.removeEventListener("pointerup", up);
       edge.removeEventListener("pointercancel", cancel);
+      edge.removeEventListener("lostpointercapture", cancel);
+      window.removeEventListener("blur", cancel);
+      held.end();
       document.body.classList.remove("resizing-sidebar");
       if (keep) onWidth(last, true);
       else show(width);
@@ -264,6 +265,9 @@ function ResizeEdge({ width, onWidth }: { width: number; onWidth: (width: number
     edge.addEventListener("pointermove", move);
     edge.addEventListener("pointerup", up);
     edge.addEventListener("pointercancel", cancel);
+    // The window left in the middle of it (⌘Tab, Alt+Tab): as a cancel, so nothing of the pull stays.
+    edge.addEventListener("lostpointercapture", cancel);
+    window.addEventListener("blur", cancel);
   };
   const key = (e: ReactKeyboardEvent) => {
     const step = e.shiftKey ? 40 : 16;
@@ -277,7 +281,7 @@ function ResizeEdge({ width, onWidth }: { width: number; onWidth: (width: number
     e.preventDefault();
   };
   return (
-    <div className="el-shell__edge" role="separator" aria-orientation="vertical" aria-label={t("Resize the sidebar")} tabIndex={0}
+    <div className="el-shell__edge" role="separator" data-ptr={lineSign(width, SIDEBAR_MIN, SIDEBAR_MAX, rtl() ? -1 : 1)} aria-orientation="vertical" aria-label={t("Resize the sidebar")} tabIndex={0}
       aria-valuemin={SIDEBAR_MIN} aria-valuemax={SIDEBAR_MAX} aria-valuenow={width} title={t("Drag to resize. Double-click for the usual width.")}
       onPointerDown={start} onDoubleClick={() => onWidth(SIDEBAR_DEFAULT, true)} onKeyDown={key} />
   );

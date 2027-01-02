@@ -1,0 +1,65 @@
+/* The sign of the mouse, for every window: one sign, one meaning. This is the only place that says which one shows; the word "cursor"
+   in any other style is a fault (pointers.test.ts). A new screen gets the right sign by itself, because a rule looks at the kind of
+   the thing (a button, a field, its role) and never at its name.
+
+   What has no kind of its own says what it is:
+     data-ptr="click"   it can be clicked, and it is no button, link or control
+     data-ptr="text"    words that can be selected and copied (a transcript, notes, an answer, a code)
+     data-ptr="grab"    the window or the thing is taken here (a small window's bar, a grip with dots)
+     data-ptr="col" "row"                 the line between two areas
+     data-ptr="ew" "ns" "nwse" "nesw"     an edge or a corner that changes the size, by its real place on the screen
+     data-ptr="area" "zoom" "help" "idle" choosing a part of the screen; a picture that opens big; a word with an explanation; the arrow
+   While something is pulled, or the whole window works: html[data-pull] and html[data-busy], set only by lib/pull.ts and lib/busy.ts.
+
+   Why layers and !important: an important rule in a layer wins over every rule outside of one, also over "all: unset", and the
+   first layer wins over the second. So no other style can break the sign, and what is pulled wins over what lies under the mouse. */
+@layer pointer-pull, pointer-kind;
+
+@layer pointer-pull {
+  /* As long as the hand pulls, one sign for the whole window. */
+  html[data-pull="grabbing"], html[data-pull="grabbing"] * { cursor: grabbing !important; }
+  html[data-pull="col"], html[data-pull="col"] * { cursor: col-resize !important; }
+  html[data-pull="row"], html[data-pull="row"] * { cursor: row-resize !important; }
+  html[data-pull="ew"], html[data-pull="ew"] * { cursor: ew-resize !important; }
+  html[data-pull="ns"], html[data-pull="ns"] * { cursor: ns-resize !important; }
+  html[data-pull="nwse"], html[data-pull="nwse"] * { cursor: nwse-resize !important; }
+  html[data-pull="nesw"], html[data-pull="nesw"] * { cursor: nesw-resize !important; }
+  /* At the smallest or the biggest size only the way that still works. */
+  html[data-pull="e"], html[data-pull="e"] * { cursor: e-resize !important; }
+  html[data-pull="w"], html[data-pull="w"] * { cursor: w-resize !important; }
+  /* Over a place that can't take what is pulled. (A file from outside is the system's own pull: it shows its copy sign itself.) */
+  html[data-pull="no"], html[data-pull="no"] * { cursor: no-drop !important; }
+  html[data-busy]:not([data-pull]), html[data-busy]:not([data-pull]) * { cursor: progress !important; }
+}
+
+@layer pointer-kind {
+  /* Whatever another style says: a thing without a kind has the sign of what it lies in (an icon its button's), the page the arrow. */
+  :where(*) { cursor: inherit !important; }
+  html { cursor: default !important; }
+  :where(
+    a[href], button, summary, select, label:has([type="checkbox"], [type="radio"], [role="switch"], [role="checkbox"]),
+    input:is([type="button"], [type="submit"], [type="reset"], [type="checkbox"], [type="radio"], [type="range"], [type="file"], [type="color"]),
+    [role="button"], [role="link"], [role="menuitem"], [role="menuitemcheckbox"], [role="menuitemradio"], [role="option"], [role="tab"],
+    [role="switch"], [role="checkbox"], [role="radio"], [role="treeitem"], [role="slider"], [data-ptr="click"]
+  ) { cursor: pointer !important; }
+  :where(
+    textarea, [contenteditable]:not([contenteditable="false"]), [data-ptr="text"],
+    input:not([type="button"], [type="submit"], [type="reset"], [type="checkbox"], [type="radio"], [type="range"], [type="file"], [type="color"])
+  ) { cursor: text !important; }
+  /* The parts that a browser draws into a field and that are pressed: the ✕ of a search, a date's calendar. */
+  input::-webkit-search-cancel-button, input::-webkit-calendar-picker-indicator { cursor: pointer !important; }
+  [data-ptr="grab"] { cursor: grab !important; }
+  [data-ptr="col"] { cursor: col-resize !important; }
+  [data-ptr="row"] { cursor: row-resize !important; }
+  [data-ptr="ew"] { cursor: ew-resize !important; }
+  [data-ptr="ns"] { cursor: ns-resize !important; }
+  [data-ptr="nwse"] { cursor: nwse-resize !important; }
+  [data-ptr="nesw"] { cursor: nesw-resize !important; }
+  [data-ptr="e"] { cursor: e-resize !important; }
+  [data-ptr="w"] { cursor: w-resize !important; }
+  [data-ptr="area"] { cursor: crosshair !important; }
+  [data-ptr="zoom"] { cursor: zoom-in !important; }
+  [data-ptr="help"] { cursor: help !important; }
+  /* Grey, or it only looks like something to press: the arrow. */
+  :is(button, input, select, textarea, [role]):is(:disabled, [aria-disabled="true"]), [data-ptr="idle"] { cursor: default !important; }
+}

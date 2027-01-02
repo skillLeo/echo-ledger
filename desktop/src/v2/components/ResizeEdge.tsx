@@ -4,8 +4,9 @@
 // `closeBelow` and the panel snaps closed, keeping the width it had. From the keyboard (it takes focus): ←/→ 8 px,
 // Shift 32 px, Home and End the least and the most, Enter the usual width; a double click puts the usual width back too.
 // Right to left the arrows mirror with the page.
-import { useEffect, useRef, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent } from "react";
+import { useEffect, useLayoutEffect, useRef, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent } from "react";
 import { useT } from "../../i18n";
+import { holdSign, lineSign } from "../../lib/pull";
 
 /** A width in its range (pure). */
 export function clampWidth(width: number, min: number, max: number): number {
@@ -44,30 +45,32 @@ export function ResizeEdge({ label, width, min, max, closeBelow, side, cssVar, o
   const running = useRef<((keep: boolean) => void) | null>(null);
   useEffect(() => () => running.current?.(false), []);
   // Wider is the way the edge faces: outward for the end, inward for the start; right to left mirrors both.
-  const outward = (el: Element) => (getComputedStyle(el).direction === "rtl" ? -1 : 1) * (side === "end" ? 1 : -1);
+  const outward = (el: Element) => ((getComputedStyle(el).direction === "rtl") === (side === "end") ? -1 : 1);
+  // At the smallest and at the biggest width the sign of the mouse shows only the way that still works.
+  const line = useRef<HTMLDivElement>(null);
+  const sign = (w: number, el: Element) => lineSign(w, min, max, outward(el), closeBelow !== undefined);
+  useLayoutEffect(() => {
+    if (line.current) line.current.dataset.ptr = sign(width, line.current);
+  });
   const start = (e: ReactPointerEvent<HTMLDivElement>) => {
     if (e.button !== 0) return;
     e.preventDefault();
     const edge = e.currentTarget;
     const panel = edge.parentElement;
-    const sign = outward(edge);
+    const way = outward(edge);
     const from = e.clientX;
     let raw = width;
     // The panel's own width as the app set it (none: the usual one), put back once let go.
     const before = panel?.style.getPropertyValue(cssVar) ?? "";
     const show = (w: number, closing: boolean) => {
+      held.show(sign(w, edge));
       panel?.style.setProperty(cssVar, `${w}px`);
       if (closing) panel?.setAttribute("data-closing", "true");
       else panel?.removeAttribute("data-closing");
       edge.setAttribute("aria-valuenow", String(w));
     };
-    try {
-      edge.setPointerCapture?.(e.pointerId);
-    } catch {
-      // A pointer that is gone already can't be captured.
-    }
     const move = (m: PointerEvent) => {
-      raw = width + sign * (m.clientX - from);
+      raw = width + way * (m.clientX - from);
       show(clampWidth(raw, min, max), closeBelow !== undefined && raw < closeBelow);
     };
     const end = (keep: boolean) => {
@@ -77,6 +80,7 @@ export function ResizeEdge({ label, width, min, max, closeBelow, side, cssVar, o
       edge.removeEventListener("pointercancel", cancel);
       edge.removeEventListener("lostpointercapture", cancel);
       window.removeEventListener("blur", cancel);
+      held.end();
       document.body.classList.remove("el-resizing");
       // The panel's own width goes back to what the app keeps; the app then sets the new one (or closes it).
       if (before) panel?.style.setProperty(cssVar, before);
@@ -93,6 +97,7 @@ export function ResizeEdge({ label, width, min, max, closeBelow, side, cssVar, o
     running.current?.(false);
     running.current = end;
     document.body.classList.add("el-resizing");
+    const held = holdSign(sign(width, edge), { press: e.nativeEvent, take: edge });
     edge.addEventListener("pointermove", move);
     edge.addEventListener("pointerup", up);
     edge.addEventListener("pointercancel", cancel);
@@ -100,9 +105,9 @@ export function ResizeEdge({ label, width, min, max, closeBelow, side, cssVar, o
     window.addEventListener("blur", cancel);
   };
   const key = (e: ReactKeyboardEvent<HTMLDivElement>) => {
-    const sign = outward(e.currentTarget);
+    const way = outward(e.currentTarget);
     const step = stepOf(e.shiftKey);
-    if (e.key === "ArrowRight" || e.key === "ArrowLeft") onWidth(clampWidth(width + (e.key === "ArrowRight" ? 1 : -1) * sign * step, min, max));
+    if (e.key === "ArrowRight" || e.key === "ArrowLeft") onWidth(clampWidth(width + (e.key === "ArrowRight" ? 1 : -1) * way * step, min, max));
     else if (e.key === "Home") onWidth(min);
     else if (e.key === "End") onWidth(max);
     else if (e.key === "Enter") onReset();
@@ -110,7 +115,7 @@ export function ResizeEdge({ label, width, min, max, closeBelow, side, cssVar, o
     e.preventDefault();
   };
   return (
-    <div className={`el-resize-edge el-resize-edge--${side}`} role="separator" aria-orientation="vertical" aria-label={label} tabIndex={0}
+    <div ref={line} className={`el-resize-edge el-resize-edge--${side}`} role="separator" data-ptr="col" aria-orientation="vertical" aria-label={label} tabIndex={0}
       aria-valuemin={min} aria-valuemax={max} aria-valuenow={width} title={t("Drag to resize. Double-click for the usual width.")}
       data-tauri-drag-region="false" onPointerDown={start} onDoubleClick={onReset} onKeyDown={key} />
   );
