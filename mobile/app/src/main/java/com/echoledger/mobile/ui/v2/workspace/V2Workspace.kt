@@ -919,7 +919,7 @@ private fun MemoryTab(
                         scope.launch { vm.setAiNotes(project.id, on) }
                     },
                     stringResource(R.string.v2_ws_ai_notes),
-                    supporting = stringResource(R.string.v2_ws_ai_notes_help, project.name)
+                    supporting = stringResource(R.string.v2_ws_ai_notes_help)
                 )
                 Text(
                     if (w.ai.configured) {

@@ -374,7 +374,7 @@ export function WorkspaceV2({
         ))}
         {tab === "memory" && wsPart((w) => (
           <>
-            <Memory projectId={project.id} projectName={project.name} ws={w} onChanged={update} onOpenRecording={onOpenRecording} say={say}
+            <Memory projectId={project.id} ws={w} onChanged={update} onOpenRecording={onOpenRecording} say={say}
               aiNotesInPlan={aiNotesInPlan && !askLocked} onProjectChanged={onProjectChanged} />
             {/* The notes written after its calls (once their own tab), while AI notes are on. */}
             {aiNotes && (
@@ -481,9 +481,8 @@ function CallNotesTab({ ws, projectName, onOpenRecording }: { ws: ClientWorkspac
   );
 }
 
-function Memory({ projectId, projectName, ws, onChanged, onOpenRecording, say, aiNotesInPlan, onProjectChanged }: {
+function Memory({ projectId, ws, onChanged, onOpenRecording, say, aiNotesInPlan, onProjectChanged }: {
   projectId: string;
-  projectName: string;
   ws: ClientWorkspace;
   onChanged: WorkspaceUpdate;
   onOpenRecording: (id: string, ms?: number) => void;
@@ -572,7 +571,7 @@ function Memory({ projectId, projectName, ws, onChanged, onOpenRecording, say, a
       {aiNotesInPlan ? (
         <section className="el-group" aria-label={t("AI")}>
           <Card className="el-form">
-            <Toggle label={t("AI notes")} hint={t("EchoLedger writes call notes after each kept recording of :name.", { name: projectName })} checked={ws.client.ai_notes}
+            <Toggle label={t("AI notes")} hint={t("Notes after every call, the memory and suggested fixes. Off: none of these is made by itself in this project. Other things still use the AI, for example titles, translations, live help and your questions.")} checked={ws.client.ai_notes}
               disabled={busy("ai-notes")} onChange={(on) => void toggleNotes(on)} />
             <p className="el-caption" data-testid="ai-budget">
               {ws.ai.configured ? budgetLine(ws.ai) : t("AI isn't set up on the server yet: notes, the brief and Ask wait for it. Ask the person who runs the console.")}

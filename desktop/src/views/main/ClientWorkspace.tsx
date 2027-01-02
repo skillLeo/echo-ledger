@@ -330,7 +330,7 @@ function Notes({ ws, client, notify, onChange, onReload, onOpenRecording, onClie
           <div className="toggle">
             <div>
               <label htmlFor={`ai-notes-${client.id}`}>AI notes</label>
-              <div className="small muted" id={`ai-notes-hint-${client.id}`}>EchoLedger writes call notes after each kept recording of {client.name}.</div>
+              <div className="small muted" id={`ai-notes-hint-${client.id}`}>Notes after every call, the memory and suggested fixes. Off: none of these is made by itself in this project. Other things still use the AI, for example titles, translations, live help and your questions.</div>
             </div>
             <button id={`ai-notes-${client.id}`} type="button" role="switch" aria-checked={ws.client.ai_notes} aria-describedby={`ai-notes-hint-${client.id}`}
               className={`switch ${ws.client.ai_notes ? "on" : ""}`} disabled={busy} onClick={() => void toggleNotes()} />

@@ -415,7 +415,7 @@ describe("Notes", () => {
   it("says EchoLedger writes the notes and reads the files, never the vendor (D-062)", async () => {
     await renderProjects();
     tab("Notes");
-    expect(screen.getByText(/^EchoLedger writes call notes after each kept recording of /)).toBeInTheDocument();
+    expect(screen.getByText(/^Notes after every call, the memory and suggested fixes\. Off: none of these is made by itself/)).toBeInTheDocument();
     tab("Files");
     expect(await screen.findByText(/EchoLedger reads them for the brief and for Ask\./)).toBeInTheDocument();
     expect(document.body).not.toHaveTextContent(/Claude (writes|reads)/);

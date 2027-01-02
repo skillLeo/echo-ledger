@@ -350,7 +350,7 @@ describe("a project's page in Urdu", () => {
     await urdu();
     await show();
     await openTab("یادداشت اور ہدایات");
-    expect(screen.getByRole("switch", { name: "اے آئی نوٹس" })).toHaveAccessibleDescription(`EchoLedger ${iso("Qureshi Textiles")} کی ہر محفوظ کی گئی ریکارڈنگ کے بعد کال نوٹس لکھتا ہے۔`);
+    expect(screen.getByRole("switch", { name: "اے آئی نوٹس" })).toHaveAccessibleDescription("ہر کال کے بعد نوٹس، یادداشت اور تجویز کردہ درستیاں۔ بند ہو تو اس پروجیکٹ میں ان میں سے کچھ بھی خود بخود نہیں بنتا۔ دوسرے کام پھر بھی اے آئی سے ہوتے ہیں، جیسے عنوان، ترجمے، لائیو مدد اور آپ کے سوالات۔");
     expect(screen.getByTestId("ai-budget").textContent).toBe(`اس مہینے اے آئی: ${iso("$5.00")} میں سے ${iso("$1.20")} · یہ پروجیکٹ ${iso("$0.40")}`);
     const brief = screen.getByRole("region", { name: "بریف" });
     expect(within(brief).getByRole("heading").textContent).toBe("بریف · آپ نے ترمیم کی");
