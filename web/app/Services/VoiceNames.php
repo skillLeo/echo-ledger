@@ -197,9 +197,9 @@ final class VoiceNames
         $others = $session->newQueryWithoutScopes()->where('client_id', $session->client_id)->whereKeyNot($session->getKey());
         $isThere = static fn (mixed $names): bool => in_array($name, (array) json_decode((string) $names, true), true);
 
-        return $others->clone()->whereNotNull('speaker_names')->toBase()->pluck('speaker_names')->contains($isThere)
-            || DB::table('transcripts')->whereIn('capture_session_id', $others->clone()->select('id'))->whereNotIn('kind', [TranscriptKind::Final->value, TranscriptKind::Live->value])
-                ->whereNotNull('meta->'.self::KEPT)->pluck('meta->'.self::KEPT.' as names')->contains($isThere);
+        return array_any($others->clone()->whereNotNull('speaker_names')->toBase()->pluck('speaker_names')->all(), $isThere)
+            || array_any(DB::table('transcripts')->whereIn('capture_session_id', $others->clone()->select('id'))->whereNotIn('kind', [TranscriptKind::Final->value, TranscriptKind::Live->value])
+                ->whereNotNull('meta->'.self::KEPT)->pluck('meta->'.self::KEPT.' as names')->all(), $isThere);
     }
 
     /**
