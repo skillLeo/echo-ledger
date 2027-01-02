@@ -85,7 +85,7 @@ class TranscriptPlayerEntry extends Entry
      *     pauses: list<array{at_ms: int, paused_ms: int}>, views: array<string, mixed>|null, views_locked: bool, duration_ms: int, audio_bytes: int|null,
      *     suggestions: list<array{id: int, line: int, from: string, to: string, reason: string}>, client: string|null,
      *     screens: list<array{id: string, index: int, at_ms: int, thumb: string, image: string, description: string|null}>,
-     *     who?: array{voices: list<array{label: string, text: string, at_ms: int}>, names: list<string>}}
+     *     who?: array{voices: list<array{label: string, text: string, at_ms: int}>, names: list<string>, first?: true}}
      */
     public static function payload(?CaptureSession $record): array
     {
@@ -168,10 +168,10 @@ class TranscriptPlayerEntry extends Entry
     }
 
     /**
-     * "Who is who?" for somebody who may answer it, on the new page: the voices that lost their names with an earlier version of
-     * the text (VoiceNames). Nothing when there is nothing to ask.
+     * "Who is who?" for somebody who may answer it, on the new page: the voices that nobody has named (VoiceNames). Nothing when
+     * there is nothing to ask.
      *
-     * @return array{who?: array{voices: list<array{label: string, text: string, at_ms: int}>, names: list<string>}}
+     * @return array{who?: array{voices: list<array{label: string, text: string, at_ms: int}>, names: list<string>, first?: true}}
      */
     private static function whoIsWho(CaptureSession $record, ?Transcript $final): array
     {

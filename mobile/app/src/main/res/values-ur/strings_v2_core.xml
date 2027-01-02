@@ -122,6 +122,7 @@
     <string name="v2_vm_restored_uploads">واپس آ گئی: اب اپ لوڈ ہو رہی ہے</string>
     <string name="v2_vm_restored">واپس آ گئی</string>
     <string name="v2_vm_saved_to_library">آپ کی لائبریری میں محفوظ ہو گئی</string>
+    <string name="v2_vm_saved_left_out">آپ کی لائبریری میں محفوظ ہو گئی · بغیر ٹرانسکرپٹ والی %1$s چھوڑ دی گئیں</string>
     <string name="v2_vm_sent_one">1 شخص کو بھیج دی گئی</string>
     <string name="v2_vm_sent_admin">آپ کے ایڈمن کو بھیج دی گئی</string>
     <string name="v2_vm_settings_imported">ترتیبات امپورٹ ہو گئیں</string>
@@ -151,7 +152,6 @@
     <string name="v2_vm_term_not_added">لفظ شامل نہیں ہو سکا۔</string>
     <string name="v2_vm_views_not_started">ویوز شروع نہیں ہو سکے۔</string>
     <string name="v2_vm_signed_out">یہ فون سرور پر سائن آؤٹ کر دیا گیا۔ دوبارہ سائن اِن کریں۔</string>
-    <string name="v2_vm_no_audio_on_server">اس ریکارڈنگ کی آواز سرور پر موجود نہیں۔</string>
     <string name="v2_vm_one_updated">1 ریکارڈنگ اپ ڈیٹ ہو گئی</string>
     <string name="v2_vm_welcome">EchoLedger میں خوش آمدید</string>
     <string name="v2_vm_ws_it_could_not_be_removed">اسے ہٹایا نہیں جا سکا۔</string>

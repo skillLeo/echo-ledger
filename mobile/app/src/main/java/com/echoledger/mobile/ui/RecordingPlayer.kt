@@ -62,6 +62,8 @@ import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
 import com.echoledger.mobile.core.TranscriptText
 import com.echoledger.mobile.ui.design.BarIcon
+import com.echoledger.mobile.ui.design.ButtonKind
+import com.echoledger.mobile.ui.design.EchoButton
 import com.echoledger.mobile.ui.design.EchoFilterChip
 import com.echoledger.mobile.ui.design.Spinner
 import com.echoledger.mobile.ui.design.tabular
@@ -281,6 +283,27 @@ fun rememberRecordingPlayer(url: String?): RecordingPlayerState {
     }
     DisposableEffect(Unit) { onDispose { state.release() } }
     return state
+}
+
+/**
+ * In the docked player's place of a recording somebody sent: [words] say why there is nothing to play. [onRetry]: only an answer
+ * did not come, and it can be asked for again.
+ */
+@Composable
+fun NothingToPlay(words: String, modifier: Modifier = Modifier, onRetry: (() -> Unit)? = null) {
+    val c = LocalEchoColors.current
+    Column(modifier.fillMaxWidth().background(c.surface).navigationBarsPadding()) {
+        HorizontalDivider(thickness = 1.dp, color = c.border)
+        Row(Modifier.padding(horizontal = Space.screen), verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                words,
+                style = LocalEchoType.current.labelM,
+                color = c.textMuted,
+                modifier = Modifier.weight(1f).padding(vertical = Space.s4)
+            )
+            onRetry?.let { EchoButton("Retry", it, kind = ButtonKind.Text) }
+        }
+    }
 }
 
 /**

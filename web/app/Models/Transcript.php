@@ -157,7 +157,7 @@ class Transcript extends Model
     }
 
     /** A speaker's label at the start of a stored line ("Speaker", "Speaker 2", "Speaker A", "Me", "Client"). */
-    private const SPEAKER_LABEL = '/^(Speaker(?: [A-Za-z0-9]{1,3})?|Me|Client)$/';
+    public const SPEAKER_LABEL = '/^(Speaker(?: [A-Za-z0-9]{1,3})?|Me|Client)$/';
 
     /**
      * How much of a transcript's text a Library row reads (characters): the console's Library loads only this much

@@ -190,7 +190,8 @@ fun ScreenInline(screen: ScreenDto, onOpen: () -> Unit, modifier: Modifier = Mod
 fun V2ScreenViewer(
     moments: List<ScreenMoment>,
     startIndex: Int,
-    onPlayFrom: (atMs: Long) -> Unit,
+    /** Null while there is no audio to play. */
+    onPlayFrom: ((atMs: Long) -> Unit)?,
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
     transcriptReady: Boolean = true,
@@ -240,13 +241,15 @@ fun V2ScreenViewer(
                     .padding(horizontal = EchoTokens.Layout.pagePaddingMobile)
                     .semantics { contentDescription = spoken }
             )
-            EchoButton(
-                stringResource(R.string.v2_screens_play_from_here),
-                { onPlayFrom(screen.atMs) },
-                Modifier.padding(horizontal = EchoTokens.Layout.pagePaddingMobile),
-                kind = EchoButtonKind.Secondary,
-                icon = EchoIcons.Play
-            )
+            onPlayFrom?.let { play ->
+                EchoButton(
+                    stringResource(R.string.v2_screens_play_from_here),
+                    { play(screen.atMs) },
+                    Modifier.padding(horizontal = EchoTokens.Layout.pagePaddingMobile),
+                    kind = EchoButtonKind.Secondary,
+                    icon = EchoIcons.Play
+                )
+            }
             onDelete?.let {
                 EchoButton(
                     stringResource(R.string.v2_screens_delete),

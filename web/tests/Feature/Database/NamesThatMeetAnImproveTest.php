@@ -6,6 +6,7 @@ use App\Enums\TranscriptKind;
 use App\Enums\TranscriptStatus;
 use App\Exceptions\ApiError;
 use App\Models\CaptureSession;
+use App\Models\Client;
 use App\Models\Transcript;
 use App\Services\Retranscriber;
 use App\Services\TranscriptEditor;
@@ -129,6 +130,19 @@ it('holds the recording from before it looks which version is shown until the na
     ($this->useVersion)($this->first);
     expect(($this->stands)())->toBe([$this->first, ['Speaker 1' => 'Ahmed'], []]);
 })->skip(fn () => ! locksRows(), 'Only MariaDB and MySQL lock rows.');
+
+it('remembers both people when two recordings of a project get their names at the same moment', function () {
+    $project = Fx::client($this->owner)->id;
+    ($this->session)()->update(['client_id' => $project]);
+    $other = Fx::session($this->owner, $this->device, ['client_id' => $project])->id;
+    $remember = fn (string $recording, string $name) => app(TranscriptEditor::class)->renameSpeakers(CaptureSession::query()->withoutGlobalScopes()->with('client')->findOrFail($recording), ['Speaker 1' => $name], true);
+    // We have our recording and have begun to read; the other one is saved before we come to the project.
+    $happened = meanwhile('/^select .*meta.* from transcripts where .*kind = /', fn () => $remember($other, 'Sara'));
+
+    $remember($this->id, 'Omar');
+
+    expect($happened())->toBe(1)->and(Client::query()->withoutGlobalScopes()->findOrFail($project)->speaker_names)->toEqual(['Speaker 1' => 'Omar', 'Sara' => 'Sara']);
+});
 
 it('loses nothing that is written beside a version at that moment', function () {
     $waits = null;

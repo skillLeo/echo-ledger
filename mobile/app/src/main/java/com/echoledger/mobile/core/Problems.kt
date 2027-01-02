@@ -1,5 +1,6 @@
 package com.echoledger.mobile.core
 
+import com.echoledger.mobile.data.SoundKept
 import com.echoledger.mobile.net.ApiException
 import com.echoledger.mobile.net.EMPTY_ANSWER
 import com.echoledger.mobile.net.HTTPS_ONLY
@@ -33,6 +34,28 @@ object Problems {
 
     /** The same for a transcript's views. */
     const val VIEWS_PAUSED = "Views are paused for now. Your recording and transcript are safe: try again later."
+
+    /** A sound is kept and the server gives no address to it: a film somebody imported, sent to this person. */
+    const val ONLY_WORDS_SENT = "Only the transcript of this recording was sent to you, not its audio."
+    const val AUDIO_IN_TRASH = "Audio is in the Trash. The transcript stays."
+    const val AUDIO_GONE = "This audio was deleted for good. The transcript stays."
+    const val AUDIO_NOT_THERE = "Audio is not available (still uploading, deleted, or retention expired)."
+    const val NO_AUDIO = "No audio in this recording"
+
+    /** `404` on a recording: it was deleted, or the person who sent it has taken it back. */
+    const val RECORDING_GONE = "This recording is no longer available."
+
+    /** Why there is no address to play a recording from, save its audio or send it on, by where its sound is; [own]: the person's. */
+    fun noSound(sound: SoundKept, own: Boolean = false): String = when (sound) {
+        SoundKept.Stored -> ONLY_WORDS_SENT
+        SoundKept.Trash -> AUDIO_IN_TRASH
+        SoundKept.Gone -> AUDIO_GONE
+        SoundKept.None -> AUDIO_NOT_THERE
+        SoundKept.NoFile -> if (own) NO_AUDIO else AUDIO_NOT_THERE
+    }
+
+    /** Why a recording's details did not come. */
+    fun recording(e: Throwable?): String = if ((e as? ApiException)?.status == 404) RECORDING_GONE else text(e, SERVER)
 
     /**
      * The codes of an edited line that nothing was saved of, since 2.0.0-dk: it says something else by now (`409

@@ -1231,13 +1231,13 @@ describe("transcript tools", () => {
     });
   });
 
-  it("Speakers: names for each label, and for the project's next recordings", async () => {
+  it("Speakers: names for each label, and remembered for the project", async () => {
     respond("speakers_rename", { speaker_names: { Client: "Bilal" } });
     await open();
     fireEvent.click(within(tools()).getByRole("button", { name: "Speakers" }));
     const dialog = screen.getByRole("dialog", { name: "Speakers" });
     fireEvent.change(within(dialog).getByRole("textbox", { name: "Client" }), { target: { value: "Bilal" } });
-    fireEvent.click(within(dialog).getByRole("checkbox", { name: "Use these names for this project's next recordings" }));
+    fireEvent.click(within(dialog).getByRole("checkbox", { name: "Remember these names for this project" }));
     fireEvent.click(within(dialog).getByRole("button", { name: "Save" }));
     await act(flushAsync);
     expect(callsOf("speakers_rename")).toEqual([{ sessionId: "s1", transcriptId: "tr-1", names: { Client: "Bilal" }, rememberForClient: true }]);
@@ -1325,7 +1325,7 @@ describe("transcript tools", () => {
       respond("speakers_rename", { speaker_names: { Client: "Omar" } });
       await open();
       const dialog = speakers();
-      fireEvent.click(within(dialog).getByRole("checkbox", { name: "Use these names for this project's next recordings" }));
+      fireEvent.click(within(dialog).getByRole("checkbox", { name: "Remember these names for this project" }));
       fireEvent.click(save());
       await act(flushAsync);
       expect(callsOf("speakers_rename")).toEqual([{ sessionId: "s1", transcriptId: "tr-1", names: { Client: "Omar" }, rememberForClient: true }]);

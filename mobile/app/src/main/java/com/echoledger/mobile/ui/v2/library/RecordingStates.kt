@@ -738,9 +738,12 @@ fun SummaryPane(vm: MainViewModel, item: LibraryItem, ready: Boolean, notesOnPla
     }
 }
 
-/** Moments: the bookmarks (time and tag) and the screens, in time order; a tap plays from there or opens the screen. */
+/**
+ * Moments: the bookmarks (time and tag) and the screens, in time order; a tap plays from there ([onPlay]; null while there is no
+ * audio to play) or opens the screen.
+ */
 @Composable
-fun MomentsPane(bookmarks: List<SessionMarkerDto>, screens: List<ScreenDto>, onPlay: (Long) -> Unit, onOpenScreen: (Int) -> Unit) {
+fun MomentsPane(bookmarks: List<SessionMarkerDto>, screens: List<ScreenDto>, onPlay: ((Long) -> Unit)?, onOpenScreen: (Int) -> Unit) {
     if (bookmarks.isEmpty() && screens.isEmpty()) {
         Text(
             stringResource(R.string.v2_rec_no_moments),
@@ -751,8 +754,9 @@ fun MomentsPane(bookmarks: List<SessionMarkerDto>, screens: List<ScreenDto>, onP
         return
     }
     val bookmark = stringResource(R.string.v2_rec_bookmark)
-    val moments = bookmarks.map { Triple(it.atMs, listOfNotNull(bookmark, it.tag, it.note).joinToString(" · ")) { onPlay(it.atMs) } } +
-        screens.mapIndexed { i, s -> Triple(s.atMs, s.description?.takeIf { it.isNotBlank() }.orEmpty()) { onOpenScreen(i) } }
+    val moments = bookmarks.map { b ->
+        Triple(b.atMs, listOfNotNull(bookmark, b.tag, b.note).joinToString(" · "), onPlay?.let { play -> { play(b.atMs) } })
+    } + screens.mapIndexed { i, s -> Triple(s.atMs, s.description?.takeIf { it.isNotBlank() }.orEmpty()) { onOpenScreen(i) } }
     Column {
         moments.sortedBy { it.first }.forEach { (at, words, open) ->
             EchoSettingRow(

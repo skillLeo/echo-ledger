@@ -98,6 +98,19 @@ it('puts no name on the voices of another version: they say Speaker 1 and Speake
     }],
 ]);
 
+it('writes nothing down for a voice that nobody has named: an older server that is put back gives it to the apps as it is, and the phone reads only names', function () {
+    ($this->name)(['Speaker 1' => 'Ahmed', 'Speaker 2' => 'Sara', 'Client' => 'Jane']);
+    $written = fn (): string => (string) DB::table('capture_sessions')->where('id', $this->session->id)->value('speaker_names');
+
+    ($this->improve)();
+    expect($written())->toBe('{"Client":"Jane"}')->and(array_column(($this->asks)()['voices'], 'label'))->toBe(['Speaker 2', 'Speaker 1']);
+    ($this->name)(['Speaker 2' => 'Ahmed']);
+    expect($written())->toBe('{"Client":"Jane","Speaker 2":"Ahmed"}')->and(array_column(($this->asks)()['voices'], 'label'))->toBe(['Speaker 1']);
+    ($this->useVersion)($this->first);
+    ($this->improve)();
+    expect($written())->toBe('{"Client":"Jane"}');
+});
+
 it('gives a version that is chosen again its own names, and asks nobody twice', function () {
     ($this->name)(['Speaker 1' => 'Ahmed', 'Speaker 2' => 'Sara']);
     $better = ($this->improve)();
@@ -196,18 +209,21 @@ it('offers every name when the number of voices is another one', function (array
 })->with([
     'three that become two' => [['Speaker 1', 'Speaker 2', 'Speaker 3'], ['Speaker 1' => 'Ahmed', 'Speaker 2' => 'Sara', 'Speaker 3' => 'Omar'], ['Speaker 1', 'Speaker 2'], ['Speaker 1', 'Speaker 2']],
     'one that becomes two' => [['Speaker'], ['Speaker' => 'Ahmed'], ['Speaker 1', 'Speaker 2'], ['Speaker 1', 'Speaker 2']],
-    'two that become one' => [['Speaker 1', 'Speaker 2'], ['Speaker 1' => 'Ahmed', 'Speaker 2' => 'Sara'], ['Speaker'], ['Speaker']],
+    // "Speaker" alone: the engine did not tell them apart, and one name would stand at the words of both.
+    'two that are not told apart any more' => [['Speaker 1', 'Speaker 2'], ['Speaker 1' => 'Ahmed', 'Speaker 2' => 'Sara'], ['Speaker'], []],
+    'two that become one' => [['Speaker 1', 'Speaker 2'], ['Speaker 1' => 'Ahmed', 'Speaker 2' => 'Sara'], ['Speaker 1'], ['Speaker 1']],
     'a version without a word' => [['Speaker 1', 'Speaker 2'], ['Speaker 1' => 'Ahmed', 'Speaker 2' => 'Sara'], [], []],
 ]);
 
 describe('the names a project remembers', function () {
     beforeEach(fn () => $this->project->update(['speaker_names' => ['Speaker 1' => 'Ahmed', 'Me' => 'Sam']]));
 
-    it('are not put on another version either: they wait as answers, and stand in the first one as before', function () {
-        expect(($this->names)())->toEqual(['Speaker 1' => 'Ahmed', 'Me' => 'Sam']);
+    it('are put on no version by themselves: they wait as answers, and stand where somebody gave them', function () {
+        expect(($this->names)())->toBe(['Me' => 'Sam'])->and(($this->asks)()['names'])->toBe(['Ahmed', 'Sam']);
+        ($this->name)(['Speaker 1' => 'Ahmed']);
 
         $better = ($this->improve)();
-        expect(($this->names)())->toBe(['Me' => 'Sam'])->and(($this->asks)()['names'])->toBe(['Ahmed'])->and(($this->reads)($better)[1])->toBe('Speaker 1: That is too much.')
+        expect(($this->names)())->toBe(['Me' => 'Sam'])->and(($this->asks)()['names'])->toBe(['Ahmed', 'Sam'])->and(($this->reads)($better)[1])->toBe('Speaker 1: That is too much.')
             ->and(($this->reads)($this->first)[0])->toBe('Ahmed: The price is 4,000.');
 
         ($this->useVersion)($this->first);
@@ -217,7 +233,7 @@ describe('the names a project remembers', function () {
     it('do not come back at a voice whose name somebody took away again', function () {
         ($this->name)(['Speaker 1' => 'Omar']);
         ($this->name)(['Speaker 1' => '']);
-        expect(($this->names)())->toEqual(['Speaker 1' => 'Ahmed', 'Me' => 'Sam']); // in the first version as it always was
+        expect(($this->names)())->toBe(['Me' => 'Sam'])->and(array_column(($this->asks)()['voices'], 'label'))->toBe(['Speaker 2']); // nobody is asked about it again
 
         ($this->improve)();
         ($this->name)(['Speaker 1' => 'Sara', 'Speaker 2' => 'Ahmed']);

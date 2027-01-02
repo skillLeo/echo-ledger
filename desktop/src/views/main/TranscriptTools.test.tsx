@@ -90,7 +90,7 @@ describe("editing tools (B7)", () => {
     expect(screen.getByLabelText("Name for Me")).toHaveValue("Sam");
     fireEvent.change(screen.getByLabelText("Name for Me"), { target: { value: "  " } });
     fireEvent.change(screen.getByLabelText("Name for Client"), { target: { value: " Jane " } });
-    fireEvent.click(screen.getByLabelText(/next recordings/));
+    fireEvent.click(screen.getByLabelText(/Remember these names/));
     fireEvent.click(screen.getByRole("button", { name: "Save names" }));
     await waitFor(() => expect(onClose).toHaveBeenCalled());
     expect(onSave).toHaveBeenCalledWith({ Me: "", Client: "Jane" }, true);
@@ -98,7 +98,7 @@ describe("editing tools (B7)", () => {
 
   it("hides the remember option without a client", () => {
     render(<SpeakersPanel segments={said("Speaker")} heard="en" names={{}} failed={false} onReload={vi.fn()} hasClient={false} onSave={vi.fn(async () => "saved" as const)} onClose={vi.fn()} />);
-    expect(screen.queryByLabelText(/next recordings/)).not.toBeInTheDocument();
+    expect(screen.queryByLabelText(/Remember these names/)).not.toBeInTheDocument();
   });
 
   it("speakers: no fields and no Save before the names are read, Try again when they could not be, then only what changed (BW-123)", async () => {

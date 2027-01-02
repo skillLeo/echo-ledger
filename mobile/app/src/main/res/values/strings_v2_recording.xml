@@ -156,6 +156,10 @@
     <string name="v2_rec_notify_set">You will get a notification when it is ready.</string>
     <string name="v2_rec_no_audio_title">No audio</string>
     <string name="v2_rec_no_audio_body">Nothing was heard in this recording, so there is nothing to play or transcribe. Run the capture test to find out why, then delete it.</string>
+    <string name="v2_rec_only_words_sent">Only the transcript of this recording was sent to you, not its audio.</string>
+    <string name="v2_rec_audio_not_there">Audio is not available (still uploading, deleted, or retention expired).</string>
+    <string name="v2_rec_no_file">No audio in this recording</string>
+    <string name="v2_rec_no_longer_there">This recording is no longer available.</string>
     <string name="v2_rec_capture_test">Run capture test</string>
     <string name="v2_rec_failed_title">Transcription failed</string>
     <string name="v2_rec_fail_no_audio">No audio was captured in this recording. Check Setup (the helper must be running) and record again.</string>

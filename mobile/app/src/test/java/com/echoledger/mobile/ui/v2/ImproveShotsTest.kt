@@ -86,7 +86,10 @@ class ImproveShotsTest : ScreenTest() {
             "/api/sessions/${ServerFixtures.SESSION_ID}",
             FakeServer.json(200, ServerFixtures.sessionDetail(playbackUrl = null))
         )
-        server.on("GET", "/api/library", FakeServer.json(200, ServerFixtures.libraryPage(emptyList())))
+        // The person's own recording: of one that was sent the page would say why it has no sound.
+        val mine = ServerFixtures.libraryItem(ServerFixtures.SESSION_ID)
+        server.on("GET", "/api/library", FakeServer.json(200, ServerFixtures.libraryPage(listOf(mine))))
+        runBlocking { app.graph.library.refresh() }
         server.on(
             "GET",
             "/api/sessions/.+/versions",

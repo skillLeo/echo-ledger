@@ -1080,7 +1080,7 @@ class ViewCaptureSession extends ViewRecord
                 ...array_map(fn (string $label, int $i): TextInput => TextInput::make("names.{$i}")
                     ->label(__('Name for “:label”', ['label' => $label]))->placeholder($label)->maxLength(TranscriptEditor::MAX_SPEAKER_CHARS),
                     $this->speakerLabels(), array_keys($this->speakerLabels())),
-                Toggle::make('remember')->label(__('Use these names for this project’s next recordings'))
+                Toggle::make('remember')->label(__('Remember these names for this project'))
                     ->visible(fn (): bool => $this->session()->client !== null),
             ])
             ->action(function (array $data): void {

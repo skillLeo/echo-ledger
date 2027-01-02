@@ -1,6 +1,6 @@
 
 
-        {{-- "Who is who?" (App\Services\VoiceNames): another version of the text took the place of the one with the names, and it can count the voices the other way round. One press names a voice; the others say "Speaker 1" meanwhile. --}}
+        {{-- "Who is who?" (App\Services\VoiceNames): voices that nobody has named, when another version of the text took the place of the one with the names, and it can count them the other way round, or when the project knows names. One press names a voice; the others say "Speaker 1" meanwhile. --}}
         <style>
             .el-player .el-voices { display: grid; gap: var(--el-space-12); padding: var(--el-space-12) var(--el-space-16); border-radius: var(--el-radius-lg); background: var(--el-active); font-size: var(--el-text-body-size); }
             .el-player .el-voices p { margin: 0; }
@@ -16,7 +16,9 @@
         </style>
         <template x-if="d.who">
             <section class="el-voices" aria-labelledby="el-voices-title" data-who-is-who>
-                <p><strong id="el-voices-title">{{ __('Who is who?') }}</strong><br>{{ __('This is another version of the text, and it may count the voices in another order. Choose the name for each voice.') }}</p>
+                <p><strong id="el-voices-title">{{ __('Who is who?') }}</strong><br>
+                    <span x-show="! d.who.first">{{ __('This is another version of the text, and it may count the voices in another order. Choose the name for each voice.') }}</span>
+                    <span x-show="d.who.first">{{ __('These names are remembered for this project. Choose the name for each voice.') }}</span></p>
                 <template x-for="v in d.who.voices" :key="'who' + v.label">
                     <div class="el-voice" role="group" :aria-label="v.label">
                         <span><strong x-text="v.label"></strong> <span class="el-time" x-text="clock(v.at_ms)"></span></span>

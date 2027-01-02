@@ -22,6 +22,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -35,6 +36,7 @@ import com.echoledger.mobile.R
 import com.echoledger.mobile.core.StorageRules
 import com.echoledger.mobile.data.FreeUpDto
 import com.echoledger.mobile.data.FreeUpItemDto
+import com.echoledger.mobile.data.SoundKept
 import com.echoledger.mobile.data.StorageInfoDto
 import com.echoledger.mobile.ui.v2.components.EchoButton
 import com.echoledger.mobile.ui.v2.components.EchoButtonKind
@@ -49,6 +51,7 @@ import com.echoledger.mobile.ui.v2.components.EchoSelect
 import com.echoledger.mobile.ui.v2.components.EchoSettingRow
 import com.echoledger.mobile.ui.v2.components.EchoSkeletonBlock
 import com.echoledger.mobile.ui.v2.components.LocalPageMargin
+import com.echoledger.mobile.ui.v2.shell.VmMessages
 import com.echoledger.mobile.ui.v2.theme.EchoV2
 import com.echoledger.mobile.ui.v2.tokens.EchoTokens
 
@@ -348,7 +351,33 @@ fun FreeUpBody(
  * Restore audio; once the Trash let go of it, that it was deleted for good, without the button.
  */
 @Composable
-fun AudioTrashLine(gone: Boolean, restoring: Boolean, onRestore: () -> Unit, modifier: Modifier = Modifier) {
+fun AudioTrashLine(gone: Boolean, restoring: Boolean, onRestore: () -> Unit, modifier: Modifier = Modifier) =
+    PlayerPlaceLine(EchoIcons.Delete, stringResource(if (gone) R.string.sto_audio_gone else R.string.sto_audio_trash), modifier) {
+        if (!gone) EchoButton(stringResource(R.string.sto_restore), onRestore, kind = EchoButtonKind.Quiet, loading = restoring)
+    }
+
+/**
+ * In the player's place of a recording somebody sent, where there is nothing to play: only its words were sent (a film
+ * somebody imported gives no sound to anybody else), the sender's audio is in the Trash or deleted for good, or it is not
+ * there (yet). The same words as Problems.noSound.
+ */
+@Composable
+fun NoSoundLine(sound: SoundKept, modifier: Modifier = Modifier) = when (sound) {
+    SoundKept.Stored -> PlayerPlaceLine(EchoIcons.Transcribe, stringResource(R.string.v2_rec_only_words_sent), modifier)
+    SoundKept.Trash -> PlayerPlaceLine(EchoIcons.Delete, stringResource(R.string.sto_audio_trash), modifier)
+    SoundKept.Gone -> PlayerPlaceLine(EchoIcons.Delete, stringResource(R.string.sto_audio_gone), modifier)
+    SoundKept.None, SoundKept.NoFile -> PlayerPlaceLine(EchoIcons.MicOff, stringResource(R.string.v2_rec_audio_not_there), modifier)
+}
+
+/** In the same place when only its words came: what went wrong with the rest ([problem], the words of Problems), with Try again. */
+@Composable
+fun NoAnswerLine(problem: String, modifier: Modifier = Modifier, onAgain: () -> Unit) =
+    PlayerPlaceLine(EchoIcons.Error, VmMessages.localize(LocalContext.current.resources, problem), modifier) {
+        EchoButton(stringResource(R.string.v2_try_again), onAgain, kind = EchoButtonKind.Quiet)
+    }
+
+@Composable
+private fun PlayerPlaceLine(icon: ImageVector, words: String, modifier: Modifier, action: @Composable () -> Unit = {}) {
     val c = EchoV2.colors
     Column(modifier.fillMaxWidth().background(c.bgSurface)) {
         EchoDivider()
@@ -365,14 +394,14 @@ fun AudioTrashLine(gone: Boolean, restoring: Boolean, onRestore: () -> Unit, mod
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(EchoTokens.Space.s12)
         ) {
-            Icon(EchoIcons.Delete, null, Modifier.size(EchoTokens.Icon.md), tint = c.textSecondary)
+            Icon(icon, null, Modifier.size(EchoTokens.Icon.md), tint = c.textSecondary)
             Text(
-                stringResource(if (gone) R.string.sto_audio_gone else R.string.sto_audio_trash),
+                words,
                 style = EchoV2.type.meta,
                 color = c.textSecondary,
                 modifier = Modifier.weight(1f).padding(vertical = EchoTokens.Space.s12)
             )
-            if (!gone) EchoButton(stringResource(R.string.sto_restore), onRestore, kind = EchoButtonKind.Quiet, loading = restoring)
+            action()
         }
     }
 }
