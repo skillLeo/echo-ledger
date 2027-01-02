@@ -252,7 +252,7 @@ function SubmissionCard({ submission: s, projects, onOpenRecording, onOpenMessag
         </div>
         <Menu label={t("Actions for :name", { name: who })} items={() => menu} button={{ variant: "quiet", size: "sm", icon: Icons.MoreIcon }} />
       </header>
-      {body.length > 0 ? <div className="el-message" aria-labelledby={heading}>{body}</div> : <p className="el-secondary el-caption">{t("No message, only files.")}</p>}
+      {body.length > 0 ? <div className="el-message" data-ptr="text" aria-labelledby={heading}>{body}</div> : <p className="el-secondary el-caption">{t("No message, only files.")}</p>}
       {s.message_cut && (
         <div className="el-submission__whole">
           <Button variant="quiet" size="sm" loading={opening} loadingLabel={t("Loading…")} onClick={() => void open()}>{t("Show more")}</Button>

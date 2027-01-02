@@ -228,7 +228,7 @@ function LinkPart({ target, links, view, notify, onMade }: {
         <div className="share-made" role="status">
           <div className="share-made-head"><SuccessCheck size={16} /><b className="small">{t("Link made")}</b></div>
           <span className="small muted">{t("Copy it now. It is shown only once.")}</span>
-          <code className="share-url">{made}</code>
+          <code className="share-url" data-ptr="text">{made}</code>
           <button type="button" className="btn" onClick={() => void copy()}><CopyIcon size={14} />{t("Copy link")}</button>
         </div>
       )}

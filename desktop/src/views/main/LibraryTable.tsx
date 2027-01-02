@@ -104,7 +104,7 @@ export function LibraryTable({ groups, columns, collapsed, onToggleGroup, picked
             </tr>
           )}
           {!collapsed.has(group.key) && group.items.map((item) => (
-            <tr key={item.id} data-row={item.id} className={`lib-row ${item.id === selected ? "selected" : ""} ${item.id === cursor ? "cursor" : ""} ${selecting && picked.has(item.id) ? "picked" : ""}`}
+            <tr key={item.id} data-row={item.id} data-ptr="click" className={`lib-row ${item.id === selected ? "selected" : ""} ${item.id === cursor ? "cursor" : ""} ${selecting && picked.has(item.id) ? "picked" : ""}`}
               aria-selected={selecting ? picked.has(item.id) : item.id === selected} onPointerDown={(e) => onPointerDown(e, item)}
               onClick={(e) => {
                 if (dragJustEnded() || (e.target as HTMLElement).closest(".row-menu")) return;

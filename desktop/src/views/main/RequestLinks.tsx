@@ -153,7 +153,7 @@ export function RequestLinksSheet({ projects, projectId = null, focusId = null, 
       {made && (
         <div className="share-made" role="status">
           <span className="small muted">Copy it now. It is shown only once.</span>
-          <code className="share-url">{made}</code>
+          <code className="share-url" data-ptr="text">{made}</code>
           <button type="button" className="btn" onClick={() => void copy()}><CopyIcon size={14} />Copy link</button>
         </div>
       )}

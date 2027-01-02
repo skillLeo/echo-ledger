@@ -35,7 +35,7 @@ export function FloatingTab({ name, size, onSize, shown, share, onShare, keys, p
   // Its parts take clicks only while it shows: hidden, the window lets them through to the app below.
   const hit = shown || undefined;
   return (
-    <div className="el-ftab" role="toolbar" aria-label={name} data-shown={shown} data-hit={onGrab ? hit : undefined} data-testid="floating-tab" onPointerDown={onGrab}>
+    <div className="el-ftab" data-ptr={onGrab && "grab"} role="toolbar" aria-label={name} data-shown={shown} data-hit={onGrab ? hit : undefined} data-testid="floating-tab" onPointerDown={onGrab}>
       <span className="el-ftab__name">{name}</span>
       <div className="el-ftab__sizes" role="group" aria-label={t("Window size")}>
         {FLOAT_SIZES.map((s) => {

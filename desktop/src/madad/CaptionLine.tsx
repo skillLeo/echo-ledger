@@ -227,7 +227,7 @@ export const CaptionLine = memo(function CaptionLine({ line, who, under, onSeen,
   const big = <BigRow row={line.big} local={line.localDigits} letters={line.letters} />;
   const open = ({ target }: MouseEvent) => !(target as Element).closest("button") && window.getSelection()?.isCollapsed !== false && onOpen?.();
   return (
-    <div {...onTheLine} className={cls} data-opens={onOpen && ""} onClick={onOpen && open} data-big-dir={langProps(line.big.lang).dir} data-gone={line.gone ? "" : undefined} aria-hidden={line.gone || undefined}>
+    <div {...onTheLine} className={cls} data-opens={onOpen && ""} data-ptr={onOpen && "click"} onClick={onOpen && open} data-big-dir={langProps(line.big.lang).dir} data-gone={line.gone ? "" : undefined} aria-hidden={line.gone || undefined}>
       {who ? <div className="mdw-top">{who}{small}</div> : smallFirst ? small : big}
       {who || smallFirst ? big : small}
       {line.was && !line.gone && <WasRow was={line.was} lang={line.uiLang} local={line.localDigits} onSeen={onSeen} />}

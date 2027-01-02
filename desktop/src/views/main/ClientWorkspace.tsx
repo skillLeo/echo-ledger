@@ -539,7 +539,7 @@ function Memory({ ws, clientId, notify, onChange, onOpenRecording }: {
                 <div key={line.id} className="memory-line">
                   {/* A pinned line's mark at rest, as on the web: a small pin, read as "Pinned:" before the text. */}
                   {line.pinned && <span className="memory-pinned"><PinIcon size={14} /><span className="sr-only">Pinned: </span></span>}
-                  <span className="memory-text" dir="auto">{line.text}</span>
+                  <span className="memory-text" data-ptr="text" dir="auto">{line.text}</span>
                   {line.source?.type === "call" && line.source.id && (
                     <button type="button" className="btn text compact" title="Play the moment in the call"
                       onClick={() => line.source?.id && onOpenRecording(line.source.id, line.source.at_ms ?? 0)}>
@@ -841,7 +841,7 @@ function Ask({ ws, clientId, onOpenRecording }: { ws: Workspace; clientId: strin
       {error && <div className="notice error" role="alert" style={{ marginTop: 12 }}>{error}</div>}
       {asking && <div className="row small muted" role="status" style={{ marginTop: 12 }}><span className="spinner" aria-hidden="true" />Reading the calls and files…</div>}
       {answer && !asking && (
-        <div className="ask-answer" aria-live="polite">
+        <div className="ask-answer" data-ptr="text" aria-live="polite">
           <div className="small muted" style={{ marginBottom: 6 }}>{answer.question}</div>
           <p dir="auto">{answer.data.answer}</p>
           {answer.data.citations.length > 0 && (

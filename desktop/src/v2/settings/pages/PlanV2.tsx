@@ -157,7 +157,7 @@ function RequestCardV2({ e, request, onOpen, onPay, onReceipt, onCancel, onAgain
   const cards: Record<string, Shape> = {
     awaiting_payment: {
       title: t(":plan requested", { plan: name }), tag: t("Waiting for payment"),
-      body: <p dir={lineDir(send)}>{request.reference_code ? withParts(send, { reference: <span className="el-mono" dir="ltr">{request.reference_code}</span> }) : send}</p>,
+      body: <p dir={lineDir(send)}>{request.reference_code ? withParts(send, { reference: <span className="el-mono" data-ptr="text" dir="ltr">{request.reference_code}</span> }) : send}</p>,
       primary: [t("Payment details"), onPay], secondary: [t("Cancel request"), onCancel, true],
     },
     in_review: {

@@ -41,7 +41,7 @@ export function ScreenThumb({ screen, onOpen }: { screen: ScreenMoment; onOpen: 
   const label = screenLabel(screen);
   const about = screen.description?.trim();
   return (
-    <button type="button" className="el-screen-thumb" onClick={onOpen}
+    <button type="button" className="el-screen-thumb" data-ptr="zoom" onClick={onOpen}
       aria-label={about ? t("Screen :index · :time: :about", { index: screen.index, time: timestamp(screen.at_ms), about }) : label}>
       <span className="el-screen-thumb__picture" aria-hidden="true">
         {src ? <img src={src} alt="" /> : failed ? <Icon icon={Icons.ScreenIcon} size="md" /> : <span className="el-skeleton el-screen-thumb__wait" />}

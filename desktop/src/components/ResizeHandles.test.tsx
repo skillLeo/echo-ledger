@@ -3,9 +3,13 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { fireEvent, render } from "@testing-library/react";
-import { EDGES, ResizeHandles } from "./ResizeHandles";
+import { EDGE_SIGNS, EDGES, ResizeHandles } from "./ResizeHandles";
 
 const css = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "..", "styles.css"), "utf8");
+const pointers = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "..", "pointers.css"), "utf8");
+/** The cursor that pointers.css gives a sign: at rest (`[data-ptr]`), and on everything while it is pulled (`html[data-pull] *`). */
+const cursorOf = (selector: string) => new RegExp(`${selector.replace(/[[\]*]/g, "\\$&")} \\{ cursor: ([a-z-]+) !important; \\}`).exec(pointers)?.[1];
+const pulled = () => document.documentElement.dataset.pull;
 const CURSORS = { n: "ns-resize", s: "ns-resize", e: "ew-resize", w: "ew-resize", ne: "nesw-resize", sw: "nesw-resize", nw: "nwse-resize", se: "nwse-resize" } as const;
 
 describe("ResizeHandles", () => {
@@ -16,63 +20,62 @@ describe("ResizeHandles", () => {
   });
 
   afterEach(() => {
-    delete document.documentElement.dataset.resizing;
+    fireEvent.pointerUp(window);
   });
 
   it("puts a handle on every edge and corner, each with its own resize cursor", () => {
     const onResize = vi.fn();
     const { container } = render(<ResizeHandles onResize={onResize} />);
     expect(Array.from(container.querySelectorAll<HTMLElement>(".resize-handle")).map((h) => h.dataset.edge)).toEqual([...EDGES]);
-    const inside = document.body.appendChild(document.createElement("span"));
     for (const edge of EDGES) {
       const handle = container.querySelector<HTMLElement>(`[data-edge='${edge}']`)!;
-      expect(getComputedStyle(handle).cursor, edge).toBe(CURSORS[edge]);
+      expect(handle.dataset.ptr, edge).toBe(EDGE_SIGNS[edge]);
+      expect(cursorOf(`[data-ptr="${handle.dataset.ptr}"]`), edge).toBe(CURSORS[edge]);
       fireEvent.pointerDown(handle, { button: 0 });
       expect(onResize).toHaveBeenLastCalledWith(edge);
       // Its arrows on everything while it is pulled (the window moves under the pointer), and none after.
-      expect(getComputedStyle(inside).cursor, edge).toBe(CURSORS[edge]);
+      expect(cursorOf(`html[data-pull="${pulled()}"] *`), edge).toBe(CURSORS[edge]);
       fireEvent.pointerUp(window);
-      expect(getComputedStyle(inside).cursor, edge).not.toBe(CURSORS[edge]);
+      expect(pulled(), edge).toBeUndefined();
     }
-    inside.remove();
   });
 
   it("keeps the pulled edge's cursor everywhere until the press ends", () => {
     const { container } = render(<ResizeHandles onResize={() => undefined} />);
     fireEvent.pointerDown(container.querySelector("[data-edge='nw']")!, { button: 0 });
-    expect(document.documentElement.dataset.resizing).toBe("nw");
+    expect(pulled()).toBe("nwse");
     fireEvent.pointerUp(window);
-    expect(document.documentElement.dataset.resizing).toBeUndefined();
+    expect(pulled()).toBeUndefined();
     fireEvent.pointerDown(container.querySelector("[data-edge='s']")!, { button: 0 });
     fireEvent.pointerCancel(window);
-    expect(document.documentElement.dataset.resizing).toBeUndefined();
+    expect(pulled()).toBeUndefined();
     fireEvent.pointerDown(container.querySelector("[data-edge='e']")!, { button: 2 });
-    expect(document.documentElement.dataset.resizing, "a right-click resizes nothing").toBeUndefined();
+    expect(pulled(), "a right-click resizes nothing").toBeUndefined();
   });
 
   it("forgets the pulled edge when the window loses the press: blur, lost capture or the next press", () => {
     const { container } = render(<ResizeHandles onResize={() => undefined} />);
-    const pull = (edge: string) => {
+    const pull = (edge: (typeof EDGES)[number]) => {
       fireEvent.pointerDown(container.querySelector(`[data-edge='${edge}']`)!, { button: 0 });
-      expect(document.documentElement.dataset.resizing, "the press itself keeps it").toBe(edge);
+      expect(pulled(), "the press itself keeps it").toBe(EDGE_SIGNS[edge]);
     };
     pull("n");
     const button = document.body.appendChild(document.createElement("button"));
     fireEvent.blur(button);
-    expect(document.documentElement.dataset.resizing, "a button inside losing focus is not the window's").toBe("n");
+    expect(pulled(), "a button inside losing focus is not the window's").toBe("ns");
     button.remove();
     fireEvent.blur(window);
-    expect(document.documentElement.dataset.resizing).toBeUndefined();
+    expect(pulled()).toBeUndefined();
     pull("se");
     fireEvent(container.querySelector("[data-edge='se']")!, new Event("lostpointercapture", { bubbles: false }));
-    expect(document.documentElement.dataset.resizing).toBeUndefined();
+    expect(pulled()).toBeUndefined();
     pull("w");
     fireEvent.pointerDown(document.body, { button: 0 });
-    expect(document.documentElement.dataset.resizing).toBeUndefined();
+    expect(pulled()).toBeUndefined();
     pull("ne");
     pull("sw");
     fireEvent.pointerUp(window);
-    expect(document.documentElement.dataset.resizing, "a second press's end ends both").toBeUndefined();
+    expect(pulled(), "a second press's end ends both").toBeUndefined();
   });
 
   it("are wide enough to find on every side, and the corners clear of the ×", () => {

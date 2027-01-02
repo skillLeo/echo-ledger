@@ -105,6 +105,16 @@ export function columnsMenu(columns: readonly Column[], onChange: (c: Column[]) 
   }));
 }
 
+/**
+ * The whole row opens its recording, not only the name: a press beside it goes to the name's own button, with its keys and
+ * its count, so there is one way to open. Not one on another control of the row, and not the end of picking words.
+ */
+function pressRow(e: MouseEvent<HTMLTableRowElement>) {
+  if ((e.target as Element).closest("button, a, input, label, .el-table__actions") || window.getSelection()?.isCollapsed === false) return;
+  const { shiftKey, metaKey, ctrlKey, altKey, detail } = e;
+  e.currentTarget.querySelector(".el-table__open")?.dispatchEvent(new window.MouseEvent("click", { bubbles: true, cancelable: true, shiftKey, metaKey, ctrlKey, altKey, detail }));
+}
+
 export function LibraryTable({ groups, columns, collapsed, onFold, selecting, picked, onRow, onRowMenu, onRowPointerDown, rowActions, recovered, viewsOf, onPick, onPickAll, again }: {
   /** A checkbox before each row that picks it (the Library: no Select button); Shift ticks the range. */
   onPick?: (item: LibraryItem, e: MouseEvent<HTMLInputElement>) => void;
@@ -166,7 +176,7 @@ export function LibraryTable({ groups, columns, collapsed, onFold, selecting, pi
               const on = picked.has(item.id);
               return (
                 <tr key={item.id} className={`el-table__row${on ? " el-table__row--picked" : ""}${selecting ? " el-table__row--picking" : ""}`}
-                  onContextMenu={(e) => { e.preventDefault(); onRowMenu(item, e); }}>
+                  data-ptr="click" onClick={pressRow} onContextMenu={(e) => { e.preventDefault(); onRowMenu(item, e); }}>
                   {onPick && (
                     <td className="el-table__pick">
                       <PickBox checked={on} label={t("Select :name", { name })} onClick={(e) => onPick(item, e)} />

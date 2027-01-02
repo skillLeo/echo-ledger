@@ -542,15 +542,23 @@ export function CallNotesV2({ sessionId, onSeek, say }: { sessionId: string; onS
                 {section.items.map((item, i) => {
                   const at = item.at_ms ?? null;
                   const change = item.kind ? changeWord(item.kind) : null;
+                  const said = (when: string) => (
+                    <>
+                      <span className="el-num el-caption el-secondary">{when}</span>
+                      {change && <Badge tone={item.kind === "remove" ? "danger" : "neutral"}>{change}</Badge>}
+                      <span dir="auto">{item.text}</span>
+                      {item.verify && <Badge tone="warning">{t("Verify")}</Badge>}
+                    </>
+                  );
                   return (
                     <li key={i}>
-                      <button type="button" className="el-notes__line" disabled={at === null} onClick={() => at !== null && onSeek(at)}
-                        aria-label={at !== null ? t(":text · Play from :time", { text: change ? `${change}: ${item.text}` : item.text, time: timestamp(at) }) : undefined}>
-                        <span className="el-num el-caption el-secondary">{at !== null ? timestamp(at) : ""}</span>
-                        {change && <Badge tone={item.kind === "remove" ? "danger" : "neutral"}>{change}</Badge>}
-                        <span dir="auto">{item.text}</span>
-                        {item.verify && <Badge tone="warning">{t("Verify")}</Badge>}
-                      </button>
+                      {at !== null ? (
+                        <button type="button" className="el-notes__line" onClick={() => onSeek(at)}
+                          aria-label={t(":text · Play from :time", { text: change ? `${change}: ${item.text}` : item.text, time: timestamp(at) })}>{said(timestamp(at))}</button>
+                      ) : (
+                        // No moment to play from: words to read and to copy, not a button that does nothing.
+                        <div className="el-notes__line el-notes__line--words" data-ptr="text">{said("")}</div>
+                      )}
                     </li>
                   );
                 })}

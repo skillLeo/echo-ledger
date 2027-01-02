@@ -1371,14 +1371,14 @@ export function LibraryView({ notify, focus = null, onFocusHandled, openRequest 
     if (found.length > 0 || fixes.length > 0) {
       const line = inView !== null ? viewLine(inView) : heardLine(s.text, s.words);
       const words = (from: number, to: number) => piecesOf(line.text, from, to, line.unsure).map((p) => (p.mark === undefined ? p.text : (
-        <span key={p.from} className="word uncertain" title={UNSURE_WORD}
+        <span key={p.from} className="word uncertain" data-ptr={p.mark && playbackUrl ? "click" : "help"} title={UNSURE_WORD}
           onClick={p.mark && playbackUrl ? (e) => { e.stopPropagation(); seek(p.mark!.start_ms); } : undefined}>{p.text}</span>
       )));
       const search = (from: number, to: number) => piecesOf(line.text, from, to, found).map((p) => (p.mark === undefined ? <Fragment key={p.from}>{words(p.from, p.to)}</Fragment> : (
         <mark key={p.from} className={`find-hit ${p.mark === currentMatch ? "current" : ""}`}>{words(p.from, p.to)}</mark>
       )));
       return piecesOf(line.text, 0, line.text.length, fixes).map((p) => (p.mark === undefined ? <Fragment key={p.from}>{search(p.from, p.to)}</Fragment> : (
-        <span key={p.from} className="suggest-mark" title={`Suggested: ${p.mark.to}${p.mark.reason ? ` (${p.mark.reason})` : ""}`} aria-expanded={openSuggestion === p.mark.id}
+        <span key={p.from} className="suggest-mark" data-ptr="click" title={`Suggested: ${p.mark.to}${p.mark.reason ? ` (${p.mark.reason})` : ""}`} aria-expanded={openSuggestion === p.mark.id}
           onClick={(e) => { e.stopPropagation(); setOpenSuggestion(openSuggestion === p.mark!.id ? null : p.mark!.id); }}>{search(p.from, p.to)}</span>
       )));
     }
@@ -1390,7 +1390,7 @@ export function LibraryView({ notify, focus = null, onFocusHandled, openRequest 
         const className = ["word", i === activeSegment && wi === activeWordIndex ? "on" : "", doubt ? "uncertain" : ""].filter(Boolean).join(" ");
         return (
           <span key={wi}>
-            <span className={className} title={doubt ? UNSURE_WORD : undefined}
+            <span className={className} data-ptr={doubt ? (playbackUrl ? "click" : "help") : undefined} title={doubt ? UNSURE_WORD : undefined}
               onClick={doubt && playbackUrl ? (e) => { e.stopPropagation(); seek(w.start_ms); } : undefined}>{w.text}</span>
             {wi < s.words!.length - 1 ? " " : ""}
           </span>
@@ -1885,7 +1885,7 @@ export function LibraryView({ notify, focus = null, onFocusHandled, openRequest 
                           const line = playbackUrl ? (
                             <button key={i} type="button" className={`${className} seekable`} aria-current={playing} data-seg={i} onClick={() => seek(s.start_ms)}>{cells}</button>
                           ) : (
-                            <div key={i} className={className} data-seg={i}>{cells}</div>
+                            <div key={i} className={className} data-ptr="text" data-seg={i}>{cells}</div>
                           );
                           const shots = screensAfter.get(i);
                           const below = shots ? <LineScreens key={`screens-${i}`} screens={shots} onOpen={openScreen} /> : null;
