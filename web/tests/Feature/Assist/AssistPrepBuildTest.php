@@ -184,10 +184,18 @@ describe('an answer in the person\'s own words', function () {
         expect(($this->again)([])[0])->toBe([$this->mine]);
     });
 
-    it('stands behind its question as before, whatever its capitals, and once when our AI gives it to another question', function () {
+    it('stands behind its question as before, whatever its capitals, and takes the place of a question that our AI gave its words to', function () {
         expect(($this->again)([($this->asked)('Why this job?'), ($this->asked)('How big was  your ROUTE?')])[0])
             ->toBe([['Why this job?', 'The words of our AI.', false], ['How big was  your ROUTE?', 'Forty shops, every week.', true]])
-            ->and(($this->again)([($this->asked)('What was your route?', 'Forty shops,  every week.')])[0])->toBe([['What was your route?', 'Forty shops, every week.', true]]);
+            ->and(($this->again)([($this->asked)('What was your route?', 'Forty shops,  every week.')])[0])->toBe([['How big was  your ROUTE?', 'Forty shops, every week.', true]]);
+    });
+
+    it('never stands at another question, though the words are the same', function () {
+        $this->prepApi->postJson("/api/assist/preps/{$this->prepId}/answers/2", ['text' => 'Forty shops, every week.'])->assertOk();
+
+        // The first own question is left out, the second one is there: no answer moves over to it, and a question of our AI gets no "Your words".
+        expect(($this->again)([($this->asked)('Have you used SAP?'), ($this->asked)('Did you travel much?', 'Forty shops, every week.'), ($this->asked)('Why this job?')])[0])
+            ->toBe([['Have you used SAP?', 'Forty shops, every week.', true], $this->mine, ['Why this job?', 'The words of our AI.', false]]);
     });
 
     it('takes the place of the last questions of our AI, when there are twelve', function () {

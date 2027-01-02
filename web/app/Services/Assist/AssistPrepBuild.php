@@ -250,8 +250,8 @@ final class AssistPrepBuild
 
     /**
      * [$result] with each answer that the person wrote, as written: [$was] has the questions that stood there until now. It stands behind its
-     * question, or behind the one that our AI gave these words to. Else its own question comes back in front of the others, and the last
-     * ones of our AI go when there are too many.
+     * own question. When our AI left that out it comes back: in the place of one that our AI gave these words to, else in front of the
+     * others, and the last ones of our AI go when there are too many.
      *
      * @param  array<string, mixed>  $result  as clean() gives it
      * @param  list<array<string, mixed>>  $was
@@ -261,14 +261,14 @@ final class AssistPrepBuild
     {
         $is = static fn (mixed $one, mixed $other): bool => mb_strtolower(Str::squish((string) $one)) === mb_strtolower(Str::squish((string) $other));
         [$questions, $back] = [$result['questions'], []];
+        $left = [];
         foreach (array_filter($was, static fn (array $question): bool => ($question['own'] ?? false) === true) as $mine) {
-            $at = array_find_key($questions, static fn (array $question): bool => $is($question['q'], $mine['q']))
-                ?? array_find_key($questions, static fn (array $question): bool => ! $question['own'] && $is($question['answer'], $mine['answer']));
-            if ($at === null) {
-                $back[] = $mine;
-            } else {
-                $questions[$at] = [...$questions[$at], 'answer' => $mine['answer'], 'own' => true];
-            }
+            $at = array_find_key($questions, static fn (array $question): bool => $is($question['q'], $mine['q']));
+            $at === null ? $left[] = $mine : $questions[$at] = [...$questions[$at], 'answer' => $mine['answer'], 'own' => true];
+        }
+        foreach ($left as $mine) {
+            $at = array_find_key($questions, static fn (array $question): bool => ! $question['own'] && $is($question['answer'], $mine['answer']));
+            $at === null ? $back[] = $mine : $questions[$at] = $mine;
         }
         while (count($back) + count($questions) > self::QUESTIONS && ($last = array_find_key(array_reverse($questions, true), static fn (array $question): bool => ! $question['own'])) !== null) {
             unset($questions[$last]);
