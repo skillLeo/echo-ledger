@@ -211,24 +211,45 @@ describe("the v2 Activity page", () => {
     expect(say).toHaveBeenCalledWith("Restored. It uploads now and shows in the Library.");
   });
 
-  it("the server's own problem is red until it is over, read or not, and its second line may wrap: it ends with what to do", async () => {
-    const problem = { kind: "server_problem", session_id: null, at: NOW.toISOString(), body: "Sign-up and password mails do not arrive. Open Admin, Settings, Email." };
+  it("the site cannot send mail: red until it is over, read or not; its button opens the mail settings on the website and reads it", async () => {
+    const problem = { kind: "server_problem", session_id: null, at: NOW.toISOString(), body: "Sign-up and password mails do not arrive. On the website: Admin, Settings, Email." };
     respond("activity_list", { data: [
-      { ...problem, id: "m1", title: "EchoLedger cannot send mail", read: false },
-      { ...problem, id: "m2", title: "Read, and still there", read: true },
+      { ...problem, id: "m1", title: "EchoLedger cannot send mail", read: false, opens: "mail_settings" },
+      { ...problem, id: "m2", title: "Read, and still there", read: true, opens: "mail_settings" },
       { ...problem, id: "m3", title: "Fixed: EchoLedger can send mail again", read: true, resolved: true },
+      { ...problem, id: "m4", title: "The mail server was changed", read: true },
       { id: "u1", kind: "upload_failed", title: "Upload failed", body: "", session_id: "s1", read: false, at: NOW.toISOString() },
     ], unread_count: 2 });
+    respond("server_page_open", null);
     await show();
     for (const title of ["EchoLedger cannot send mail", "Read, and still there"]) {
       const sign = row(title).querySelector(".el-row__leading--danger")!;
       expect(sign, `${title}: a red sign`).not.toBeNull();
       expect(sign.querySelector('path[d="M6 6h.01"]'), `${title}: the server's icon in it`).not.toBeNull();
       expect(row(title)).toHaveClass("el-row--meta-2");
-      // Not said by the colour alone: its title and its line say it, and the icon is no word.
       expect(sign).toHaveTextContent("");
+      expect(within(row(title)).getAllByRole("button").map((b) => b.textContent)).toEqual(["Open mail settings"]);
     }
-    for (const title of ["Fixed: EchoLedger can send mail again", "Upload failed"]) expect(row(title).querySelector(".el-row__leading--danger"), title).toBeNull();
+    // Over, or never a fault that lasts (a change somebody made, once it was read): no red, no button.
+    for (const title of ["Fixed: EchoLedger can send mail again", "The mail server was changed"]) {
+      expect(row(title).querySelector(".el-row__leading--danger"), title).toBeNull();
+      expect(within(row(title)).queryByRole("button"), title).toBeNull();
+    }
+    expect(row("Upload failed").querySelector(".el-row__leading--danger")).toBeNull();
+
+    fireEvent.click(within(row("EchoLedger cannot send mail")).getByRole("button", { name: "Open mail settings" }));
+    await act(flushAsync);
+    expect(callsOf("server_page_open")).toEqual([{ page: "admin/settings?tab=email", serverUrl: null }]);
+    expect(callsOf("activity_read")).toEqual([{ ids: ["m1"] }]);
+  });
+
+  it("says so when the browser does not open", async () => {
+    respond("activity_list", { data: [{ id: "m1", kind: "server_problem", title: "EchoLedger cannot send mail", body: "", session_id: null, read: true, at: NOW.toISOString(), opens: "mail_settings" }], unread_count: 0 });
+    fail("server_page_open", "No browser.");
+    const { say } = await show();
+    fireEvent.click(within(row("EchoLedger cannot send mail")).getByRole("button", { name: "Open mail settings" }));
+    await act(flushAsync);
+    expect(say).toHaveBeenCalledWith("No browser.", true);
   });
 
   it("2.0.0-v: the server's own problem (super admins only) shows its words as they are, with the server's icon; fixed, it is done", async () => {

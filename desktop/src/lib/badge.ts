@@ -16,6 +16,16 @@ const MISSED_RECORDING = "missed_recording";
 /** The server lacks what uploads need (2.0.0-v, super admins only): a problem, drawn as the server's. */
 export const SERVER_PROBLEM = "server_problem";
 
+/** The site cannot send mail (2.4.1, super admins only): what puts it right is a page of the website. */
+export function opensMailSettings(item: Pick<ActivityItem, "opens" | "resolved">): boolean {
+  return item.opens === "mail_settings" && !item.resolved;
+}
+
+/** The server's problem in red: while it is not read, and one that lasts (opensMailSettings) until it is over. */
+export function serverIsDown(item: Pick<ActivityItem, "kind" | "read" | "resolved" | "opens">): boolean {
+  return item.kind === SERVER_PROBLEM && !item.resolved && (!item.read || opensMailSettings(item));
+}
+
 /** A problem the person has to look at: the phone's rule (fail, error, problem) and the monthly limit reached. */
 export function isProblem(kind: string | null | undefined): boolean {
   const k = (kind ?? "").toLowerCase();
