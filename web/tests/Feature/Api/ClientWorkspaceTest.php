@@ -216,6 +216,26 @@ describe('the workspace, brief and memory', function () {
         Queue::assertPushed(RefreshClientBriefJob::class, fn (RefreshClientBriefJob $job): bool => $job->force);
     });
 
+    it('keeps what a person saves while the brief is being written, and their text when there is nothing to write it from', function (bool $force) {
+        Queue::fake();
+        $call = clientCall($this, $this->client);
+        app(ClientWorkspace::class)->makeNotes($call);
+        $save = fn (string $goal) => $this->putJson("/api/clients/{$this->client->id}/brief", ['sections' => ['goal' => $goal]])->assertOk();
+        $force ? $save('My first words') : null;
+        $this->ai->duringBrief = fn () => $save('My own words');
+        $brief = app(ClientWorkspace::class)->refreshBrief($this->client, $force);
+        expect($brief->fresh())->edited->toBeTrue()->status->toBe('ready')->sections->toMatchArray(['goal' => 'My own words'])
+            ->and($brief->sections['goal'])->toBe('My own words');
+
+        // Nobody saves meanwhile: a new one takes its place, as the person asked for it.
+        $this->ai->duringBrief = null;
+        expect(app(ClientWorkspace::class)->refreshBrief($this->client, true)->fresh())->edited->toBeFalse()->sections->toMatchArray(['goal' => 'An online shop']);
+
+        $save('My own words');
+        CallNote::query()->delete();
+        expect(app(ClientWorkspace::class)->refreshBrief($this->client, true)->fresh())->edited->toBeTrue()->status->toBe('ready')->sections->toMatchArray(['goal' => 'My own words']);
+    })->with(['the first one' => false, 'Make again' => true]);
+
     it('lets a person add, edit, pin and remove memory lines', function () {
         $id = $this->postJson("/api/clients/{$this->client->id}/memory", ['kind' => 'decision', 'text' => ' Use Stripe '])
             ->assertCreated()->assertJsonPath('data.text', 'Use Stripe')->assertJsonPath('data.source.type', 'user')->json('data.id');

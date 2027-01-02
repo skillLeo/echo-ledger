@@ -742,7 +742,8 @@ final class ClientWorkspace
 
     /**
      * Makes the brief from the client's files, or from its call notes when it has none. An edited brief is kept
-     * unless [$force] (the person asked for a new one).
+     * unless [$force] (the person asked for a new one). Then too, what they save while it is being written stays, and so does
+     * their text when there is nothing to write a new one from.
      */
     public function refreshBrief(Client $client, bool $force = false): ClientBrief
     {
@@ -758,8 +759,9 @@ final class ClientWorkspace
             $documents[] = $pdf !== null ? ['title' => $file->name, 'pdf' => $pdf] : ['title' => $file->name, 'text' => (string) $file->text];
         }
         $notes = $documents === [] ? $this->recentNotesText($client, 15) : [];
+        $was = ClientBrief::clean($brief->sections ?? null);
         if ($documents === [] && $notes === []) {
-            $brief->fill(['sections' => ClientBrief::emptySections(), 'status' => 'ready', 'error' => null])->save();
+            $brief->fill([...($brief->edited ? [] : ['sections' => ClientBrief::emptySections()]), 'status' => 'ready', 'error' => null])->save();
 
             return $brief;
         }
@@ -774,16 +776,26 @@ final class ClientWorkspace
 
             return $brief;
         }
-        $brief->fill([
-            'sections' => $notes === [] || ! NumberChecks::on() ? ClientBrief::clean($result['sections']) : self::signed(ClientBrief::clean($result['sections']), $notes),
-            'status' => 'ready',
-            'error' => null,
-            'edited' => false,
-            'model' => $result['model'],
-            'generated_at' => now(),
-        ])->save();
 
-        return $brief;
+        return DB::transaction(static function () use ($client, $was, $notes, $result): ClientBrief {
+            $brief = ClientBrief::query()->withoutGlobalScopes()->lockForUpdate()->firstOrNew(['client_id' => $client->id]);
+            if ($brief->edited && ClientBrief::clean($brief->sections ?? null) !== $was) {
+                $brief->fill(['status' => 'ready', 'error' => null])->save();
+
+                return $brief;
+            }
+            $brief->fill([
+                'workspace_id' => $client->workspace_id,
+                'sections' => $notes === [] || ! NumberChecks::on() ? ClientBrief::clean($result['sections']) : self::signed(ClientBrief::clean($result['sections']), $notes),
+                'status' => 'ready',
+                'error' => null,
+                'edited' => false,
+                'model' => $result['model'],
+                'generated_at' => now(),
+            ])->save();
+
+            return $brief;
+        });
     }
 
     /**
